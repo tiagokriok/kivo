@@ -1,0 +1,205 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { runCli } from './helpers/run-cli.js'
+import { useTempDirs } from './helpers/temp-dir.js'
+
+const makeTempDir = useTempDirs()
+
+async function makeProject() {
+  const cwd = await makeTempDir()
+  await runCli(['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'], { cwd })
+  return join(cwd, 'my-api')
+}
+
+async function snapshotDir(dir: string, prefix = ''): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const rel = `${prefix}${entry.name}`
+    if (entry.isDirectory()) Object.assign(out, await snapshotDir(dir, `${rel}/`))
+    else out[rel] = await readFile(join(dir, rel), 'utf8')
+  }
+  return out
+}
+
+const readManifest = async (root: string) =>
+  JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8'))
+
+describe('kivo g module', () => {
+  it('creates the module, registers the route and updates the manifest', async () => {
+    const root = await makeProject()
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout.split('\n').filter(Boolean)).toEqual([
+      'create src/modules/users/users.module.ts',
+      'update src/modules.generated.ts',
+    ])
+    expect(
+      await readFile(join(root, 'src/modules/users/users.module.ts'), 'utf8'),
+    ).toMatchSnapshot()
+    expect(await readFile(join(root, 'src/modules.generated.ts'), 'utf8')).toMatchSnapshot()
+    const manifest = await readManifest(root)
+    expect(manifest.modules.users).toEqual({
+      entity: 'Users',
+      controllers: [],
+      useCases: [],
+      ports: [],
+      adapters: [],
+    })
+    expect(Object.keys(manifest.files).sort()).toEqual([
+      'src/modules.generated.ts',
+      'src/modules/users/users.module.ts',
+    ])
+    expect(manifest.files['src/modules/users/users.module.ts']).toMatch(/^sha256:[0-9a-f]{64}$/)
+  })
+
+  it('accepts the long alias and kebab names literally', async () => {
+    const root = await makeProject()
+    const result = await runCli(['kivo', 'generate', 'module', 'order-items'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    const registry = await readFile(join(root, 'src/modules.generated.ts'), 'utf8')
+    expect(registry).toContain(".route('/order-items', createOrderItemsModule())")
+  })
+
+  it('registers two modules in order', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    const second = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+
+    expect(second.code).toBe(0)
+    expect(second.stdout).toContain('update src/modules.generated.ts')
+    expect(await readFile(join(root, 'src/modules.generated.ts'), 'utf8')).toMatchSnapshot()
+  })
+
+  it('is idempotent', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    const before = await snapshotDir(root)
+
+    const again = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(again.code).toBe(0)
+    expect(again.stdout.split('\n').filter(Boolean)).toEqual([
+      'skip src/modules/users/users.module.ts',
+      'skip src/modules.generated.ts',
+    ])
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('runs from a subdirectory', async () => {
+    const root = await makeProject()
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: join(root, 'src') })
+
+    expect(result.code).toBe(0)
+    expect(Object.keys(await snapshotDir(root))).toContain('src/modules/users/users.module.ts')
+  })
+
+  it('--dry-run lists changes and writes nothing', async () => {
+    const root = await makeProject()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--dry-run'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('create src/modules/users/users.module.ts')
+    expect(result.stdout).toContain('update src/modules.generated.ts')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--json prints the envelope on success', async () => {
+    const root = await makeProject()
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--json'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(result.json).toMatchObject({
+      ok: true,
+      code: 0,
+      errors: [],
+      changes: [
+        { type: 'create', path: 'src/modules/users/users.module.ts' },
+        { type: 'update', path: 'src/modules.generated.ts' },
+      ],
+    })
+  })
+
+  it('--json prints the envelope on usage error', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--json'], { cwd })
+
+    expect(result.code).toBe(2)
+    expect(result.json).toMatchObject({ ok: false, code: 2, changes: [] })
+    expect((result.json as { errors: string[] }).errors[0]).toContain('.kivo/manifest.json')
+  })
+
+  it('exits 2 with a hint outside a project', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd })
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('create-kivo')
+  })
+
+  it('exits 2 on an invalid manifest', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, '.kivo/manifest.json'), '{"version":2}')
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('invalid .kivo/manifest.json')
+  })
+
+  it.each(['Users', '1users', '../x', 'a/b', 'a_b', '-a', ''])(
+    'exits 2 for invalid name %j',
+    async (name) => {
+      const root = await makeProject()
+      const before = await snapshotDir(root)
+      const result = await runCli(['kivo', 'g', 'module', name], { cwd: root })
+
+      expect(result.code).toBe(2)
+      expect(await snapshotDir(root)).toEqual(before)
+    },
+  )
+
+  it('exits 2 for missing name, unknown command and unknown flag', async () => {
+    const root = await makeProject()
+
+    expect((await runCli(['kivo', 'g', 'module'], { cwd: root })).code).toBe(2)
+    expect((await runCli(['kivo', 'nope'], { cwd: root })).code).toBe(2)
+    expect((await runCli(['kivo', 'g', 'module', 'a', '--nope'], { cwd: root })).code).toBe(2)
+  })
+
+  it('exits 3 and leaves a hand-written file untouched', async () => {
+    const root = await makeProject()
+    await mkdir(join(root, 'src/modules/users'), { recursive: true })
+    await writeFile(join(root, 'src/modules/users/users.module.ts'), 'export const mine = 1\n')
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--json'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.json).toMatchObject({ ok: false, code: 3 })
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('exits 3 when a managed file was edited', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    await writeFile(join(root, 'src/modules.generated.ts'), '// edited\n')
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.stdout).toContain('conflict src/modules.generated.ts')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--help exits 0', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['kivo', 'g', 'module', '--help'], { cwd })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('generate module')
+  })
+})

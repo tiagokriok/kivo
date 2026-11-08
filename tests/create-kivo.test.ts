@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { hashContents } from '@tiagokriok/kivo'
 import { describe, expect, it } from 'vitest'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
@@ -58,7 +59,11 @@ describe('create-kivo with defaults', () => {
       runtime: 'cloudflare-workers',
       validation: 'zod',
       modules: {},
-      files: {},
+      files: {
+        'src/modules.generated.ts': hashContents(
+          await readFile(join(cwd, 'my-api/src/modules.generated.ts'), 'utf8'),
+        ),
+      },
     })
   })
 
