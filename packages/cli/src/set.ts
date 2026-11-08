@@ -24,7 +24,10 @@ export function parseValidation(value: string | undefined): z.infer<typeof valid
 
 const serialize = (manifest: Manifest) => `${JSON.stringify(manifest, null, 2)}\n`
 
-async function hint(root: string, validation: Manifest['validation']): Promise<string | null> {
+export async function hint(
+  root: string,
+  validation: Manifest['validation'],
+): Promise<string | null> {
   if (validation === 'none') return 'existing zod dependencies can be removed if unused'
   const pkg = (await readPackageJson(root)) as {
     dependencies?: Record<string, unknown>

@@ -203,7 +203,14 @@ async function runGenerator(
     confirm: (edited: EditedConflict[]) =>
       confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
   }
-  const { changes, snippet } = await plan(root, manifest, request, action, generateOptions, io)
+  const { changes, snippet, message } = await plan(
+    root,
+    manifest,
+    request,
+    action,
+    generateOptions,
+    io,
+  )
   const conflicts = changes.filter((change) => change.type === 'conflict')
   const errors = [
     ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
@@ -227,7 +234,7 @@ async function runGenerator(
     const failed = await runTypecheck(root, io)
     if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
   }
-  return { code: ExitCode.ok, changes, errors, snippet }
+  return { code: ExitCode.ok, changes, errors, snippet, message }
 }
 
 async function plan(
@@ -237,14 +244,12 @@ async function plan(
   action: 'generate' | 'remove',
   options: GenerateOptions,
   io: CliIo,
-): Promise<{ changes: PlannedChange[]; snippet?: string }> {
+): Promise<{ changes: PlannedChange[]; snippet?: string; message?: string }> {
   if ('block' in request) {
     return { changes: await generateBuildingBlock(root, manifest, request.block, options, io) }
   }
   if (request.kind === 'resource') {
-    return {
-      changes: await generateResource(root, manifest, request.name, request.input, options, io),
-    }
+    return generateResource(root, manifest, request.name, request.input, options, io)
   }
   if (request.kind === 'controller') {
     return generateController(root, manifest, request.name, options, io)

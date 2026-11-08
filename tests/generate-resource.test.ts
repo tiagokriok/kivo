@@ -267,4 +267,92 @@ describe('kivo g resource', () => {
     expect(manifest.modules).toEqual({})
     expect(Object.keys(manifest.files)).toEqual(['src/modules.generated.ts'])
   })
+
+  it('keeps blocks added later when the resource is regenerated', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'todos')
+    await g(root, 'port', 'todos/cache')
+    await g(root, 'use-case', 'todos/foo', '--uses', 'todos-repository')
+    await g(root, 'adapter', 'todos/d1-todos-repository', '--port', 'todos-repository')
+    const before = await readManifest(root)
+    const again = await g(root, 'resource', 'todos')
+
+    expect(again.code).toBe(0)
+    expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+    expect(await readManifest(root)).toEqual(before)
+    expect(before.modules.todos.ports).toEqual(['todos-repository', 'cache'])
+    expect(before.modules.todos.useCases.map((item: { name: string }) => item.name)).toEqual([
+      'list-todos',
+      'get-todos',
+      'foo',
+    ])
+    expect(await read(root, 'src/modules/todos/application/use-cases/foo.use-case.ts')).toContain(
+      'createFoo',
+    )
+  })
+
+  it('renders adapters against the resource port as working stubs', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'todos')
+    await g(root, 'adapter', 'todos/d1-todos-repository', '--port', 'todos-repository')
+
+    expect(
+      await read(root, 'src/modules/todos/adapters/outbound/d1-todos-repository.adapter.ts'),
+    ).toBe(`import type { TodosRepository } from '../../domain/ports/todos-repository.port'
+
+export function createD1TodosRepository(): TodosRepository {
+  return {
+    list: async () => [],
+    getById: async () => undefined,
+  }
+}
+`)
+  })
+
+  it('treats g controller on a resource as a no-op', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'todos')
+    const modulePath = 'src/modules/todos/todos.module.ts'
+    await writeFile(join(root, modulePath), `${await read(root, modulePath)}export const x = 1\n`)
+    const result = await g(root, 'controller', 'todos')
+
+    expect(result.code).toBe(0)
+    expect(lines(result).every((line) => line.startsWith('skip '))).toBe(true)
+    expect(result.stdout).not.toContain('not rewired')
+  })
+
+  it('hints how to install zod when the project lacks it', async () => {
+    const root = await makeProject()
+    const pkgPath = join(root, 'package.json')
+    const pkg = JSON.parse(await read(root, 'package.json'))
+    delete pkg.dependencies.zod
+    delete pkg.dependencies['@hono/zod-validator']
+    await writeFile(pkgPath, JSON.stringify(pkg))
+    const result = await g(root, 'resource', 'todos')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('add zod @hono/zod-validator')
+    expect((await g(root, 'resource', 'items', '--validation', 'none')).stdout).not.toContain(
+      'add zod',
+    )
+  })
+
+  it('keeps the stored tests flag on a plain rerun', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'todos', '--no-tests')
+    const again = await g(root, 'resource', 'todos')
+
+    expect(again.code).toBe(0)
+    expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+    expect((await readManifest(root)).modules.todos.resource.tests).toBe(false)
+  })
+
+  it('builds the services once in the module', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'todos')
+
+    expect(await read(root, 'src/modules/todos/todos.module.ts')).toContain(
+      'createTodosController(() => services)',
+    )
+  })
 })

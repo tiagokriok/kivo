@@ -26,8 +26,9 @@ import {
   toPascalCase,
   useCaseFilePath,
 } from './render.js'
-import { type ResourceConfig, renderResourceFiles } from './render-resource.js'
+import { type ResourceConfig, resourceFilePaths } from './render-resource.js'
 import { assertNoDrift, assertWithinRoot } from './safety.js'
+import { hint } from './set.js'
 
 const WIRE_MANUALLY_REASON = 'edited, wire manually'
 
@@ -299,7 +300,15 @@ export async function generateController(
   options: GenerateOptions,
   io: CliIo,
 ): Promise<ControllerResult> {
-  requireModule(manifest, module)
+  const entry = requireModule(manifest, module)
+  if (entry.resource) {
+    const reason = 'resource already has a controller'
+    return {
+      changes: [controllerFilePath(module), moduleFilePath(module)].map(
+        (path): PlannedChange => ({ type: 'skip', path, reason }),
+      ),
+    }
+  }
   const modulePath = moduleFilePath(module)
   const { changes, softSkipped } = await applyGenerated(
     root,
@@ -355,13 +364,13 @@ export async function generateResource(
   input: ResourceInput,
   options: GenerateOptions,
   io: CliIo,
-): Promise<PlannedChange[]> {
+): Promise<{ changes: PlannedChange[]; message?: string }> {
   if (name.length > MAX_RESOURCE_NAME) {
     throw new UsageError(`resource name "${name}" is longer than ${MAX_RESOURCE_NAME} characters`)
   }
   assertNoFactoryCollision(manifest, name)
   const resource = resolveResource(manifest, name, input)
-  const targets = [...Object.keys(renderResourceFiles(name, resource)), REGISTRY_PATH]
+  const targets = [...resourceFilePaths(name, resource), REGISTRY_PATH]
   const { changes } = await applyGenerated(
     root,
     manifest,
@@ -370,5 +379,6 @@ export async function generateResource(
     options,
     io,
   )
-  return changes
+  const message = resource.validation === 'zod' ? await hint(root, 'zod') : null
+  return { changes, ...(message ? { message } : {}) }
 }
