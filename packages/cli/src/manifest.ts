@@ -1,8 +1,10 @@
 import { z } from 'zod'
 
+export const runtimes = z.enum(['cloudflare-workers', 'node'])
+
 export const manifestSchema = z.object({
   version: z.literal(1),
-  runtime: z.literal('cloudflare-workers'),
+  runtime: runtimes,
   validation: z.enum(['zod', 'none']),
   modules: z.record(
     z.string(),

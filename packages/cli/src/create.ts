@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { type CliIo, type Exec, ExitCode, UsageError } from './io.js'
-import { type Manifest, manifestSchema } from './manifest.js'
+import { type Manifest, manifestSchema, runtimes } from './manifest.js'
 import { renderStarter } from './templates.js'
 
 const usage = (program: string) => `${program} <name> [options]
@@ -12,6 +12,7 @@ const usage = (program: string) => `${program} <name> [options]
 Options:
   --package-manager <pm>  npm | pnpm | yarn | bun (default: from user agent, else npm)
   --validation <lib>      zod | none (default: zod)
+  --runtime <runtime>     cloudflare-workers | node (default: cloudflare-workers)
   --yes                   Accept defaults
   --skip-install          Do not install dependencies
   --skip-git              Do not initialize git
@@ -21,6 +22,7 @@ Options:
 const packageManagers = z.enum(['npm', 'pnpm', 'yarn', 'bun'])
 const validations = manifestSchema.shape.validation
 const defaultValidation = 'zod'
+const defaultRuntime = 'cloudflare-workers'
 const maxAttempts = 3
 
 class AnswerError extends Error {}
@@ -39,6 +41,7 @@ export async function createMain(
       options: {
         'package-manager': { type: 'string' },
         validation: { type: 'string' },
+        runtime: { type: 'string' },
         yes: { type: 'boolean' },
         'skip-install': { type: 'boolean' },
         'skip-git': { type: 'boolean' },
@@ -69,12 +72,19 @@ export async function createMain(
       '--package-manager',
     )
     const flagValidation = parseChoice(validations, values.validation, '--validation')
+    const flagRuntime = parseChoice(runtimes, values.runtime, '--runtime')
     const defaultPackageManager =
       packageManagers.safeParse(io.env?.npm_config_user_agent?.split('/')[0]).data ?? 'npm'
 
     let packageManager = flagPackageManager ?? defaultPackageManager
     let validation = flagValidation ?? defaultValidation
-    if (io.isTTY && !values.yes && io.stdin && (!flagPackageManager || !flagValidation)) {
+    let runtime = flagRuntime ?? defaultRuntime
+    if (
+      io.isTTY &&
+      !values.yes &&
+      io.stdin &&
+      (!flagPackageManager || !flagValidation || !flagRuntime)
+    ) {
       const rl = createInterface({ input: io.stdin })
       const lines = rl[Symbol.asyncIterator]()
       const ask = async <T extends z.ZodEnum>(
@@ -99,6 +109,7 @@ export async function createMain(
           packageManager = await ask(packageManagers, 'Package manager', defaultPackageManager)
         }
         if (!flagValidation) validation = await ask(validations, 'Validation', defaultValidation)
+        if (!flagRuntime) runtime = await ask(runtimes, 'Runtime', defaultRuntime)
       } finally {
         rl.close()
       }
@@ -106,7 +117,7 @@ export async function createMain(
 
     const manifest = {
       version: 1,
-      runtime: 'cloudflare-workers',
+      runtime,
       validation,
       modules: {},
       capabilities: {},

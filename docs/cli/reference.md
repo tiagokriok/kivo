@@ -46,7 +46,7 @@ With `--json` stdout is always one JSON object, also on failure:
 ```json
 {
   "version": 1,
-  "runtime": "cloudflare-workers",
+  "runtime": "cloudflare-workers | node",
   "validation": "zod",
   "modules": {
     "products": {
@@ -118,8 +118,8 @@ demo/
 ├── .kivo/
 │   └── manifest.json                      source of truth, file hashes
 ├── src/
-│   ├── index.ts                           Workers entry (runtime-specific)
-│   ├── env.ts                             bindings type (runtime-specific)
+│   ├── index.ts                           runtime entry (Workers or Node)
+│   ├── env.ts                             env type (runtime-specific)
 │   ├── app.ts                             Hono app, /health, mounts modules
 │   ├── app.test.ts
 │   ├── middleware.generated.ts            managed registry of installed middleware (kivo add)

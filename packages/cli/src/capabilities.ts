@@ -25,7 +25,7 @@ export const capabilities: CapabilityRegistry = {
     kind: 'middleware',
     providers: {
       hono: {
-        runtimes: ['cloudflare-workers'],
+        runtimes: ['cloudflare-workers', 'node'],
         dependencies: ['hono'],
         middleware: { imports: ["import { cors } from 'hono/cors'"], call: 'cors()' },
       },

@@ -9,7 +9,7 @@
   - Infrastructure capabilities generate a **port** and a **provider adapter**. Domain code depends only on the port.
   - Cross-cutting concerns (CORS, rate-limit, request logging) are generated or plugged in as Hono middleware.
   - The project runtime, recorded in the manifest, filters which providers are available.
-- **Runtimes:** `cloudflare-workers` (shipped), `node` (next), `bun`, `deno`.
+- **Runtimes:** `cloudflare-workers` (shipped), `node` (shipped), `bun`, `deno`.
   - The runtime is chosen in `kivo create` with a prompt or `--runtime`.
   - `kivo set runtime <x>` regenerates only the edge files (`index.ts`, `env.ts`, runtime configs) and warns about adapters that are incompatible with the new runtime.
   - Docker, VPS and droplets are deploy targets, not runtimes: `kivo add deploy --provider docker|fly|...`.
@@ -22,7 +22,7 @@
 ## v0.2: foundation
 
 1. `kivo create <name>`
-2. `node` runtime preset
+2. `node` runtime preset (shipped)
 3. `kivo add` infrastructure: `capabilities` in the manifest, provider filtering by runtime, reuse of plan/apply
 4. `config`: env typed with Zod
 5. `logger`: port, console and pino adapters

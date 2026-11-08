@@ -25,6 +25,7 @@ kivo create <name> [options]
 
   --package-manager <pm>  npm | pnpm | yarn | bun (default: from user agent, else npm)
   --validation <lib>      zod | none (default: zod)
+  --runtime <runtime>     cloudflare-workers | node (default: cloudflare-workers)
   --yes                   Accept defaults
   --skip-install          Do not install dependencies
   --skip-git              Do not initialize git
@@ -32,7 +33,7 @@ kivo create <name> [options]
 ```
 
 - `<name>`: 1-63 chars, lowercase letters, digits and `-`, no leading or trailing `-`. The directory must not exist or must be empty.
-- Prompts (package manager, validation) appear only on a TTY, without `--yes`, and only for options not given as flags. Empty answer takes the default. Three invalid answers exit `2`.
+- Prompts (package manager, validation, runtime) appear only on a TTY, without `--yes`, and only for options not given as flags. Empty answer takes the default. Three invalid answers exit `2`.
 - Install runs `<pm> install`. A failure only warns.
 - Git: runs `git init` (skipped inside an existing repository) and commits `chore: initial commit from create-kivo`. Without `user.name`/`user.email` it warns and skips the commit.
 - Exit codes: `0` ok, `1` unexpected error, `2` invalid usage. If writing fails, written files are removed.
@@ -61,14 +62,29 @@ Scripts: `dev` (`wrangler dev`), `deploy`, `typecheck` (`tsc --noEmit`), `test` 
 
 Dependencies: `hono`. With `--validation zod` also `zod` and `@hono/zod-validator`; with `none`, nothing else. Dev: Biome, TypeScript, Vitest, Wrangler, `@cloudflare/workers-types`. No Kivo package.
 
-Cloudflare-specific code lives only in `src/env.ts` and `src/index.ts`. Modules depend on `AppEnv`.
+Cloudflare-specific code lives only in `src/env.ts`, `src/index.ts`, `wrangler.jsonc`, `worker-configuration.d.ts` and the package/tsconfig files. Modules depend on `AppEnv`.
+
+### Node runtime (`--runtime node`)
+
+Same app, different edge files:
+
+```text
+my-api/
+  tsconfig.json         typecheck, module NodeNext
+  tsconfig.build.json   emits dist/, excludes tests
+  src/
+    index.ts            @hono/node-server `serve`, reads PORT (default 3000)
+    env.ts              type AppEnv = { Bindings: HttpBindings }
+```
+
+No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch src/index.ts`), `build` (`tsc -p tsconfig.build.json`), `start` (`node dist/index.js`), `typecheck`, `test`. Dependencies add `@hono/node-server`; dev adds `tsx` and `@types/node` instead of Wrangler and `@cloudflare/workers-types`. The package is CommonJS (no `"type": "module"`) so the extensionless imports in generated code run after `tsc`. Secrets come from `process.env` in the code you write; `g` output never references `process` or Cloudflare types.
 
 ## Manifest after init
 
 ```json
 {
   "version": 1,
-  "runtime": "cloudflare-workers",
+  "runtime": "cloudflare-workers | node",
   "validation": "zod",
   "modules": {},
   "files": { "src/modules.generated.ts": "sha256:..." }
