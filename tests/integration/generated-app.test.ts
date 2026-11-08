@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -266,6 +266,81 @@ describe('logger', () => {
     expect(entry.durationMs).toBeGreaterThanOrEqual(0)
     expect(typeof entry.time).toBe('string')
     info.mockRestore()
+  })
+})
+`,
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).not.toContain('failed')
+  })
+
+  it('adds rate-limit with cors, config and logger installed and answers 429 past the limit', {
+    timeout: 180_000,
+  }, async () => {
+    const added = await runCli(['kivo', 'add', 'rate-limit', '--provider', 'memory'], {
+      cwd: app,
+    })
+    expect(added.code, added.stderr).toBe(0)
+    const manifest = JSON.parse(await readFile(join(app, '.kivo', 'manifest.json'), 'utf8'))
+    expect(Object.keys(manifest.capabilities).sort()).toEqual([
+      'config',
+      'cors',
+      'logger',
+      'rate-limit',
+    ])
+    await writeFile(
+      join(app, 'src', 'rate-limit.test.ts'),
+      `import { Hono } from 'hono'
+import { describe, expect, it } from 'vitest'
+import { app } from './app'
+import type { AppEnv } from './env'
+import { createMemoryRateLimitStore } from './shared/adapters/memory-rate-limit.adapter'
+import { rateLimit } from './shared/middleware/rate-limit.middleware'
+
+const clock = { t: 0 }
+const build = () =>
+  new Hono<AppEnv>()
+    .use(rateLimit(createMemoryRateLimitStore({ now: () => clock.t }), { now: () => clock.t }))
+    .get('/x', (c) => c.text('ok'))
+const from = (target: ReturnType<typeof build>, ip: string) =>
+  target.request('/x', { headers: { 'cf-connecting-ip': ip } })
+
+describe('rate limit', () => {
+  it('answers 429 with Retry-After from the shared clock and resets after the window', async () => {
+    clock.t = 0
+    const limited = build()
+    for (let i = 0; i < 100; i++) expect((await from(limited, '1.1.1.1')).status).toBe(200)
+    clock.t = 30_000
+
+    const blocked = await from(limited, '1.1.1.1')
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('retry-after')).toBe('30')
+    expect((await from(limited, '2.2.2.2')).status).toBe(200)
+
+    clock.t = 60_000
+    expect((await from(limited, '1.1.1.1')).status).toBe(200)
+  })
+
+  it('ignores x-forwarded-for', async () => {
+    const limited = build()
+    for (let i = 0; i < 100; i++)
+      await limited.request('/x', {
+        headers: { 'cf-connecting-ip': '4.4.4.4', 'x-forwarded-for': \`spoof-\${i}\` },
+      })
+
+    expect(
+      (
+        await limited.request('/x', {
+          headers: { 'cf-connecting-ip': '4.4.4.4', 'x-forwarded-for': 'fresh' },
+        })
+      ).status,
+    ).toBe(429)
+  })
+
+  it('does not limit requests without a client key', async () => {
+    for (let i = 0; i < 101; i++) expect((await app.request('/health')).status).toBe(200)
   })
 })
 `,
