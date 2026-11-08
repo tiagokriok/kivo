@@ -7,9 +7,14 @@ export type StarterOptions = { name: string; manifest: Manifest }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 
-const packageJson = ({ name, manifest }: StarterOptions) =>
+const validationDependencies = ({ manifest }: StarterOptions) =>
+  manifest.validation === 'zod'
+    ? { '@hono/zod-validator': versions.honoZodValidator, zod: versions.zod }
+    : {}
+
+const workersPackageJson = (options: StarterOptions) =>
   json({
-    name,
+    name: options.name,
     version: '0.0.0',
     private: true,
     type: 'module',
@@ -21,18 +26,39 @@ const packageJson = ({ name, manifest }: StarterOptions) =>
       'cf-typegen': 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
       postinstall: 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
     },
-    dependencies: {
-      hono: versions.hono,
-      ...(manifest.validation === 'zod'
-        ? { '@hono/zod-validator': versions.honoZodValidator, zod: versions.zod }
-        : {}),
-    },
+    dependencies: { hono: versions.hono, ...validationDependencies(options) },
     devDependencies: {
       '@biomejs/biome': versions.biome,
       '@cloudflare/workers-types': versions.workersTypes,
       typescript: versions.typescript,
       vitest: versions.vitest,
       wrangler: versions.wrangler,
+    },
+  })
+
+const nodePackageJson = (options: StarterOptions) =>
+  json({
+    name: options.name,
+    version: '0.0.0',
+    private: true,
+    scripts: {
+      dev: 'tsx watch src/index.ts',
+      build: 'tsc -p tsconfig.build.json',
+      start: 'node dist/index.js',
+      typecheck: 'tsc --noEmit',
+      test: 'vitest run',
+    },
+    dependencies: {
+      '@hono/node-server': versions.honoNodeServer,
+      hono: versions.hono,
+      ...validationDependencies(options),
+    },
+    devDependencies: {
+      '@biomejs/biome': versions.biome,
+      '@types/node': versions.nodeTypes,
+      tsx: versions.tsx,
+      typescript: versions.typescript,
+      vitest: versions.vitest,
     },
   })
 
@@ -61,11 +87,36 @@ const tsconfig = () =>
     include: ['src', 'worker-configuration.d.ts', 'vitest.config.ts'],
   })
 
-const biomeJson = () =>
+const nodeTsconfig = () =>
+  json({
+    compilerOptions: {
+      target: 'ES2022',
+      module: 'NodeNext',
+      lib: ['ES2022'],
+      types: ['node'],
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      isolatedModules: true,
+    },
+    include: ['src', 'vitest.config.ts'],
+  })
+
+const nodeBuildTsconfig = () =>
+  json({
+    extends: './tsconfig.json',
+    compilerOptions: { noEmit: false, outDir: 'dist', rootDir: 'src' },
+    include: ['src'],
+    exclude: ['src/**/*.test.ts'],
+  })
+
+const biomeJson = (runtime: Manifest['runtime']) =>
   json({
     $schema: `https://biomejs.dev/schemas/${versions.biome}/schema.json`,
     vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true },
-    files: { includes: ['**', '!worker-configuration.d.ts'] },
+    files: {
+      includes: runtime === 'node' ? ['**'] : ['**', '!worker-configuration.d.ts'],
+    },
     formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
     javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
     linter: { enabled: true, rules: { preset: 'recommended' } },
@@ -78,6 +129,11 @@ const vitestConfig = () => `import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: { include: ['src/**/*.test.ts'] },
 })
+`
+
+const nodeGitignore = () => `node_modules
+.env
+dist
 `
 
 const gitignore = () => `node_modules
@@ -97,6 +153,21 @@ const envTs = () => `export type AppEnv = { Bindings: CloudflareBindings }
 const indexTs = () => `import { app } from './app'
 
 export default app
+`
+
+const nodeEnvTs = () => `import type { HttpBindings } from '@hono/node-server'
+
+export type AppEnv = { Bindings: HttpBindings }
+`
+
+const nodeIndexTs = () => `import { serve } from '@hono/node-server'
+import { app } from './app'
+
+const port = Number(process.env.PORT ?? 3000)
+
+serve({ fetch: app.fetch, port }, (info) => {
+  console.log(\`Listening on http://localhost:\${info.port}\`)
+})
 `
 
 const appTs = () => `import { Hono } from 'hono'
@@ -124,6 +195,26 @@ describe('GET /health', () => {
 })
 `
 
+const edgeFiles = (options: StarterOptions): Record<string, string> =>
+  options.manifest.runtime === 'node'
+    ? {
+        '.gitignore': nodeGitignore(),
+        'package.json': nodePackageJson(options),
+        'tsconfig.json': nodeTsconfig(),
+        'tsconfig.build.json': nodeBuildTsconfig(),
+        'src/env.ts': nodeEnvTs(),
+        'src/index.ts': nodeIndexTs(),
+      }
+    : {
+        '.gitignore': gitignore(),
+        'package.json': workersPackageJson(options),
+        'tsconfig.json': tsconfig(),
+        'worker-configuration.d.ts': workerConfigurationStub(),
+        'wrangler.jsonc': wranglerJsonc(options),
+        'src/env.ts': envTs(),
+        'src/index.ts': indexTs(),
+      }
+
 export function renderStarter(options: StarterOptions): Record<string, string> {
   const registry = renderRegistry(options.manifest)
   const middleware = renderMiddlewareRegistry(options.manifest)
@@ -137,18 +228,12 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
   }
   return {
     [MANIFEST_PATH]: json(manifest),
-    '.gitignore': gitignore(),
-    'biome.json': biomeJson(),
-    'package.json': packageJson(options),
-    'tsconfig.json': tsconfig(),
+    'biome.json': biomeJson(options.manifest.runtime),
     'vitest.config.ts': vitestConfig(),
-    'worker-configuration.d.ts': workerConfigurationStub(),
-    'wrangler.jsonc': wranglerJsonc(options),
     'src/app.test.ts': appTestTs(),
     'src/app.ts': appTs(),
-    'src/env.ts': envTs(),
-    'src/index.ts': indexTs(),
     [REGISTRY_PATH]: registry,
     [MIDDLEWARE_PATH]: middleware,
+    ...edgeFiles(options),
   }
 }

@@ -1,0 +1,142 @@
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { runCli } from '../helpers/run-cli.js'
+
+const run = promisify(execFile)
+const env = {
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith('VITEST') && !key.startsWith('NODE_ENV'),
+    ),
+  ),
+  CI: '1',
+}
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number }
+      server.close(() => resolve(port))
+    })
+  })
+
+const isDead = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null
+
+async function waitForHealth(url: string, child: ChildProcess, output: () => string) {
+  const deadline = Date.now() + 60_000
+  while (Date.now() < deadline) {
+    if (isDead(child)) throw new Error(`server exited early\n${output()}`)
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      if (response.status === 200) return response
+    } catch {}
+    await setTimeout(250)
+  }
+  throw new Error(`timed out waiting for ${url}\n${output()}`)
+}
+
+async function boot(app: string, script: 'dev' | 'start') {
+  const port = await freePort()
+  const child = spawn('npm', ['run', script], {
+    cwd: app,
+    env: { ...env, PORT: String(port) },
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let buffer = ''
+  const collect = (chunk: Buffer) => {
+    buffer = `${buffer}${chunk}`.slice(-4000)
+  }
+  child.stdout?.on('data', collect)
+  child.stderr?.on('data', collect)
+  try {
+    const response = await waitForHealth(`http://127.0.0.1:${port}/health`, child, () => buffer)
+    return await response.json()
+  } finally {
+    if (!isDead(child)) {
+      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      } catch {}
+      await exited
+    }
+  }
+}
+
+describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
+  'generated node app (integration)',
+  () => {
+    let root: string | undefined
+    let app: string
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'kivo-node-test-'))
+      const created = await runCli(
+        ['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git', '--runtime', 'node'],
+        { cwd: root },
+      )
+      expect(created.code).toBe(0)
+      app = join(root, 'my-api')
+      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    }, 300_000)
+
+    afterAll(async () => {
+      if (root) await rm(root, { recursive: true, force: true })
+    })
+
+    it('typechecks, lints and passes its own tests', { timeout: 120_000 }, async () => {
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).toContain('1 passed')
+    })
+
+    it('generates working code on the node runtime', { timeout: 180_000 }, async () => {
+      for (const args of [
+        ['g', 'module', 'orders'],
+        ['g', 'controller', 'orders'],
+        ['g', 'resource', 'products', '--entity', 'product', '--crud'],
+        ['g', 'adapter', 'products/pg-product-repository', '--port', 'product-repository'],
+      ]) {
+        const generated = await runCli(['kivo', ...args], { cwd: app })
+        expect(generated.code, generated.stderr).toBe(0)
+      }
+      await writeFile(
+        join(app, 'src', 'products.test.ts'),
+        `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+
+describe('products', () => {
+  it('lists an empty collection', async () => {
+    const response = await app.request('/products')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([])
+  })
+})
+`,
+      )
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+    })
+
+    it('serves /health under tsx dev', { timeout: 120_000 }, async () => {
+      expect(await boot(app, 'dev')).toEqual({ status: 'ok' })
+    })
+
+    it('builds with tsc and serves /health from dist', { timeout: 120_000 }, async () => {
+      await run('npm', ['run', 'build'], { cwd: app, env })
+      expect(await boot(app, 'start')).toEqual({ status: 'ok' })
+    })
+  },
+)

@@ -9,7 +9,7 @@ yarn create kivo my-api
 bun create kivo my-api
 ```
 
-Options: `--package-manager <npm|pnpm|yarn|bun>`, `--validation <zod|none>`, `--yes`, `--skip-install`, `--skip-git`, `--help`.
+Options: `--package-manager <npm|pnpm|yarn|bun>`, `--validation <zod|none>`, `--runtime <cloudflare-workers|node>`, `--yes`, `--skip-install`, `--skip-git`, `--help`.
 
 Requires Node >= 22.
 

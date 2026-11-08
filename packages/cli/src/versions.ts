@@ -1,11 +1,14 @@
 export const versions = {
   hono: '4.13.17',
+  honoNodeServer: '2.1.6',
   honoZodValidator: '0.9.1',
   zod: '4.6.7',
   wrangler: '4.158.0',
   workersTypes: '5.20261108.1',
   typescript: '7.0.2',
   vitest: '5.1.0',
+  tsx: '4.23.15',
+  nodeTypes: '26.6.6',
   biome: '2.6.6',
 } as const
 

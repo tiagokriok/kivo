@@ -3,7 +3,7 @@
 Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projects organized by hexagonal architecture. Structure your code. Keep your freedom.
 
 - Generated apps run on plain Hono. **No Kivo runtime dependency**, no DI container, no decorators, no classes. Just factory functions and Hono routers.
-- First preset: Cloudflare Workers. Bun, Node and Deno presets are planned.
+- Presets: Cloudflare Workers (default) and Node (`--runtime node`). Bun and Deno are planned.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
 
 ## Quick start
@@ -39,7 +39,7 @@ After `kivo create my-api` and `kivo g resource products --entity product --crud
 my-api/
 ├── .kivo/manifest.json            what Kivo generated + file hashes
 ├── src/
-│   ├── index.ts                   runtime entry (Cloudflare Workers)
+│   ├── index.ts                   runtime entry (Workers or Node)
 │   ├── env.ts                     bindings type
 │   ├── app.ts                     Hono app, mounts modules
 │   ├── modules.generated.ts       managed registry, exports AppType
