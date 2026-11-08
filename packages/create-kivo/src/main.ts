@@ -2,7 +2,14 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { type CliIo, type Exec, ExitCode, type Manifest, UsageError } from '@tiagokriok/kivo'
+import {
+  type CliIo,
+  type Exec,
+  ExitCode,
+  type Manifest,
+  manifestSchema,
+  UsageError,
+} from '@tiagokriok/kivo'
 import { z } from 'zod'
 import { renderStarter } from './templates.js'
 
@@ -11,14 +18,18 @@ const usage = `create-kivo <name> [options]
 Options:
   --package-manager <pm>  npm | pnpm | yarn | bun (default: from user agent, else npm)
   --validation <lib>      zod | none (default: zod)
-  --yes           Accept defaults
-  --skip-install  Do not install dependencies
-  --skip-git      Do not initialize git
-  --help          Show this help
+  --yes                   Accept defaults
+  --skip-install          Do not install dependencies
+  --skip-git              Do not initialize git
+  --help                  Show this help
 `
 
 const packageManagers = z.enum(['npm', 'pnpm', 'yarn', 'bun'])
-const validations = z.enum(['zod', 'none'])
+const validations = manifestSchema.shape.validation
+const defaultValidation = 'zod'
+const maxAttempts = 3
+
+class AnswerError extends Error {}
 
 const validName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
@@ -51,6 +62,9 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       )
     }
 
+    const target = resolve(io.cwd, name)
+    const targetExisted = await assertEmptyTarget(target, name)
+
     const flagPackageManager = parseChoice(
       packageManagers,
       values['package-manager'],
@@ -61,7 +75,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       packageManagers.safeParse(io.env?.npm_config_user_agent?.split('/')[0]).data ?? 'npm'
 
     let packageManager = flagPackageManager ?? defaultPackageManager
-    let validation = flagValidation ?? 'zod'
+    let validation = flagValidation ?? defaultValidation
     if (io.isTTY && !values.yes && io.stdin && (!flagPackageManager || !flagValidation)) {
       const rl = createInterface({ input: io.stdin })
       const lines = rl[Symbol.asyncIterator]()
@@ -70,24 +84,27 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         question: string,
         fallback: z.infer<T>,
       ): Promise<z.infer<T>> => {
-        io.stdout.write(`${question} (${schema.options.join('/')}) [${fallback}]: `)
-        const line = await lines.next()
-        io.stdout.write('\n')
-        const answer = line.done ? '' : line.value.trim()
-        return answer === '' ? fallback : (parseChoice(schema, answer, question) as z.infer<T>)
+        const choices = schema.options.join('/')
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          io.stdout.write(`${question} (${choices}) [${fallback}]: `)
+          const line = await lines.next()
+          const answer = line.done ? '' : line.value.trim()
+          if (answer === '') return fallback
+          const parsed = schema.safeParse(answer)
+          if (parsed.success) return parsed.data
+          io.stderr.write(`invalid ${question} "${answer}": expected ${choices}\n`)
+        }
+        throw new AnswerError(`no valid ${question} after ${maxAttempts} attempts`)
       }
       try {
         if (!flagPackageManager) {
           packageManager = await ask(packageManagers, 'Package manager', defaultPackageManager)
         }
-        if (!flagValidation) validation = await ask(validations, 'Validation', 'zod')
+        if (!flagValidation) validation = await ask(validations, 'Validation', defaultValidation)
       } finally {
         rl.close()
       }
     }
-
-    const target = resolve(io.cwd, name)
-    const targetExisted = await assertEmptyTarget(target, name)
 
     const manifest = {
       version: 1,
@@ -110,7 +127,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
 
     if (io.exec) {
       if (!values['skip-install']) {
-        const installed = await io.exec(packageManager, ['install'], { cwd: target })
+        const installed = await io.exec(packageManager, ['install'], {
+          cwd: target,
+          inherit: true,
+        })
         if (installed.code !== 0) {
           io.stderr.write(`warning: ${packageManager} install failed, run it manually\n`)
         }
@@ -120,6 +140,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     io.stdout.write(`Created ${name}\n`)
     return ExitCode.ok
   } catch (error) {
+    if (error instanceof AnswerError) {
+      io.stderr.write(`error: ${error.message}\n`)
+      return ExitCode.usage
+    }
     if (error instanceof UsageError || isParseArgsError(error)) {
       io.stderr.write(`error: ${(error as Error).message}\n\n${usage}`)
       return ExitCode.usage
@@ -130,6 +154,11 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
 }
 
 async function initGit(exec: Exec, cwd: string, io: CliIo): Promise<void> {
+  const inside = await exec('git', ['rev-parse', '--is-inside-work-tree'], { cwd })
+  if (inside.code === 0) {
+    io.stdout.write('Inside an existing git repository, skipping git init\n')
+    return
+  }
   const init = await exec('git', ['init'], { cwd })
   if (init.code !== 0) {
     io.stderr.write('warning: git init failed, skipped\n')

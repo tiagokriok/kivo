@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
@@ -116,6 +116,7 @@ describe('git', () => {
 
     expect(result.calls).toEqual([
       { cmd: 'npm', args: ['install'], cwd: dir },
+      { cmd: 'git', args: ['rev-parse', '--is-inside-work-tree'], cwd: dir },
       { cmd: 'git', args: ['init'], cwd: dir },
       { cmd: 'git', args: ['config', 'user.name'], cwd: dir },
       { cmd: 'git', args: ['config', 'user.email'], cwd: dir },
@@ -137,8 +138,25 @@ describe('git', () => {
     })
 
     expect(result.code).toBe(0)
-    expect(result.calls.map((call) => call.args[0])).toEqual(['init', 'config', 'config'])
+    expect(result.calls.map((call) => call.args[0])).toEqual([
+      'rev-parse',
+      'init',
+      'config',
+      'config',
+    ])
     expect(result.stderr).toContain('git user')
+  })
+
+  it('skips init and commit inside an existing repository', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['create-kivo', 'my-api', '--yes', '--skip-install'], {
+      cwd,
+      exec: (_cmd, args) => (args[0] === 'rev-parse' ? { code: 0, stdout: 'true\n' } : undefined),
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.calls.map((call) => call.args[0])).toEqual(['rev-parse'])
+    expect(result.stdout).toContain('existing git repository')
   })
 
   it('--skip-git runs no git', async () => {
@@ -170,7 +188,8 @@ describe('prompts', () => {
     })
 
     expect(result.code).toBe(0)
-    expect(result.stdout).not.toContain('?')
+    expect(result.stdout).not.toContain('Package manager')
+    expect(result.stdout).not.toContain('Validation')
   })
 
   it('answers interactively', async () => {
@@ -217,15 +236,45 @@ describe('prompts', () => {
     expect(manifest.validation).toBe('none')
   })
 
-  it('invalid answer exits 2 and writes nothing', async () => {
+  it('re-asks after an invalid answer', async () => {
     const cwd = await makeTempDir()
     const result = await runCli(['create-kivo', 'my-api', '--skip-git'], {
       cwd,
       isTTY: true,
-      stdin: Readable.from(['deno\n', 'zod\n']),
+      stdin: Readable.from(['deno\n', 'bun\n', '\n']),
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.calls.map((call) => call.cmd)).toEqual(['bun'])
+    expect(result.stderr).toContain('invalid Package manager "deno"')
+    expect(result.stderr).not.toContain('Options:')
+  })
+
+  it('exits 2 after 3 invalid answers without a usage dump and writes nothing', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['create-kivo', 'my-api', '--skip-git'], {
+      cwd,
+      isTTY: true,
+      stdin: Readable.from(['a\n', 'b\n', 'c\n', 'zod\n']),
     })
 
     expect(result.code).toBe(2)
+    expect(result.stderr).not.toContain('Options:')
+    expect(result.calls).toEqual([])
     await expect(readFile(join(cwd, 'my-api/package.json'))).rejects.toThrow()
+  })
+
+  it('checks the target before prompting', async () => {
+    const cwd = await makeTempDir()
+    await mkdir(join(cwd, 'my-api'))
+    await writeFile(join(cwd, 'my-api/keep.txt'), 'x')
+    const result = await runCli(['create-kivo', 'my-api', '--skip-git'], {
+      cwd,
+      isTTY: true,
+      stdin: Readable.from(['pnpm\n', 'none\n']),
+    })
+
+    expect(result.code).toBe(2)
+    expect(result.stdout).not.toContain('Package manager')
   })
 })

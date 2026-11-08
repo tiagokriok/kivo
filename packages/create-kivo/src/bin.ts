@@ -3,11 +3,15 @@ import { spawn } from 'node:child_process'
 import type { Exec } from '@tiagokriok/kivo'
 import { main } from './main.js'
 
-const exec: Exec = (cmd, args, { cwd }) =>
+const exec: Exec = (cmd, args, { cwd, inherit }) =>
   new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn(cmd, args, {
+      cwd,
+      shell: process.platform === 'win32',
+      stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'inherit'],
+    })
     let stdout = ''
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       stdout += chunk
     })
     child.on('error', () => resolve({ code: 127, stdout }))

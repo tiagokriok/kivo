@@ -4,7 +4,11 @@ export type CliWriter = { write(chunk: string): unknown }
 
 export type ExecResult = { code: number; stdout: string }
 
-export type Exec = (cmd: string, args: string[], options: { cwd: string }) => Promise<ExecResult>
+export type Exec = (
+  cmd: string,
+  args: string[],
+  options: { cwd: string; inherit?: boolean },
+) => Promise<ExecResult>
 
 export type CliIo = {
   cwd: string

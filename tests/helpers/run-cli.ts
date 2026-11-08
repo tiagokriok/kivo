@@ -35,7 +35,9 @@ export async function runCli(argv: string[], options: RunCliOptions): Promise<Ru
   const calls: ExecCall[] = []
   const exec: Exec = async (cmd, args, { cwd }) => {
     calls.push({ cmd, args, cwd })
-    return options.exec?.(cmd, args, cwd) ?? { code: 0, stdout: '' }
+    const custom = options.exec?.(cmd, args, cwd)
+    if (custom) return custom
+    return { code: args[0] === 'rev-parse' ? 128 : 0, stdout: '' }
   }
   const code = await main(args, {
     cwd: options.cwd,
