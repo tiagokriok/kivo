@@ -62,7 +62,7 @@ export async function applyPlan(
     if (!(error instanceof ApplyConflictError)) throw error
     return changes.map((change): PlannedChange => {
       if (change.path === error.path) {
-        return { type: 'conflict', path: change.path, reason: error.message }
+        return { type: 'conflict', path: change.path, reason: error.message, edited: false }
       }
       if (change.type === 'create' || change.type === 'update') {
         return { type: 'skip', path: change.path, reason: 'not applied: conflict' }
