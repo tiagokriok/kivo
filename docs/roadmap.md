@@ -19,14 +19,15 @@
 
 `create-kivo`, Cloudflare Workers preset, `g module|port|use-case|adapter|controller|resource [--crud]`, `remove`, `set validation`, plan/apply engine.
 
-## v0.2: foundation
+## v0.2: foundation (shipped)
 
-1. `kivo create <name>`
-2. `node` runtime preset (shipped)
-3. `kivo add` infrastructure: `capabilities` in the manifest, provider filtering by runtime, reuse of plan/apply
-4. `config`: env typed with Zod
-5. `logger`: port, console and pino adapters
-6. `cors` and `rate-limit` middleware
+1. `kivo create <name>`, same flags as `create-kivo`
+2. `node` runtime preset, `kivo create --runtime` and `kivo set runtime`
+3. `kivo add <capability> --provider <name>`: `capabilities` in the manifest, provider filtering by runtime, managed `src/middleware.generated.ts`, plan/apply engine, `hints` and `warnings` in the `--json` envelope
+4. `config`: env typed with Zod (`zod` provider), adopted by `cors` and `rate-limit`
+5. `logger`: `Logger` port, request-logging middleware, `console` provider (both runtimes) and `pino` provider (node only, #47: hardened level, nested errors and reserved keys)
+6. `cors` (`hono`) and `rate-limit` (`memory`, `Retry-After`, `TRUST_PROXY` on node) middleware
+7. End-to-end integration on Workers and Node with every capability: install, typecheck, Biome, tests, boot and `/health`, invalid env, CORS, 429, log shape
 
 ## v0.3: data and auth
 

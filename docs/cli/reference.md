@@ -37,7 +37,13 @@ With `--json` stdout is always one JSON object, also on failure:
 - `skip`: `path`, `reason` (`up to date`, `adopted existing file`, `edited, wire manually`, ...)
 - `conflict`: `path`, `reason`, `edited` (true if you edited a generated file), optional `diff`
 
-`snippet` is added when `g controller` could not rewire an edited module. `--json` with `--force` requires `--yes`.
+Optional top-level keys, omitted when empty:
+
+- `snippet`: added when `g controller` could not rewire an edited module.
+- `hints`: strings for steps you apply yourself (`kivo add`: `install: <pm> add <packages>`; `set runtime`: dependency, script, `tsconfig.json`, `biome.json` and `.gitignore` changes). Also printed as plain lines.
+- `warnings`: from `set runtime`, for installed providers the new runtime does not support and for `wrangler.jsonc` bindings or vars that `--force` would delete. Also printed as `warning:` on stderr. Exit stays `0`.
+
+ `--json` with `--force` requires `--yes`.
 
 ## Manifest
 
@@ -58,7 +64,12 @@ With `--json` stdout is always one JSON object, also on failure:
       "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true }
     }
   },
-  "capabilities": { "cors": { "provider": "hono" } },
+  "capabilities": {
+    "config": { "provider": "zod" },
+    "cors": { "provider": "hono" },
+    "logger": { "provider": "console" },
+    "rate-limit": { "provider": "memory" }
+  },
   "files": { "src/modules/products/products.module.ts": "sha256:..." }
 }
 ```
@@ -111,6 +122,10 @@ kivo g port billing/payment-gateway
 kivo g use-case billing/charge-customer --uses payment-gateway
 kivo g adapter billing/stripe-gateway --port payment-gateway
 kivo g controller billing
+kivo add config --provider zod
+kivo add cors --provider hono
+kivo add logger --provider console
+kivo add rate-limit --provider memory
 ```
 
 ```text
@@ -122,37 +137,51 @@ demo/
 │   ├── env.ts                             env type (runtime-specific)
 │   ├── app.ts                             Hono app, /health, mounts modules
 │   ├── app.test.ts
+│   ├── config.ts                          kivo add config
 │   ├── middleware.generated.ts            managed registry of installed middleware (kivo add)
 │   ├── modules.generated.ts               managed registry, exports AppType
-│   └── modules/
-│       ├── products/                      g resource --crud
-│       │   ├── products.module.ts         wiring: adapters -> use cases -> controller
-│       │   ├── domain/
-│       │   │   ├── entities/product.entity.ts
-│       │   │   └── ports/product-repository.port.ts
-│       │   ├── application/use-cases/
-│       │   │   ├── list-products.use-case.ts (+ .test.ts)
-│       │   │   ├── get-product.use-case.ts (+ .test.ts)
-│       │   │   ├── create-product.use-case.ts (+ .test.ts)    --crud
-│       │   │   ├── update-product.use-case.ts (+ .test.ts)    --crud
-│       │   │   └── delete-product.use-case.ts (+ .test.ts)    --crud
-│       │   └── adapters/
-│       │       ├── inbound/products.controller.ts (+ .test.ts)
-│       │       └── outbound/in-memory-product-repository.adapter.ts
-│       └── billing/                       g module + building blocks
-│           ├── billing.module.ts
-│           ├── domain/ports/payment-gateway.port.ts
-│           ├── application/use-cases/charge-customer.use-case.ts
-│           └── adapters/
-│               ├── inbound/billing.controller.ts
-│               └── outbound/stripe-gateway.adapter.ts
-├── worker-configuration.d.ts              stub, regenerate with wrangler types
-├── wrangler.jsonc
+│   ├── modules/
+│   │   ├── products/                      g resource --crud
+│   │   │   ├── products.module.ts         wiring: adapters -> use cases -> controller
+│   │   │   ├── domain/
+│   │   │   │   ├── entities/product.entity.ts
+│   │   │   │   └── ports/product-repository.port.ts
+│   │   │   ├── application/use-cases/
+│   │   │   │   ├── list-products.use-case.ts (+ .test.ts)
+│   │   │   │   ├── get-product.use-case.ts (+ .test.ts)
+│   │   │   │   ├── create-product.use-case.ts (+ .test.ts)    --crud
+│   │   │   │   ├── update-product.use-case.ts (+ .test.ts)    --crud
+│   │   │   │   └── delete-product.use-case.ts (+ .test.ts)    --crud
+│   │   │   └── adapters/
+│   │   │       ├── inbound/products.controller.ts (+ .test.ts)
+│   │   │       └── outbound/in-memory-product-repository.adapter.ts
+│   │   └── billing/                       g module + building blocks
+│   │       ├── billing.module.ts
+│   │       ├── domain/ports/payment-gateway.port.ts
+│   │       ├── application/use-cases/charge-customer.use-case.ts
+│   │       └── adapters/
+│   │           ├── inbound/billing.controller.ts
+│   │           └── outbound/stripe-gateway.adapter.ts
+│   └── shared/                            kivo add
+│       ├── ports/
+│       │   ├── logger.port.ts
+│       │   └── rate-limit.port.ts
+│       ├── adapters/
+│       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
+│       │   └── memory-rate-limit.adapter.ts
+│       └── middleware/
+│           ├── cors.middleware.ts
+│           ├── logger.middleware.ts
+│           └── rate-limit.middleware.ts
+├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types
+├── wrangler.jsonc                         Workers only
 ├── biome.json
 ├── tsconfig.json
 ├── vitest.config.ts
 ├── package.json
 └── .gitignore
 ```
+
+Created with `--runtime node`, the tree is the same without `worker-configuration.d.ts` and `wrangler.jsonc`. `src/index.ts` starts `@hono/node-server`, `src/env.ts` types `HttpBindings`, and `config.ts`, `cors.middleware.ts` and `rate-limit.middleware.ts` render their node variants (`process.env`, socket address). A fresh project has no `config.ts` or `shared/`, and its `middleware.generated.ts` registers no middleware.
 
 Only folders with files are created. Domain and application code use web APIs only, no `node:*` or Cloudflare types.
