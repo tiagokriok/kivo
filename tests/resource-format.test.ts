@@ -37,6 +37,7 @@ function manifestWith(
   validation: 'zod' | 'none',
   tests: boolean,
   crud = false,
+  adapter: 'memory' | 'db' = 'memory',
 ) {
   const base: Manifest = {
     version: 1,
@@ -46,7 +47,7 @@ function manifestWith(
     capabilities: {},
     files: {},
   }
-  const resource = addResource(base, name, { entity, validation, tests, crud })
+  const resource = addResource(base, name, { entity, validation, tests, crud, adapter })
   const entry = resource.modules[name] as Manifest['modules'][string]
   const port = entry.ports[0] as string
   return {
@@ -59,18 +60,22 @@ function manifestWith(
 }
 
 describe('resource templates', () => {
-  for (const [validation, crud] of [
-    ['zod', false],
-    ['none', false],
-    ['zod', true],
-    ['none', true],
+  for (const [validation, crud, adapter] of [
+    ['zod', false, 'memory'],
+    ['none', false, 'memory'],
+    ['zod', true, 'memory'],
+    ['none', true, 'memory'],
+    ['zod', false, 'db'],
+    ['zod', true, 'db'],
   ] as const) {
     it.each(cases)(
-      `pass biome check (${validation}, crud ${crud}): %s / %s`,
+      `pass biome check (${validation}, crud ${crud}, ${adapter}): %s / %s`,
       async (name, entity) => {
         const dir = await makeTempDir()
         await writeFile(join(dir, 'biome.json'), JSON.stringify(biomeConfig))
-        const files = renderManifestFiles(manifestWith(name, entity, validation, true, crud))
+        const files = renderManifestFiles(
+          manifestWith(name, entity, validation, true, crud, adapter),
+        )
         for (const [path, contents] of Object.entries(files)) {
           if (!path.startsWith(`src/modules/${name}/`)) continue
           const file = join(dir, path)

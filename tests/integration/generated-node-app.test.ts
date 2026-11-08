@@ -608,6 +608,134 @@ describe('rate limit config', () => {
       }
     })
 
+    it('adds db with drizzle sqlite, swaps the products resource to it and serves CRUD from a real database', {
+      timeout: 300_000,
+    }, async () => {
+      const added = await runCli(['kivo', 'add', 'db', '--provider', 'drizzle-sqlite'], {
+        cwd: app,
+      })
+      expect(added.code, added.stderr).toBe(0)
+      await run(
+        'npm',
+        [
+          'install',
+          '--no-audit',
+          '--no-fund',
+          `drizzle-orm@${versions.drizzleOrm}`,
+          `better-sqlite3@${versions.betterSqlite3}`,
+        ],
+        { cwd: app, env },
+      )
+      await run(
+        'npm',
+        [
+          'install',
+          '--no-audit',
+          '--no-fund',
+          '-D',
+          `drizzle-kit@${versions.drizzleKit}`,
+          `@types/better-sqlite3@${versions.typesBetterSqlite3}`,
+        ],
+        { cwd: app, env },
+      )
+      const swapped = await runCli(['kivo', 'g', 'resource', 'products', '--adapter', 'db'], {
+        cwd: app,
+      })
+      expect(swapped.code, swapped.stderr).toBe(0)
+      expect(swapped.stdout).toContain(
+        'delete src/modules/products/adapters/outbound/in-memory-product-repository.adapter.ts',
+      )
+      await rm(join(app, 'src', 'products.test.ts'))
+      const database = `file:${join(root as string, 'products.db')}`
+      const withDb = { ...env, DATABASE_URL: database }
+      await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env: withDb })
+      await run('npx', ['drizzle-kit', 'migrate'], { cwd: app, env: withDb })
+      const biomePath = join(app, 'biome.json')
+      const biomeConfig = JSON.parse(await readFile(biomePath, 'utf8'))
+      biomeConfig.files.includes.push('!drizzle')
+      await writeFile(biomePath, `${JSON.stringify(biomeConfig, null, 2)}\n`)
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+      expect(
+        existsSync(
+          join(
+            app,
+            'src/modules/products/adapters/outbound/drizzle-product-repository.adapter.test.ts',
+          ),
+        ),
+      ).toBe(true)
+
+      const port = await freePort()
+      const child = spawn('npm', ['run', 'dev'], {
+        cwd: app,
+        env: { ...withDb, PORT: String(port) },
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let buffer = ''
+      const collect = (chunk: Buffer) => {
+        buffer = `${buffer}${chunk}`.slice(-4000)
+      }
+      child.stdout?.on('data', collect)
+      child.stderr?.on('data', collect)
+      try {
+        const base = `http://127.0.0.1:${port}`
+        await waitForHealth(`${base}/health`, child, () => buffer)
+        const send = (path: string, method: string, body?: unknown) =>
+          fetch(`${base}${path}`, {
+            method,
+            headers: { 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+        const created = await send('/products', 'POST', { name: 'first' })
+        expect(created.status).toBe(201)
+        const item = (await created.json()) as { id: string; name: string }
+        expect(item).toEqual({ id: expect.any(String), name: 'first' })
+        expect(await (await fetch(`${base}/products/${item.id}`)).json()).toEqual(item)
+        expect(await (await fetch(`${base}/products`)).json()).toEqual([item])
+        const updated = await send(`/products/${item.id}`, 'PATCH', { name: 'renamed' })
+        expect(await updated.json()).toEqual({ id: item.id, name: 'renamed' })
+        expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(204)
+        expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(404)
+        expect(await (await fetch(`${base}/products`)).json()).toEqual([])
+      } finally {
+        if (!isDead(child)) {
+          const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+          try {
+            if (child.pid) process.kill(-child.pid, 'SIGKILL')
+          } catch {}
+          await exited
+        }
+      }
+
+      const broken = spawn('npm', ['run', 'dev'], {
+        cwd: app,
+        env: { ...env, DATABASE_URL: 'postgres://localhost/x', PORT: String(await freePort()) },
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let output = ''
+      broken.stdout?.on('data', (chunk: Buffer) => {
+        output += chunk
+      })
+      broken.stderr?.on('data', (chunk: Buffer) => {
+        output += chunk
+      })
+      try {
+        const deadline = Date.now() + 30_000
+        while (!/Invalid environment/.test(output) && Date.now() < deadline) {
+          await setTimeout(200)
+        }
+        expect(output).toMatch(/Invalid environment[\s\S]*DATABASE_URL/)
+      } finally {
+        try {
+          if (broken.pid) process.kill(-broken.pid, 'SIGKILL')
+        } catch {}
+      }
+    })
+
     it('serves /health under tsx dev', { timeout: 120_000 }, async () => {
       expect(await boot(app, 'dev')).toEqual({ status: 'ok' })
     })

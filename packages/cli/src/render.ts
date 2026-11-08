@@ -5,7 +5,7 @@ import {
   MIDDLEWARE_PATH,
   renderMiddlewareRegistry,
 } from './capabilities.js'
-import type { Manifest } from './manifest.js'
+import { type Manifest, resourceAdapters } from './manifest.js'
 import {
   ownedUseCases,
   type ResourceConfig,
@@ -299,7 +299,7 @@ export function renderManifestFiles(
   const files: Record<string, string> = {}
   for (const [module, entry] of Object.entries(manifest.modules)) {
     const owned = entry.resource ? resourceNames(module, entry.resource) : undefined
-    if (entry.resource) Object.assign(files, renderResourceFiles(module, entry.resource))
+    if (entry.resource) Object.assign(files, renderResourceFiles(manifest, module))
     else files[moduleFilePath(module)] = renderModuleFile(module, hasController(entry, module))
     if (hasController(entry, module) && !entry.resource) {
       files[controllerFilePath(module)] = renderControllerFile(module)
@@ -338,6 +338,9 @@ const union = <T>(base: T[], extra: T[], key: (item: T) => string) => [
 export function addResource(manifest: Manifest, name: string, resource: ResourceConfig): Manifest {
   const n = resourceNames(name, resource)
   const existing = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
+  const ownedAdapters = resourceAdapters.options.map(
+    (adapter) => resourceNames(name, { ...resource, adapter }).adapter,
+  )
   const own = {
     controllers: [name],
     useCases: ownedUseCases(n, resource).map((useCase) => ({ name: useCase, uses: [n.port] })),
@@ -349,7 +352,11 @@ export function addResource(manifest: Manifest, name: string, resource: Resource
     controllers: union(own.controllers, existing?.controllers ?? [], (item) => item),
     useCases: union(own.useCases, existing?.useCases ?? [], (item) => item.name),
     ports: union(own.ports, existing?.ports ?? [], (item) => item),
-    adapters: union(own.adapters, existing?.adapters ?? [], (item) => item.name),
+    adapters: union(
+      own.adapters,
+      (existing?.adapters ?? []).filter((item) => !ownedAdapters.includes(item.name)),
+      (item) => item.name,
+    ),
     resource,
   }
   return { ...manifest, modules: { ...manifest.modules, [name]: entry } }

@@ -12,6 +12,10 @@ export const versions = {
   nodeTypes: '26.6.6',
   biome: '2.6.6',
   pino: '10.4.0',
+  drizzleOrm: '0.45.4',
+  drizzleKit: '0.31.11',
+  betterSqlite3: '13.0.3',
+  typesBetterSqlite3: '9.6.0',
 } as const
 
 export const compatibilityDate = '2026-11-01'

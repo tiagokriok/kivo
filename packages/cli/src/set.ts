@@ -2,7 +2,13 @@ import type { z } from 'zod'
 import { type CapabilityRegistry, capabilities } from './capabilities.js'
 import { readPackageJson } from './fs-utils.js'
 import { type CliIo, UsageError } from './io.js'
-import { MANIFEST_PATH, type Manifest, manifestSchema, runtimes } from './manifest.js'
+import {
+  MANIFEST_PATH,
+  type Manifest,
+  manifestSchema,
+  resourceAdapters,
+  runtimes,
+} from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { applyPlan } from './project.js'
 import { hashContents } from './render.js'
@@ -35,16 +41,30 @@ export function parseRuntime(value: string | undefined): Manifest['runtime'] {
   return parsed.data
 }
 
+export function parseAdapter(value: string): z.infer<typeof resourceAdapters> {
+  const parsed = resourceAdapters.safeParse(value)
+  if (!parsed.success) {
+    throw new UsageError(`invalid adapter "${value}" (expected: memory, db)`)
+  }
+  return parsed.data
+}
+
 const serialize = (manifest: Manifest) => `${JSON.stringify(manifest, null, 2)}\n`
 
-export async function installHint(root: string, packages: string[]): Promise<string | null> {
+const packageName = (spec: string) => spec.replace(/(?<=.)@.*$/, '')
+
+export async function installHint(
+  root: string,
+  packages: string[],
+  dev = false,
+): Promise<string | null> {
   const pkg = (await readPackageJson(root)) as {
     dependencies?: Record<string, unknown>
     devDependencies?: Record<string, unknown>
   } | null
   const installed = { ...pkg?.devDependencies, ...pkg?.dependencies }
-  if (packages.every((name) => name in installed)) return null
-  return `install: ${await detectPackageManager(root)} add ${packages.join(' ')}`
+  if (packages.every((spec) => packageName(spec) in installed)) return null
+  return `install: ${await detectPackageManager(root)} add ${dev ? '-D ' : ''}${packages.join(' ')}`
 }
 
 export async function hint(

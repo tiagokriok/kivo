@@ -1,3 +1,4 @@
+import { dbAdapterFile, dbAdapterTestFile, dbSchemaFile } from './drizzle-templates.js'
 import type { Manifest } from './manifest.js'
 import { LINE_WIDTH, toCamelCase, toPascalCase } from './render.js'
 
@@ -6,7 +7,10 @@ export type ResourceConfig = NonNullable<Manifest['modules'][string]['resource']
 export const toKebabCase = (pascal: string) =>
   pascal.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 
-export function resourceNames(module: string, resource: Pick<ResourceConfig, 'entity'>) {
+export function resourceNames(
+  module: string,
+  resource: Pick<ResourceConfig, 'entity' | 'adapter'>,
+) {
   const entityKebab = toKebabCase(resource.entity)
   const port = `${entityKebab}-repository`
   return {
@@ -19,11 +23,11 @@ export function resourceNames(module: string, resource: Pick<ResourceConfig, 'en
     createUseCase: `create-${entityKebab}`,
     updateUseCase: `update-${entityKebab}`,
     deleteUseCase: `delete-${entityKebab}`,
-    adapter: `in-memory-${port}`,
+    adapter: `${resource.adapter === 'db' ? 'drizzle' : 'in-memory'}-${port}`,
   }
 }
 
-type Names = ReturnType<typeof resourceNames>
+export type Names = ReturnType<typeof resourceNames>
 
 export function ownedUseCases(n: Names, resource: Pick<ResourceConfig, 'crud'>): string[] {
   const readOnly = [n.listUseCase, n.getUseCase]
@@ -33,7 +37,7 @@ export function ownedUseCases(n: Names, resource: Pick<ResourceConfig, 'crud'>):
 
 const base = (module: string) => `src/modules/${module}`
 
-function signature(head: string, params: string, returns = ''): string {
+export function signature(head: string, params: string, returns = ''): string {
   const inline = `${head}(${params})${returns} {`
   if (inline.length <= LINE_WIDTH) return inline
   return `${head}(\n  ${params},\n)${returns} {`
@@ -296,10 +300,11 @@ ${sig}
 `
 }
 
-function renderModule(n: Names, crud: boolean): string {
+function renderModule(n: Names, crud: boolean, adapter: ResourceConfig['adapter']): string {
   const pascal = toPascalCase(n.module)
   const repo = `${toCamelCase(n.entity)}Repository`
-  const factory = `createInMemory${n.entity}Repository`
+  const db = adapter === 'db'
+  const factory = `create${db ? 'Drizzle' : 'InMemory'}${n.entity}Repository`
   const sorted = [
     ...(crud ? [n.createUseCase, n.deleteUseCase] : []),
     n.getUseCase,
@@ -320,12 +325,12 @@ function renderModule(n: Names, crud: boolean): string {
   )
   return `import { Hono } from 'hono'
 import type { AppEnv } from '../../env'
-import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
+${db ? "import { db } from '../../shared/db/client'\n" : ''}import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
 import { ${factory} } from './adapters/outbound/${n.adapter}.adapter'
 ${useCaseImports.join('\n')}
 
 export function create${pascal}Module() {
-${assignment('  ', repo, `${factory}()`)}
+${assignment('  ', repo, `${factory}(${db ? 'db' : ''})`)}
   const services = {
 ${services.join('\n')}
   }
@@ -601,6 +606,8 @@ function resourcePaths(module: string, resource: ResourceConfig) {
     listTest: `${root}/application/use-cases/${n.listUseCase}.use-case.test.ts`,
     getTest: `${root}/application/use-cases/${n.getUseCase}.use-case.test.ts`,
     controllerTest: `${root}/adapters/inbound/${module}.controller.test.ts`,
+    schema: `${root}/adapters/outbound/${n.entityKebab}.schema.ts`,
+    adapterTest: `${root}/adapters/outbound/${n.adapter}.adapter.test.ts`,
     create: `${root}/application/use-cases/${n.createUseCase}.use-case.ts`,
     update: `${root}/application/use-cases/${n.updateUseCase}.use-case.ts`,
     delete: `${root}/application/use-cases/${n.deleteUseCase}.use-case.ts`,
@@ -616,10 +623,12 @@ export function resourceFilePaths(module: string, resource: ResourceConfig): str
     paths.listTest,
     paths.getTest,
     paths.controllerTest,
+    paths.adapterTest,
     paths.createTest,
     paths.updateTest,
     paths.deleteTest,
   ]
+  const dbOnly = [paths.schema, paths.adapterTest]
   const crudOnly = [
     paths.create,
     paths.update,
@@ -630,23 +639,24 @@ export function resourceFilePaths(module: string, resource: ResourceConfig): str
   ]
   return Object.values(paths).filter(
     (path) =>
-      (resource.tests || !tests.includes(path)) && (resource.crud || !crudOnly.includes(path)),
+      (resource.tests || !tests.includes(path)) &&
+      (resource.crud || !crudOnly.includes(path)) &&
+      (resource.adapter === 'db' || !dbOnly.includes(path)),
   )
 }
 
-export function renderResourceFiles(
-  module: string,
-  resource: ResourceConfig,
-): Record<string, string> {
+export function renderResourceFiles(manifest: Manifest, module: string): Record<string, string> {
+  const resource = manifest.modules[module]?.resource
+  if (!resource) return {}
   const { n, ...paths } = resourcePaths(module, resource)
   const { crud, validation } = resource
   const files: Record<string, string> = {
-    [paths.module]: renderModule(n, crud),
+    [paths.module]: renderModule(n, crud, resource.adapter),
     [paths.entity]: renderEntity(n),
     [paths.port]: renderPort(n, crud),
     [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
     [paths.get]: renderUseCase(n, n.getUseCase, '(id: string)', 'getById(id)'),
-    [paths.adapter]: renderAdapter(n, crud),
+    [paths.adapter]: resource.adapter === 'db' ? dbAdapterFile(n, crud) : renderAdapter(n, crud),
     [paths.controller]: renderController(n, validation, crud),
   }
   if (crud) {
@@ -658,6 +668,10 @@ export function renderResourceFiles(
       'update(id, input)',
     )
     files[paths.delete] = renderUseCase(n, n.deleteUseCase, '(id: string)', 'remove(id)')
+  }
+  if (resource.adapter === 'db') {
+    files[paths.schema] = dbSchemaFile(module)
+    if (resource.tests) files[paths.adapterTest] = dbAdapterTestFile(n, crud)
   }
   if (resource.tests) {
     files[paths.listTest] = renderListTest(n, crud)

@@ -31,7 +31,7 @@
 
 ## v0.3: data and auth
 
-- `db`: Drizzle (D1, Postgres, SQLite), Prisma. `g resource --adapter db` replaces the in-memory adapter.
+- `db`: Drizzle SQLite on node with `g resource --adapter db` replacing the in-memory adapter (#54). Next: D1, Postgres, Prisma.
 - `auth`: better-auth, Clerk, WorkOS
 - `openapi`: `@hono/zod-openapi`
 

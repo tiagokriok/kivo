@@ -1,3 +1,12 @@
+import {
+  DB_CLIENT_PATH,
+  DRIZZLE_CONFIG_PATH,
+  dbClientFile,
+  dbConfigMapping,
+  dbConfigSchema,
+  dbMigrationHints,
+  drizzleConfigFile,
+} from './drizzle-templates.js'
 import { UsageError } from './io.js'
 import {
   consoleLoggerAdapterFile,
@@ -18,6 +27,7 @@ import {
   rateLimitMiddleware,
   rateLimitPort,
 } from './rate-limit-templates.js'
+import { versions } from './versions.js'
 
 export type Runtime = Manifest['runtime']
 
@@ -28,6 +38,8 @@ export type MiddlewareSnippet = { imports: string[]; call: string }
 export type Provider = {
   runtimes: Runtime[]
   dependencies: string[]
+  devDependencies?: string[]
+  hints?: string[]
   requires?: { capabilities?: string[]; validation?: Manifest['validation'] }
   middleware?: MiddlewareSnippet
   files?: (manifest: Manifest) => Record<string, string>
@@ -67,10 +79,12 @@ const rateLimitMapping = (node: boolean) => `
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,${node ? '\n    trustProxy: env.TRUST_PROXY,' : ''}`
 
 const configTransform = (manifest: Manifest) =>
-  manifest.capabilities['rate-limit']
+  manifest.capabilities['rate-limit'] || manifest.capabilities.db
     ? `({
     appEnv: env.APP_ENV,
-    corsOrigins: env.CORS_ORIGINS,${rateLimitMapping(manifest.runtime === 'node')}
+    corsOrigins: env.CORS_ORIGINS,${
+      manifest.capabilities['rate-limit'] ? rateLimitMapping(manifest.runtime === 'node') : ''
+    }${manifest.capabilities.db ? dbConfigMapping() : ''}
   })`
     : '({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS })'
 
@@ -80,7 +94,7 @@ const blankToUndefined = (value: unknown) =>
 `
 
 const zodConfigHead = (manifest: Manifest) => `import { z } from 'zod'
-${manifest.capabilities['rate-limit'] ? blankToUndefinedHelper : ''}
+${manifest.capabilities['rate-limit'] || manifest.capabilities.db ? blankToUndefinedHelper : ''}
 const envSchema = z
   .object({
     APP_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -95,7 +109,7 @@ const envSchema = z
       )
       .transform((origins) => (origins.length === 0 ? ['*'] : origins)),${
         manifest.capabilities['rate-limit'] ? rateLimitSchema(manifest.runtime === 'node') : ''
-      }
+      }${manifest.capabilities.db ? dbConfigSchema() : ''}
   })
   .transform((env) => ${configTransform(manifest)})
 
@@ -238,6 +252,27 @@ export const capabilities: CapabilityRegistry = {
           [RATE_LIMIT_PORT_PATH]: rateLimitPort(),
           [MEMORY_RATE_LIMIT_ADAPTER_PATH]: memoryRateLimitAdapter(),
           [RATE_LIMIT_MIDDLEWARE_PATH]: rateLimitMiddleware(manifest),
+        }),
+      },
+    },
+  },
+  db: {
+    providers: {
+      'drizzle-sqlite': {
+        runtimes: ['node'],
+        dependencies: [
+          `drizzle-orm@${versions.drizzleOrm}`,
+          `better-sqlite3@${versions.betterSqlite3}`,
+        ],
+        devDependencies: [
+          `drizzle-kit@${versions.drizzleKit}`,
+          `@types/better-sqlite3@${versions.typesBetterSqlite3}`,
+        ],
+        hints: dbMigrationHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [DB_CLIENT_PATH]: dbClientFile(),
+          [DRIZZLE_CONFIG_PATH]: drizzleConfigFile(),
         }),
       },
     },
