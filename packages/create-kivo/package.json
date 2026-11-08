@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@tiagokriok/kivo": "workspace:*"
+    "@tiagokriok/kivo": "workspace:*",
+    "zod": "4.6.7"
   }
 }
