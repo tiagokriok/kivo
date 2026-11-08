@@ -15,36 +15,53 @@ Options:
   --help     Show this help
 `
 
-type Result = { code: number; changes: PlannedChange[]; errors: string[] }
+type Result = { code: number; changes: PlannedChange[]; errors: string[]; help?: boolean }
+
+const options = {
+  'dry-run': { type: 'boolean' },
+  json: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+} as const
 
 export async function main(argv: string[], io: CliIo): Promise<number> {
-  const json = argv.includes('--json')
-  const result = await run(argv, io)
-  if (json) {
-    io.stdout.write(`${JSON.stringify({ ok: result.code === ExitCode.ok, ...result }, null, 2)}\n`)
-  } else {
-    for (const change of result.changes) io.stdout.write(`${change.type} ${change.path}\n`)
-    for (const error of result.errors) io.stderr.write(`error: ${error}\n`)
-    if (result.code === ExitCode.usage) io.stderr.write(`\n${usage}`)
+  let parsed: ReturnType<typeof parse> | undefined
+  let parseError: unknown
+  try {
+    parsed = parse(argv)
+  } catch (error) {
+    parseError = error
   }
+  const json = parsed ? Boolean(parsed.values.json) : argv.includes('--json')
+  const result = parsed ? await run(parsed, io) : failure(parseError)
+  if (json) {
+    io.stdout.write(
+      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors }, null, 2)}\n`,
+    )
+    return result.code
+  }
+  if (result.help) io.stdout.write(usage)
+  for (const change of result.changes) {
+    io.stdout.write(
+      change.type === 'conflict'
+        ? `conflict ${change.path}: ${change.reason}\n`
+        : `${change.type} ${change.path}\n`,
+    )
+  }
+  if (result.code !== ExitCode.conflict) {
+    for (const error of result.errors) io.stderr.write(`error: ${error}\n`)
+  }
+  if (result.code === ExitCode.usage) io.stderr.write(`\n${usage}`)
   return result.code
 }
 
-async function run(argv: string[], io: CliIo): Promise<Result> {
+function parse(argv: string[]) {
+  return parseArgs({ args: argv, allowPositionals: true, options })
+}
+
+async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result> {
+  const { values, positionals } = parsed
   try {
-    const { values, positionals } = parseArgs({
-      args: argv,
-      allowPositionals: true,
-      options: {
-        'dry-run': { type: 'boolean' },
-        json: { type: 'boolean' },
-        help: { type: 'boolean', short: 'h' },
-      },
-    })
-    if (values.help) {
-      io.stdout.write(usage)
-      return { code: ExitCode.ok, changes: [], errors: [] }
-    }
+    if (values.help) return { code: ExitCode.ok, changes: [], errors: [], help: true }
     const [command, kind, name, ...extra] = positionals
     if (command !== 'generate' && command !== 'g') {
       throw new UsageError('unknown or missing command')
@@ -61,14 +78,14 @@ async function run(argv: string[], io: CliIo): Promise<Result> {
       errors: conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    const isUsage = error instanceof UsageError || isParseArgsError(error)
-    return {
-      code: isUsage ? ExitCode.usage : ExitCode.unexpected,
-      changes: [],
-      errors: [message],
-    }
+    return failure(error)
   }
+}
+
+function failure(error: unknown): Result {
+  const message = error instanceof Error ? error.message : String(error)
+  const isUsage = error instanceof UsageError || isParseArgsError(error)
+  return { code: isUsage ? ExitCode.usage : ExitCode.unexpected, changes: [], errors: [message] }
 }
 
 function isParseArgsError(error: unknown): boolean {

@@ -17,6 +17,7 @@ export function planChanges(
     if (current === null || current === undefined) return { type: 'create', path, contents }
     const expectedSha256 = recorded[path]
     if (!expectedSha256) {
+      if (current === contents) return { type: 'skip', path, reason: 'adopted existing file' }
       return { type: 'conflict', path, reason: 'file exists and is not managed by kivo' }
     }
     if (hashContents(current) !== expectedSha256) {

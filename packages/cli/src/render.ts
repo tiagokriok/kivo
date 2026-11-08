@@ -3,7 +3,59 @@ import type { Manifest } from './manifest.js'
 
 export const REGISTRY_PATH = 'src/modules.generated.ts'
 
-export const moduleNamePattern = /^[a-z][a-z0-9-]*$/
+export const moduleNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+
+export const reservedModuleNames: ReadonlySet<string> = new Set([
+  'health',
+  'constructor',
+  'prototype',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'import',
+  'in',
+  'instanceof',
+  'new',
+  'null',
+  'return',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+  'let',
+  'static',
+  'await',
+  'implements',
+  'interface',
+  'package',
+  'private',
+  'protected',
+  'public',
+])
 
 export function hashContents(contents: string): string {
   return `sha256:${createHash('sha256').update(contents).digest('hex')}`
@@ -54,7 +106,7 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
 }
 
 export function addModule(manifest: Manifest, name: string): Manifest {
-  if (manifest.modules[name]) return manifest
+  if (Object.hasOwn(manifest.modules, name)) return manifest
   return {
     ...manifest,
     modules: {

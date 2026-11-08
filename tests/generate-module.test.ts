@@ -149,17 +149,34 @@ describe('kivo g module', () => {
     expect(result.stderr).toContain('invalid .kivo/manifest.json')
   })
 
-  it.each(['Users', '1users', '../x', 'a/b', 'a_b', '-a', ''])(
-    'exits 2 for invalid name %j',
-    async (name) => {
-      const root = await makeProject()
-      const before = await snapshotDir(root)
-      const result = await runCli(['kivo', 'g', 'module', name], { cwd: root })
+  it.each([
+    'Users',
+    '1users',
+    '../x',
+    'a/b',
+    'a_b',
+    '-a',
+    '',
+    'a-',
+    'a--b',
+    'health',
+    'constructor',
+    'prototype',
+    '__proto__',
+    'toString',
+    'valueOf',
+    'hasOwnProperty',
+    'class',
+    'default',
+    'new',
+  ])('exits 2 for invalid name %j', async (name) => {
+    const root = await makeProject()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', name], { cwd: root })
 
-      expect(result.code).toBe(2)
-      expect(await snapshotDir(root)).toEqual(before)
-    },
-  )
+    expect(result.code).toBe(2)
+    expect(await snapshotDir(root)).toEqual(before)
+  })
 
   it('exits 2 for missing name, unknown command and unknown flag', async () => {
     const root = await makeProject()
@@ -193,6 +210,63 @@ describe('kivo g module', () => {
     expect(result.code).toBe(3)
     expect(result.stdout).toContain('conflict src/modules.generated.ts')
     expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('rejects a name whose factory collides with an existing module', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'a1'], { cwd: root })
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'a-1'], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('adopts an unmanaged file identical to the render', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    const manifest = await readManifest(root)
+    delete manifest.files['src/modules/users/users.module.ts']
+    await writeFile(join(root, '.kivo/manifest.json'), JSON.stringify(manifest))
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('skip src/modules/users/users.module.ts')
+    const after = await readManifest(root)
+    expect(after.files['src/modules/users/users.module.ts']).toMatch(/^sha256:/)
+    const files = await snapshotDir(root)
+    delete files['.kivo/manifest.json']
+    delete before['.kivo/manifest.json']
+    expect(files).toEqual(before)
+  })
+
+  it('prints conflicts once on stdout', async () => {
+    const root = await makeProject()
+    await mkdir(join(root, 'src/modules/users'), { recursive: true })
+    await writeFile(join(root, 'src/modules/users/users.module.ts'), 'x\n')
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.stdout).toContain('conflict src/modules/users/users.module.ts: ')
+    expect(result.stderr).toBe('')
+  })
+
+  it('--help --json prints only the envelope', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['kivo', '--help', '--json'], { cwd })
+
+    expect(result.code).toBe(0)
+    expect(result.json).toMatchObject({ ok: true, code: 0, changes: [], errors: [] })
+  })
+
+  it('--json envelope survives a parse error', async () => {
+    const cwd = await makeTempDir()
+    const result = await runCli(['kivo', 'g', 'module', 'a', '--json', '--nope'], { cwd })
+
+    expect(result.code).toBe(2)
+    expect(result.json).toMatchObject({ ok: false, code: 2 })
   })
 
   it('--help exits 0', async () => {
