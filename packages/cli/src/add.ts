@@ -5,6 +5,7 @@ import {
   capabilities,
   installedFiles,
   MIDDLEWARE_PATH,
+  type Provider,
 } from './capabilities.js'
 import { readIfExists } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
@@ -68,6 +69,28 @@ export async function promptProvider(
   }
 }
 
+function checkRequirements(
+  manifest: Manifest,
+  name: string,
+  provider: Provider,
+  registry: CapabilityRegistry = capabilities,
+) {
+  for (const required of provider.requires?.capabilities ?? []) {
+    if (manifest.capabilities[required]) continue
+    const choices = Object.hasOwn(registry, required)
+      ? supportedProviders(required, manifest.runtime, registry)
+      : []
+    const flag = choices.length === 1 ? ` --provider ${choices[0]}` : ''
+    throw new UsageError(`${name} requires ${required}. Run: kivo add ${required}${flag}`)
+  }
+  const validation = provider.requires?.validation
+  if (validation && manifest.validation !== validation) {
+    throw new UsageError(
+      `${name} requires validation ${validation}. Run: kivo set validation ${validation}`,
+    )
+  }
+}
+
 async function wiringHint(root: string): Promise<string | null> {
   const app = await readIfExists(join(root, 'src/app.ts'))
   if (app === null || app.includes('middleware.generated')) return null
@@ -96,11 +119,7 @@ export async function addCapability(
       `provider "${providerName}" for ${name} is not supported on runtime ${manifest.runtime}`,
     )
   }
-  if (provider.requiresValidation && manifest.validation !== provider.requiresValidation) {
-    throw new UsageError(
-      `${name} requires validation ${provider.requiresValidation}. Run: kivo set validation ${provider.requiresValidation}`,
-    )
-  }
+  checkRequirements(manifest, name, provider, io.capabilities)
   const hints = [await installHint(root, provider.dependencies), await wiringHint(root)].filter(
     (hint): hint is string => hint !== null,
   )
