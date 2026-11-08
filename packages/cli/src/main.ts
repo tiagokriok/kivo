@@ -83,7 +83,9 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     )
   }
   if (result.snippet) {
-    io.stdout.write(`\nWire the controller manually in the module:\n${result.snippet}\n`)
+    io.stdout.write(
+      `\nModule has edits, not rewired. Add the import and chain the route onto the module's Hono instance:\n${result.snippet}\n`,
+    )
   }
   for (const error of result.errors) {
     if (!error.startsWith('conflict ')) io.stderr.write(`error: ${error}\n`)

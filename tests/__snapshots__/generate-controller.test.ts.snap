@@ -18,7 +18,10 @@ import type { AppEnv } from '../../env'
 import { createUsersController } from './adapters/inbound/users.controller'
 
 export function createUsersModule() {
-  return new Hono<AppEnv>().route('/', createUsersController(() => ({})))
+  return new Hono<AppEnv>().route(
+    '/',
+    createUsersController(() => ({})),
+  )
 }
 "
 `;

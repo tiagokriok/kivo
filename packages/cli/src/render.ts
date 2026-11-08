@@ -102,6 +102,8 @@ export function toPascalCase(name: string): string {
     .join('')
 }
 
+const LINE_WIDTH = 100
+
 export const moduleFilePath = (name: string) => `src/modules/${name}/${name}.module.ts`
 
 export const controllerFilePath = (module: string) =>
@@ -109,6 +111,8 @@ export const controllerFilePath = (module: string) =>
 
 export const controllerImportLine = (name: string) =>
   `import { create${toPascalCase(name)}Controller } from './adapters/inbound/${name}.controller'`
+
+export const hasController = (entry: ModuleEntry, name: string) => entry.controllers.includes(name)
 
 export const controllerRouteExpression = (name: string) =>
   `.route('/', create${toPascalCase(name)}Controller(() => ({})))`
@@ -129,9 +133,18 @@ import type { AppEnv } from '../../env'
 ${controllerImportLine(name)}
 
 export function create${pascal}Module() {
-  return new Hono<AppEnv>()${controllerRouteExpression(name)}
+  return new Hono<AppEnv>().route(
+    '/',
+    create${pascal}Controller(() => ({})),
+  )
 }
 `
+}
+
+function renderControllerSignature(pascal: string): string {
+  const inline = `export function create${pascal}Controller(_resolve: (env: AppEnv['Bindings']) => ${pascal}Services)`
+  if (inline.length + 2 <= LINE_WIDTH) return inline
+  return `export function create${pascal}Controller(\n  _resolve: (env: AppEnv['Bindings']) => ${pascal}Services,\n)`
 }
 
 function renderControllerFile(name: string): string {
@@ -141,7 +154,7 @@ import type { AppEnv } from '../../../../env'
 
 export type ${pascal}Services = Record<string, never>
 
-export function create${pascal}Controller(_resolve: (env: AppEnv['Bindings']) => ${pascal}Services) {
+${renderControllerSignature(pascal)} {
   return new Hono<AppEnv>()
 }
 `
@@ -227,8 +240,6 @@ ${renderRegistryExpression(names)}
 `
 }
 
-const LINE_WIDTH = 100
-
 function renderRoute(name: string, indent: string): string {
   const pascal = toPascalCase(name)
   const line = `${indent}.route('/${name}', create${pascal}Module())`
@@ -250,10 +261,10 @@ function renderRegistryExpression(names: string[]): string {
 export function renderManifestFiles(manifest: Manifest): Record<string, string> {
   const files: Record<string, string> = {}
   for (const [name, entry] of Object.entries(manifest.modules)) {
-    files[moduleFilePath(name)] = renderModuleFile(name, entry.controllers.includes(name))
+    files[moduleFilePath(name)] = renderModuleFile(name, hasController(entry, name))
   }
   for (const [module, entry] of Object.entries(manifest.modules)) {
-    if (entry.controllers.includes(module)) {
+    if (hasController(entry, module)) {
       files[controllerFilePath(module)] = renderControllerFile(module)
     }
     for (const port of entry.ports) files[portFilePath(module, port)] = renderPortFile(port)
@@ -288,8 +299,8 @@ export function addModule(manifest: Manifest, name: string): Manifest {
 export type ModuleEntry = Manifest['modules'][string]
 
 export function addController(manifest: Manifest, module: string): Manifest {
-  const entry = manifest.modules[module] as ModuleEntry
-  if (entry.controllers.includes(module)) return manifest
+  const entry = manifest.modules[module]
+  if (!entry || hasController(entry, module)) return manifest
   return {
     ...manifest,
     modules: {
