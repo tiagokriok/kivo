@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { type EditedConflict, generateModule, validateModuleName } from './generate.js'
-import { type CliIo, ConflictError, DriftError, ExitCode, UsageError } from './io.js'
+import { type CliIo, DriftError, ExitCode, UsageError } from './io.js'
 import type { PlannedChange } from './plan.js'
 import { findProject } from './project.js'
 import { runTypecheck } from './verify.js'
@@ -20,7 +20,13 @@ Options:
   --help     Show this help
 `
 
-type Result = { code: number; changes: PlannedChange[]; errors: string[]; help?: boolean }
+type Result = {
+  code: number
+  changes: PlannedChange[]
+  errors: string[]
+  help?: boolean
+  diffsShown?: boolean
+}
 
 const options = {
   'dry-run': { type: 'boolean' },
@@ -51,12 +57,12 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   for (const change of result.changes) {
     io.stdout.write(
       change.type === 'conflict'
-        ? `conflict ${change.path}: ${change.reason}\n${change.diff ? `${change.diff}\n` : ''}`
+        ? `conflict ${change.path}: ${change.reason}\n${change.diff && !result.diffsShown ? `${change.diff}\n` : ''}`
         : `${change.type} ${change.path}\n`,
     )
   }
-  if (!result.changes.some((change) => change.type === 'conflict')) {
-    for (const error of result.errors) io.stderr.write(`error: ${error}\n`)
+  for (const error of result.errors) {
+    if (!error.startsWith('conflict ')) io.stderr.write(`error: ${error}\n`)
   }
   if (result.code === ExitCode.usage) io.stderr.write(`\n${usage}`)
   return result.code
@@ -78,6 +84,8 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
     const moduleName = validateModuleName(name)
     const { root, manifest } = await findProject(io.cwd)
+    const notes: string[] = []
+    const state = { diffsShown: false }
     const changes = await generateModule(
       root,
       manifest,
@@ -85,13 +93,27 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
       {
         dryRun: Boolean(values['dry-run']),
         force: Boolean(values.force),
-        confirm: (edited) => confirmOverwrite(edited, Boolean(values.yes), io),
+        confirm: (edited) =>
+          confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
       },
       io,
     )
     const conflicts = changes.filter((change) => change.type === 'conflict')
-    const errors = conflicts.map((change) => `conflict ${change.path}: ${change.reason}`)
-    if (conflicts.length > 0) return { code: ExitCode.conflict, changes, errors }
+    const errors = [
+      ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
+      ...notes,
+    ]
+    if (conflicts.length > 0) {
+      if (values.force && conflicts.some((change) => !change.edited)) {
+        errors.push(
+          '--force only applies to kivo-generated edited files; unmanaged files block it and are never overwritten',
+        )
+      }
+      if (values.yes && !values.force) {
+        errors.push('use --force --yes to overwrite edited generated files')
+      }
+      return { code: ExitCode.conflict, changes, errors, diffsShown: state.diffsShown }
+    }
     if (values.verify && !values['dry-run']) {
       const failed = await runTypecheck(root, io)
       if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
@@ -105,16 +127,24 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
 async function confirmOverwrite(
   edited: EditedConflict[],
   yes: boolean,
+  json: boolean,
   io: CliIo,
+  notes: string[],
+  state: { diffsShown: boolean },
 ): Promise<boolean> {
-  for (const change of edited) io.stdout.write(`${change.diff}\n`)
-  if (yes) return true
-  if (!io.isTTY || !io.stdin) {
-    throw new ConflictError('--force needs confirmation: run in a TTY or pass --yes')
+  if (!yes && (!io.isTTY || !io.stdin)) {
+    notes.push('--force needs confirmation: run in a TTY or pass --yes')
+    return false
   }
+  if (!json) {
+    for (const change of edited) io.stdout.write(`${change.diff}\n`)
+    state.diffsShown = true
+  }
+  if (yes || !io.stdin) return true
+  const prompt = json ? io.stderr : io.stdout
   const rl = createInterface({ input: io.stdin })
   try {
-    io.stdout.write(`Overwrite ${edited.length} file(s)? [y/N] `)
+    prompt.write(`Overwrite ${edited.length} file(s)? [y/N] `)
     const line = await rl[Symbol.asyncIterator]().next()
     return !line.done && /^y(es)?$/i.test(line.value.trim())
   } finally {
@@ -124,9 +154,6 @@ async function confirmOverwrite(
 
 function failure(error: unknown): Result {
   const message = error instanceof Error ? error.message : String(error)
-  if (error instanceof ConflictError) {
-    return { code: ExitCode.conflict, changes: [], errors: [message] }
-  }
   if (error instanceof DriftError) return { code: ExitCode.drift, changes: [], errors: [message] }
   const isUsage = error instanceof UsageError || isParseArgsError(error)
   return { code: isUsage ? ExitCode.usage : ExitCode.unexpected, changes: [], errors: [message] }
