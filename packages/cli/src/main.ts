@@ -22,7 +22,8 @@ import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { APPLY_RACE_REASON, findProject } from './project.js'
 import type { BuildingBlock } from './render.js'
-import { parseValidation, setValidation } from './set.js'
+import { setRuntime } from './runtime.js'
+import { parseRuntime, parseValidation, setValidation } from './set.js'
 import { runTypecheck } from './verify.js'
 
 const usage = `kivo <command>
@@ -37,6 +38,7 @@ Commands:
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
+  set runtime <cloudflare-workers|node>   (edited generated files need --force)
   add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], rate-limit)
 
 Options:
@@ -57,6 +59,7 @@ type Result = {
   snippet?: string
   message?: string
   hints?: string[]
+  warnings?: string[]
 }
 
 type Request =
@@ -93,13 +96,14 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   const result = parsed ? await run(parsed, io) : failure(parseError)
   if (json) {
     io.stdout.write(
-      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors, ...(result.snippet ? { snippet: result.snippet } : {}), ...(result.hints?.length ? { hints: result.hints } : {}) }, null, 2)}\n`,
+      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors, ...(result.snippet ? { snippet: result.snippet } : {}), ...(result.hints?.length ? { hints: result.hints } : {}), ...(result.warnings?.length ? { warnings: result.warnings } : {}) }, null, 2)}\n`,
     )
     return result.code
   }
   if (result.help) io.stdout.write(usage)
   if (result.message) io.stdout.write(`${result.message}\n`)
   for (const hint of result.hints ?? []) io.stdout.write(`${hint}\n`)
+  for (const warning of result.warnings ?? []) io.stderr.write(`warning: ${warning}\n`)
   for (const change of result.changes) {
     io.stdout.write(
       change.type === 'conflict'
@@ -238,7 +242,7 @@ async function conclude(
   root: string,
   { notes, state }: ReturnType<typeof newSession>,
   changes: PlannedChange[],
-  extra: { snippet?: string; message?: string; hints?: string[] },
+  extra: { snippet?: string; message?: string; hints?: string[]; warnings?: string[] },
 ): Promise<Result> {
   const { values } = parsed
   const conflicts = changes.filter((change) => change.type === 'conflict')
@@ -323,12 +327,13 @@ async function plan(
 async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
   const { values, positionals } = parsed
   const [, kind, value, ...extra] = positionals
-  if (kind !== 'validation')
-    throw new UsageError('unknown or missing setting (expected: validation)')
+  if (kind !== 'validation' && kind !== 'runtime') {
+    throw new UsageError('unknown or missing setting (expected: validation, runtime)')
+  }
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
-  for (const flag of [
+  const invalid = [
     'verify',
-    'force',
+    ...(kind === 'validation' ? ['force'] : []),
     'uses',
     'port',
     'entity',
@@ -336,8 +341,24 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'provider',
     'no-tests',
     'crud',
-  ] as const) {
-    if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for set`)
+  ] as const
+  for (const flag of invalid) {
+    if (values[flag as keyof typeof values] !== undefined) {
+      throw new UsageError(`--${flag} is not valid for set`)
+    }
+  }
+  if (kind === 'runtime') {
+    const runtime = parseRuntime(value)
+    const { root, manifest } = await findProject(io.cwd)
+    const session = newSession(parsed, io)
+    const { changes, message, hints, warnings } = await setRuntime(
+      root,
+      manifest,
+      runtime,
+      session.options,
+      io,
+    )
+    return conclude(parsed, io, root, session, changes, { message, hints, warnings })
   }
   const validation = parseValidation(value)
   const { root, manifest } = await findProject(io.cwd)

@@ -82,12 +82,13 @@ export async function applyGenerated(
   options: GenerateOptions,
   io: CliIo,
   softPaths: string[] = [],
+  extras: (manifest: Manifest) => Record<string, string> = () => ({}),
 ): Promise<Applied> {
   await assertWithinRoot(root, Object.keys(prev.files))
   await assertNoDrift(root, prev.files, targets)
   const next = { ...withChange, files: { ...withChange.files } }
-  const before = renderManifestFiles(prev, io.capabilities)
-  const after = renderManifestFiles(next, io.capabilities)
+  const before = { ...renderManifestFiles(prev, io.capabilities), ...extras(prev) }
+  const after = { ...renderManifestFiles(next, io.capabilities), ...extras(next) }
   const raw = Object.fromEntries(
     Object.entries(after).filter(
       ([path, contents]) => before[path] !== contents || targets.includes(path),
