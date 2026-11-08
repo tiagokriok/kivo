@@ -1,0 +1,24 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`kivo g controller > creates the controller, rewires an intact module and records it 1`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../../../env'
+
+export type UsersServices = Record<string, never>
+
+export function createUsersController(_resolve: (env: AppEnv['Bindings']) => UsersServices) {
+  return new Hono<AppEnv>()
+}
+"
+`;
+
+exports[`kivo g controller > creates the controller, rewires an intact module and records it 2`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../env'
+import { createUsersController } from './adapters/inbound/users.controller'
+
+export function createUsersModule() {
+  return new Hono<AppEnv>().route('/', createUsersController(() => ({})))
+}
+"
+`;

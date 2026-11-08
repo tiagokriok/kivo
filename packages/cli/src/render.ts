@@ -104,11 +104,44 @@ export function toPascalCase(name: string): string {
 
 export const moduleFilePath = (name: string) => `src/modules/${name}/${name}.module.ts`
 
-function renderModuleFile(name: string): string {
-  return `import { Hono } from 'hono'
+export const controllerFilePath = (module: string) =>
+  `src/modules/${module}/adapters/inbound/${module}.controller.ts`
+
+export const controllerImportLine = (name: string) =>
+  `import { create${toPascalCase(name)}Controller } from './adapters/inbound/${name}.controller'`
+
+export const controllerRouteExpression = (name: string) =>
+  `.route('/', create${toPascalCase(name)}Controller(() => ({})))`
+
+function renderModuleFile(name: string, wired: boolean): string {
+  const pascal = toPascalCase(name)
+  if (!wired) {
+    return `import { Hono } from 'hono'
 import type { AppEnv } from '../../env'
 
-export function create${toPascalCase(name)}Module() {
+export function create${pascal}Module() {
+  return new Hono<AppEnv>()
+}
+`
+  }
+  return `import { Hono } from 'hono'
+import type { AppEnv } from '../../env'
+${controllerImportLine(name)}
+
+export function create${pascal}Module() {
+  return new Hono<AppEnv>()${controllerRouteExpression(name)}
+}
+`
+}
+
+function renderControllerFile(name: string): string {
+  const pascal = toPascalCase(name)
+  return `import { Hono } from 'hono'
+import type { AppEnv } from '../../../../env'
+
+export type ${pascal}Services = Record<string, never>
+
+export function create${pascal}Controller(_resolve: (env: AppEnv['Bindings']) => ${pascal}Services) {
   return new Hono<AppEnv>()
 }
 `
@@ -216,10 +249,13 @@ function renderRegistryExpression(names: string[]): string {
 
 export function renderManifestFiles(manifest: Manifest): Record<string, string> {
   const files: Record<string, string> = {}
-  for (const name of Object.keys(manifest.modules)) {
-    files[moduleFilePath(name)] = renderModuleFile(name)
+  for (const [name, entry] of Object.entries(manifest.modules)) {
+    files[moduleFilePath(name)] = renderModuleFile(name, entry.controllers.includes(name))
   }
   for (const [module, entry] of Object.entries(manifest.modules)) {
+    if (entry.controllers.includes(module)) {
+      files[controllerFilePath(module)] = renderControllerFile(module)
+    }
     for (const port of entry.ports) files[portFilePath(module, port)] = renderPortFile(port)
     for (const useCase of entry.useCases) {
       files[useCaseFilePath(module, useCase.name)] = renderUseCaseFile(useCase.name, useCase.uses)
@@ -250,6 +286,18 @@ export function addModule(manifest: Manifest, name: string): Manifest {
 }
 
 export type ModuleEntry = Manifest['modules'][string]
+
+export function addController(manifest: Manifest, module: string): Manifest {
+  const entry = manifest.modules[module] as ModuleEntry
+  if (entry.controllers.includes(module)) return manifest
+  return {
+    ...manifest,
+    modules: {
+      ...manifest.modules,
+      [module]: { ...entry, controllers: [...entry.controllers, module] },
+    },
+  }
+}
 
 export type BuildingBlock =
   | { kind: 'port'; module: string; name: string }
