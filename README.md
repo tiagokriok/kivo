@@ -55,4 +55,4 @@ Layout: `packages/cli` (`@tiagokriok/kivo`, binary `kivo`), `packages/create-kiv
 
 ## License
 
-No license file yet.
+[MIT](LICENSE)

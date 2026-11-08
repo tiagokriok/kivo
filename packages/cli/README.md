@@ -11,3 +11,7 @@ Commands: `generate` (`g`) `module | port | use-case | adapter | controller | re
 Requires Node >= 22 and a `.kivo/manifest.json` in the project.
 
 Docs: [Commands](../../docs/cli/commands.md), [Reference](../../docs/cli/reference.md), [repository README](../../README.md).
+
+## License
+
+[MIT](../../LICENSE)
