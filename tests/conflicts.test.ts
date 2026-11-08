@@ -151,7 +151,7 @@ describe('drift', () => {
     const result = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
 
     expect(result.code).toBe(4)
-    expect(result.stderr).toContain('kivo remove module')
+    expect(result.stderr).toContain('git checkout')
     expect(await snapshotDir(root)).toEqual(before)
   })
 
@@ -159,7 +159,7 @@ describe('drift', () => {
     const root = await makeProject()
     await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
     await rm(join(root, 'src/modules/users/users.module.ts'))
-    const result = await runCli(['kivo', 'g', 'module', 'users', '--json'], { cwd: root })
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--json'], { cwd: root })
 
     expect(result.json).toMatchObject({ ok: false, code: 4 })
   })
@@ -214,19 +214,6 @@ describe('review fixes', () => {
     })
 
     expect(result.code).toBe(0)
-    expect(() => JSON.parse(result.stdout)).not.toThrow()
-  })
-
-  it('--json prompts on stderr and keeps stdout pure JSON', async () => {
-    const root = await projectWithEditedRegistry()
-    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--json'], {
-      cwd: root,
-      isTTY: true,
-      stdin: Readable.from(['n\n']),
-    })
-
-    expect(result.code).toBe(3)
-    expect(result.stderr).toContain('[y/N]')
     expect(() => JSON.parse(result.stdout)).not.toThrow()
   })
 

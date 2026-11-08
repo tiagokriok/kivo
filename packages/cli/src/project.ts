@@ -35,6 +35,8 @@ function parseManifest(raw: string): Manifest {
   return parsed.data
 }
 
+export const APPLY_RACE_REASON = 'changed during apply, retry'
+
 class ApplyConflictError extends Error {
   constructor(
     readonly path: string,
@@ -105,11 +107,11 @@ async function applyChanges(
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
     if (change.type === 'create' && current !== null) {
-      throw new ApplyConflictError(change.path, 'file appeared since planning')
+      throw new ApplyConflictError(change.path, APPLY_RACE_REASON)
     }
     if (change.type === 'update') {
       if (current === null || hashContents(current) !== change.expectedSha256) {
-        throw new ApplyConflictError(change.path, 'file was edited since planning')
+        throw new ApplyConflictError(change.path, APPLY_RACE_REASON)
       }
       backups.set(change.path, current)
     }

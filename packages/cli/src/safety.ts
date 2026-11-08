@@ -39,9 +39,14 @@ export async function assertWithinRoot(root: string, paths: string[]): Promise<v
   }
 }
 
-export async function assertNoDrift(root: string, files: Record<string, string>): Promise<void> {
+export async function assertNoDrift(
+  root: string,
+  files: Record<string, string>,
+  ownTargets: string[] = [],
+): Promise<void> {
   const missing: string[] = []
   for (const path of Object.keys(files)) {
+    if (ownTargets.includes(path)) continue
     try {
       await lstat(join(root, path))
     } catch (error) {
@@ -51,7 +56,7 @@ export async function assertNoDrift(root: string, files: Record<string, string>)
   }
   if (missing.length > 0) {
     throw new DriftError(
-      `manifest lists files missing on disk: ${missing.join(', ')}. Restore them or run "kivo remove module <name>"`,
+      `manifest lists files missing on disk: ${missing.join(', ')}. Restore them (e.g. git checkout) or remove their entries from .kivo/manifest.json`,
     )
   }
 }

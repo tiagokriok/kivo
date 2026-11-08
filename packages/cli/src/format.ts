@@ -36,14 +36,16 @@ export async function formatRendered(
 ): Promise<Record<string, string>> {
   if (!formatter) return rendered
   if (!io.exec) throw new Error('formatter detected but no exec available')
-  const formatted: Record<string, string> = {}
-  for (const [path, contents] of Object.entries(rendered)) {
-    const result = await io.exec(formatter.bin, formatter.args(join(root, path)), {
-      cwd: root,
-      input: contents,
-    })
-    if (result.code !== 0) throw new Error(`formatter failed on ${path} (exit ${result.code})`)
-    formatted[path] = result.stdout === '' ? contents : result.stdout
-  }
-  return formatted
+  const { exec } = io
+  const entries = await Promise.all(
+    Object.entries(rendered).map(async ([path, contents]) => {
+      const result = await exec(formatter.bin, formatter.args(join(root, path)), {
+        cwd: root,
+        input: contents,
+      })
+      if (result.code !== 0) throw new Error(`formatter failed on ${path} (exit ${result.code})`)
+      return [path, result.stdout === '' ? contents : result.stdout] as const
+    }),
+  )
+  return Object.fromEntries(entries)
 }

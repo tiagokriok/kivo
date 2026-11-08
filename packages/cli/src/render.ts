@@ -56,6 +56,41 @@ export const reservedIdentifiers: ReadonlySet<string> = new Set([
   'public',
 ])
 
+export const reservedTypeNames: ReadonlySet<string> = new Set(
+  [
+    'Record',
+    'Partial',
+    'Required',
+    'Readonly',
+    'Pick',
+    'Omit',
+    'Promise',
+    'Array',
+    'Map',
+    'Set',
+    'WeakMap',
+    'WeakSet',
+    'Date',
+    'Error',
+    'Object',
+    'String',
+    'Number',
+    'Boolean',
+    'Function',
+    'Symbol',
+    'BigInt',
+    'RegExp',
+    'JSON',
+    'Math',
+    'Response',
+    'Request',
+    'URL',
+    'Headers',
+    'Hono',
+    'AppEnv',
+  ].map((name) => name.toLowerCase()),
+)
+
 export function hashContents(contents: string): string {
   return `sha256:${createHash('sha256').update(contents).digest('hex')}`
 }

@@ -11,7 +11,7 @@ import {
 } from './generate.js'
 import { type CliIo, DependencyConflictError, DriftError, ExitCode, UsageError } from './io.js'
 import type { PlannedChange } from './plan.js'
-import { findProject } from './project.js'
+import { APPLY_RACE_REASON, findProject } from './project.js'
 import type { BuildingBlock } from './render.js'
 import { runTypecheck } from './verify.js'
 
@@ -137,7 +137,10 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
       ...notes,
     ]
     if (conflicts.length > 0) {
-      if (values.force && conflicts.some((change) => !change.edited)) {
+      if (
+        values.force &&
+        conflicts.some((change) => !change.edited && change.reason !== APPLY_RACE_REASON)
+      ) {
         errors.push(
           '--force only applies to kivo-generated edited files; unmanaged files block it and are never overwritten',
         )
@@ -165,6 +168,10 @@ async function confirmOverwrite(
   notes: string[],
   state: { diffsShown: boolean },
 ): Promise<boolean> {
+  if (json && !yes) {
+    notes.push('--json requires --yes to confirm overwrites')
+    return false
+  }
   if (!yes && (!io.isTTY || !io.stdin)) {
     notes.push('--force needs confirmation: run in a TTY or pass --yes')
     return false
