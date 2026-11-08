@@ -38,6 +38,7 @@ function manifestWith(names: string[]): Manifest {
     runtime: 'cloudflare-workers',
     validation: 'zod',
     modules: {},
+    capabilities: {},
     files: {},
   }
   return names.reduce(addModule, base)

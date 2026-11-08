@@ -1,0 +1,341 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { promisify } from 'node:util'
+import { describe, expect, it } from 'vitest'
+import { capabilities, renderMiddlewareRegistry } from '../packages/cli/src/capabilities.js'
+import { type Manifest, manifestSchema } from '../packages/cli/src/manifest.js'
+import { runCli } from './helpers/run-cli.js'
+import { useTempDirs } from './helpers/temp-dir.js'
+
+const run = promisify(execFile)
+const makeTempDir = useTempDirs()
+const biome = join(import.meta.dirname, '../node_modules/.bin/biome')
+const MIDDLEWARE = 'src/middleware.generated.ts'
+
+async function makeProject() {
+  const cwd = await makeTempDir()
+  await runCli(['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'], { cwd })
+  return join(cwd, 'my-api')
+}
+
+const kivo = (root: string, ...args: string[]) => runCli(['kivo', ...args], { cwd: root })
+const manifestOf = async (root: string) =>
+  JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8'))
+const append = async (path: string, text: string) =>
+  writeFile(path, `${await readFile(path, 'utf8')}${text}`)
+
+const baseManifest: Manifest = {
+  version: 1,
+  runtime: 'cloudflare-workers',
+  validation: 'zod',
+  modules: {},
+  capabilities: {},
+  files: {},
+}
+
+describe('manifest capabilities', () => {
+  it('parses old manifests without capabilities', () => {
+    const { capabilities: _omitted, ...old } = baseManifest
+
+    expect(manifestSchema.parse(old).capabilities).toEqual({})
+  })
+})
+
+describe('middleware registry template', () => {
+  const cases: Record<string, Manifest> = {
+    empty: baseManifest,
+    cors: { ...baseManifest, capabilities: { cors: { provider: 'hono' } } },
+  }
+
+  it.each(Object.entries(cases))(
+    'is byte-identical to biome format: %s',
+    async (_name, manifest) => {
+      const dir = await makeTempDir()
+      await writeFile(
+        join(dir, 'biome.json'),
+        JSON.stringify({
+          formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+          javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+        }),
+      )
+      const file = join(dir, 'middleware.ts')
+      await writeFile(file, renderMiddlewareRegistry(manifest))
+
+      await expect(run(biome, ['format', '--config-path', dir, file])).resolves.toBeDefined()
+    },
+  )
+
+  it('declares cors for the cloudflare-workers runtime', () => {
+    expect(capabilities.cors?.providers.hono?.runtimes).toContain('cloudflare-workers')
+  })
+})
+
+describe('create', () => {
+  it('generates an empty middleware registry imported by app.ts', async () => {
+    const root = await makeProject()
+
+    expect(await readFile(join(root, MIDDLEWARE), 'utf8')).toContain('applyMiddleware')
+    expect(await readFile(join(root, 'src/app.ts'), 'utf8')).toContain('./middleware.generated')
+    const manifest = await manifestOf(root)
+    expect(manifest.capabilities).toEqual({})
+    expect(manifest.files[MIDDLEWARE]).toBeDefined()
+  })
+})
+
+describe('kivo add cors --provider hono', () => {
+  it('adds cors to manifest and registry', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`update ${MIDDLEWARE}`)
+    const registry = await readFile(join(root, MIDDLEWARE), 'utf8')
+    expect(registry).toContain("import { cors } from 'hono/cors'")
+    expect(registry).toContain('app.use(cors())')
+    const manifest = await manifestOf(root)
+    expect(manifest.capabilities).toEqual({ cors: { provider: 'hono' } })
+    expect(Object.keys(manifest.files)).toContain(MIDDLEWARE)
+  })
+
+  it('rerun with the same provider changes nothing', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+    const before = await readFile(join(root, '.kivo/manifest.json'), 'utf8')
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).not.toMatch(/^(create|update|delete) /m)
+    expect(await readFile(join(root, '.kivo/manifest.json'), 'utf8')).toBe(before)
+  })
+
+  it('--dry-run writes nothing', async () => {
+    const root = await makeProject()
+    const before = await readFile(join(root, MIDDLEWARE), 'utf8')
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--dry-run')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`update ${MIDDLEWARE}`)
+    expect(await readFile(join(root, MIDDLEWARE), 'utf8')).toBe(before)
+    expect((await manifestOf(root)).capabilities).toEqual({})
+  })
+
+  it('--json prints the envelope', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--json')
+
+    expect(result.code).toBe(0)
+    expect(result.json).toMatchObject({
+      ok: true,
+      code: 0,
+      changes: [{ type: 'update', path: MIDDLEWARE }],
+    })
+  })
+
+  it('--verify runs the typecheck', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--verify')
+
+    expect(result.code).toBe(0)
+    expect(result.calls.some((call) => call.args.join(' ') === 'run typecheck')).toBe(true)
+  })
+
+  it('--verify failure exits 5', async () => {
+    const root = await makeProject()
+
+    const result = await runCli(['kivo', 'add', 'cors', '--provider', 'hono', '--verify'], {
+      cwd: root,
+      exec: (_cmd, args) => (args[0] === 'run' ? { code: 1, stdout: 'boom' } : undefined),
+    })
+
+    expect(result.code).toBe(5)
+  })
+
+  it('edited registry conflicts with exit 3 and --force --yes overwrites', async () => {
+    const root = await makeProject()
+    await append(join(root, MIDDLEWARE), '// mine\n')
+
+    const blocked = await kivo(root, 'add', 'cors', '--provider', 'hono')
+    expect(blocked.code).toBe(3)
+    expect((await manifestOf(root)).capabilities).toEqual({})
+
+    const forced = await kivo(root, 'add', 'cors', '--provider', 'hono', '--force', '--yes')
+    expect(forced.code).toBe(0)
+    expect(await readFile(join(root, MIDDLEWARE), 'utf8')).not.toContain('// mine')
+    expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+
+  it('prints no install hint when hono is installed', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.stdout).not.toContain('install:')
+  })
+
+  it('prints an install hint when hono is missing', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, 'package.json'), JSON.stringify({ dependencies: {} }))
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.stdout).toContain('install: npm add hono')
+  })
+})
+
+describe('kivo add validation', () => {
+  it('rejects unknown capability', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'nope', '--provider', 'hono')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('unknown capability "nope"')
+    expect(result.stderr).toContain('cors')
+  })
+
+  it('rejects unknown provider', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'nope')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('unknown provider "nope"')
+    expect(result.stderr).toContain('hono')
+  })
+
+  it('rejects a provider incompatible with the runtime', async () => {
+    const root = await makeProject()
+    const provider = capabilities.cors?.providers.hono
+    if (!provider) throw new Error('missing provider')
+    const original = provider.runtimes
+    provider.runtimes = []
+    try {
+      const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('not supported on runtime')
+    } finally {
+      provider.runtimes = original
+    }
+  })
+
+  it('requires a capability', async () => {
+    const root = await makeProject()
+
+    expect((await kivo(root, 'add')).code).toBe(2)
+  })
+
+  it('without --provider and no TTY exits 2 asking for --provider', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('--provider')
+    expect(result.stderr).toContain('hono')
+  })
+
+  it('--json without --provider exits 2 even in a TTY', async () => {
+    const root = await makeProject()
+
+    const result = await runCli(['kivo', 'add', 'cors', '--json'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['hono\n']),
+    })
+
+    expect(result.code).toBe(2)
+  })
+
+  it('prompts with the supported providers in a TTY', async () => {
+    const root = await makeProject()
+
+    const result = await runCli(['kivo', 'add', 'cors'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['hono\n']),
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Provider (hono)')
+    expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+
+  it('rejects flags that do not apply', async () => {
+    const root = await makeProject()
+
+    expect((await kivo(root, 'add', 'cors', '--provider', 'hono', '--crud')).code).toBe(2)
+    expect((await kivo(root, 'g', 'module', 'users', '--provider', 'hono')).code).toBe(2)
+    expect((await kivo(root, 'set', 'validation', 'none', '--provider', 'hono')).code).toBe(2)
+  })
+
+  it('lists add in --help', async () => {
+    const root = await makeProject()
+
+    expect((await kivo(root, '--help')).stdout).toContain('add <capability>')
+  })
+})
+
+describe('swapping providers', () => {
+  it('swaps through the plan and conflicts on edited files', async () => {
+    const root = await makeProject()
+    const cors = capabilities.cors
+    const hono = cors?.providers.hono
+    if (!cors || !hono) throw new Error('missing cors')
+    cors.providers.other = {
+      ...hono,
+      middleware: { ...hono.middleware, call: 'cors({ origin: "x" })' },
+    }
+    try {
+      await kivo(root, 'add', 'cors', '--provider', 'hono')
+      const dry = await kivo(root, 'add', 'cors', '--provider', 'other', '--dry-run')
+      expect(dry.code).toBe(0)
+      expect(dry.stdout).toContain('would swap cors from hono to other')
+      expect(dry.stdout).toContain(`update ${MIDDLEWARE}`)
+
+      const swapped = await kivo(root, 'add', 'cors', '--provider', 'other')
+      expect(swapped.code).toBe(0)
+      expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
+
+      await append(join(root, MIDDLEWARE), '// mine\n')
+      const blocked = await kivo(root, 'add', 'cors', '--provider', 'hono')
+      expect(blocked.code).toBe(3)
+      expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
+    } finally {
+      delete cors.providers.other
+    }
+  })
+})
+
+describe('v0.1 projects without the middleware registry', () => {
+  it('creates the registry and hints to wire app.ts', async () => {
+    const root = await makeProject()
+    const manifest = await manifestOf(root)
+    delete manifest.files[MIDDLEWARE]
+    delete manifest.capabilities
+    await writeFile(join(root, '.kivo/manifest.json'), JSON.stringify(manifest, null, 2))
+    await rm(join(root, MIDDLEWARE))
+    await writeFile(
+      join(root, 'src/app.ts'),
+      (await readFile(join(root, 'src/app.ts'), 'utf8'))
+        .replace("import { applyMiddleware } from './middleware.generated'\n", '')
+        .replace('applyMiddleware(new Hono<AppEnv>())', 'new Hono<AppEnv>()'),
+    )
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`create ${MIDDLEWARE}`)
+    expect(result.stdout).toContain('applyMiddleware')
+    expect(existsSync(join(root, MIDDLEWARE))).toBe(true)
+    expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+})

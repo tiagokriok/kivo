@@ -68,7 +68,7 @@ describe('kivo g resource', () => {
       resource: { entity: 'Product', validation: 'zod', tests: true, crud: false },
     })
     expect(Object.keys(manifest.files).sort()).toEqual(
-      [...withTests, 'src/modules.generated.ts'].sort(),
+      [...withTests, 'src/modules.generated.ts', 'src/middleware.generated.ts'].sort(),
     )
   })
 
@@ -265,7 +265,10 @@ describe('kivo g resource', () => {
     expect(await modules(root)).toEqual([])
     const manifest = await readManifest(root)
     expect(manifest.modules).toEqual({})
-    expect(Object.keys(manifest.files)).toEqual(['src/modules.generated.ts'])
+    expect(Object.keys(manifest.files).sort()).toEqual([
+      'src/middleware.generated.ts',
+      'src/modules.generated.ts',
+    ])
   })
 
   it('keeps blocks added later when the resource is regenerated', async () => {

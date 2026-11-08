@@ -74,7 +74,7 @@ function assertNoFactoryCollision(manifest: Manifest, name: string): void {
 
 type Applied = { changes: PlannedChange[]; softSkipped: string[] }
 
-async function applyGenerated(
+export async function applyGenerated(
   root: string,
   prev: Manifest,
   withChange: Manifest,

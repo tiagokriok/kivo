@@ -5,6 +5,7 @@ kivo create <name> [options]             see create-kivo.md
 kivo generate <kind> <name> [options]    alias: kivo g
 kivo remove module <name>
 kivo set validation <zod|none>
+kivo add <capability> [--provider <name>]
 ```
 
 `kivo create` runs anywhere, see [create-kivo](create-kivo.md). The other commands run inside a Kivo project. Without a manifest in the current directory or any parent: exit `2`.
@@ -122,6 +123,25 @@ kivo set validation none
 ```
 
 Updates `validation` in the manifest. Affects future generation only, existing code is untouched. Prints an install hint (`<pm> add zod @hono/zod-validator`) when switching to `zod`, or a note that unused zod dependencies can be removed when switching to `none`. Supports `--dry-run` and `--json`.
+
+## add
+
+```bash
+kivo add cors --provider hono
+```
+
+Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: request logging, cors, rate-limit.
+
+| Capability | Providers | Notes |
+| --- | --- | --- |
+| `cors` | `hono` | `hono/cors` with defaults (`origin: *`). Options are not configurable yet. |
+
+- Without `--provider` in a TTY, prompts with the providers that support the project runtime. Without a TTY, or with `--json` or `--yes`, exits `2` asking for `--provider`.
+- Unknown capability or provider, or a provider that does not support the manifest runtime: exit `2`.
+- Same provider again: no-op. A different provider swaps through the plan. An edited `src/middleware.generated.ts` is a conflict (exit `3`), `--force` overwrites after confirmation.
+- Prints an install hint (`<pm> add <packages>`) when the provider dependencies are missing from `package.json`.
+- Projects created before `kivo add` have no `src/middleware.generated.ts`. `kivo add` creates it and prints how to wire it into `src/app.ts`.
+- Supports `--dry-run`, `--verify`, `--force`, `--yes` and `--json`. Not valid with `--uses`, `--port`, `--entity`, `--validation`, `--no-tests`, `--crud`.
 
 ## Examples of output
 

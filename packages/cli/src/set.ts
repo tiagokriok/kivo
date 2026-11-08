@@ -24,18 +24,22 @@ export function parseValidation(value: string | undefined): z.infer<typeof valid
 
 const serialize = (manifest: Manifest) => `${JSON.stringify(manifest, null, 2)}\n`
 
-export async function hint(
-  root: string,
-  validation: Manifest['validation'],
-): Promise<string | null> {
-  if (validation === 'none') return 'existing zod dependencies can be removed if unused'
+export async function installHint(root: string, packages: string[]): Promise<string | null> {
   const pkg = (await readPackageJson(root)) as {
     dependencies?: Record<string, unknown>
     devDependencies?: Record<string, unknown>
   } | null
   const installed = { ...pkg?.devDependencies, ...pkg?.dependencies }
-  if (ZOD_PACKAGES.every((name) => name in installed)) return null
-  return `install: ${await detectPackageManager(root)} add ${ZOD_PACKAGES.join(' ')}`
+  if (packages.every((name) => name in installed)) return null
+  return `install: ${await detectPackageManager(root)} add ${packages.join(' ')}`
+}
+
+export async function hint(
+  root: string,
+  validation: Manifest['validation'],
+): Promise<string | null> {
+  if (validation === 'none') return 'existing zod dependencies can be removed if unused'
+  return installHint(root, ZOD_PACKAGES)
 }
 
 export async function setValidation(

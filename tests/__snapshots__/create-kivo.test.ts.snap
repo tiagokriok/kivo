@@ -48,9 +48,10 @@ describe('GET /health', () => {
 exports[`create-kivo with defaults > renders the key files > src/app.ts 1`] = `
 "import { Hono } from 'hono'
 import type { AppEnv } from './env'
+import { applyMiddleware } from './middleware.generated'
 import { modules } from './modules.generated'
 
-export const app = new Hono<AppEnv>()
+export const app = applyMiddleware(new Hono<AppEnv>())
   .route('/', modules)
   .get('/health', (c) => c.json({ status: 'ok' }))
 
@@ -132,6 +133,7 @@ exports[`create-kivo with defaults > scaffolds the expected file tree 1`] = `
   "src/app.ts",
   "src/env.ts",
   "src/index.ts",
+  "src/middleware.generated.ts",
   "src/modules.generated.ts",
   "tsconfig.json",
   "vitest.config.ts",

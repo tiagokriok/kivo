@@ -48,6 +48,7 @@ describe('kivo g module', () => {
       adapters: [],
     })
     expect(Object.keys(manifest.files).sort()).toEqual([
+      'src/middleware.generated.ts',
       'src/modules.generated.ts',
       'src/modules/users/users.module.ts',
     ])
