@@ -25,8 +25,8 @@
 2. `node` runtime preset, `kivo create --runtime` and `kivo set runtime`
 3. `kivo add <capability> --provider <name>`: `capabilities` in the manifest, provider filtering by runtime, managed `src/middleware.generated.ts`, plan/apply engine, `hints` and `warnings` in the `--json` envelope
 4. `config`: env typed with Zod (`zod` provider), adopted by `cors` and `rate-limit`
-5. `logger`: `Logger` port, request-logging middleware, `console` provider (both runtimes) and `pino` provider (node only, #47: hardened level, nested errors and reserved keys)
-6. `cors` (`hono`) and `rate-limit` (`memory`, `Retry-After`, `TRUST_PROXY` on node) middleware
+5. `logger`: `Logger` port, request-logging middleware, `console` provider (both runtimes) and `pino` provider (node only)
+6. `cors` (`hono`) and `rate-limit` (`memory`, `Retry-After`, `TRUST_PROXY` on node) middleware. With `config` installed, rate-limit reads `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` and `TRUST_PROXY` from env (#47)
 7. End-to-end integration on Workers and Node with every capability: install, typecheck, Biome, tests, boot and `/health`, invalid env, CORS, 429, log shape
 
 ## v0.3: data and auth
