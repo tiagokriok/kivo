@@ -63,7 +63,6 @@ Full tree with building blocks: [Generated layout](docs/cli/reference.md#generat
 - [`create-kivo`](docs/cli/create-kivo.md)
 - [Commands](docs/cli/commands.md)
 - [Safety, manifest, exit codes and JSON](docs/cli/reference.md)
-- [RFC-001](rfc.md): design decisions and implementation status
 
 ## Development
 
