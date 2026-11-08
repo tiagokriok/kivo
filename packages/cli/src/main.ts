@@ -335,7 +335,7 @@ async function plan(
     return generateController(root, manifest, request.name, options, io)
   }
   if (action === 'remove') {
-    return { changes: await removeModule(root, manifest, request.name, options, io) }
+    return removeModule(root, manifest, request.name, options, io)
   }
   return { changes: await generateModule(root, manifest, request.name, options, io) }
 }

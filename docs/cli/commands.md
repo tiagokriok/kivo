@@ -108,7 +108,7 @@ adapters/outbound/drizzle-<name>-repository.adapter.ts     implements the port (
 adapters/outbound/drizzle-<name>-repository.adapter.test.ts  runs against in-memory SQLite (omit with --no-tests)
 ```
 
-The module creates the adapter from the shared `db` handle (`src/shared/db/client.ts`). The adapter test applies the migrations in `./drizzle`, so run `drizzle-kit generate` first. Ids are UUIDs (`crypto.randomUUID()`).
+The module creates the adapter from the shared `db` handle (`src/shared/db/client.ts`). The adapter test builds its in-memory SQLite schema from the table definition through `drizzle-kit/api` (managed `src/shared/db/test-db.ts`), so it passes before any `drizzle-kit` command. Ids are UUIDs (`crypto.randomUUID()`).
 
 - Swapping goes through the plan: `--adapter db` on an existing memory resource deletes the unedited memory adapter, `--adapter memory` deletes the schema, db adapter and its test. An edited file conflicts (exit `3`) and nothing is written. Rerunning without `--adapter` keeps the current one.
 - Schemas live next to the adapter and are picked up by `drizzle.config.ts`. Kivo never runs `drizzle-kit`. After a schema change run `drizzle-kit generate` then `drizzle-kit migrate`.
@@ -198,9 +198,9 @@ Providers can declare requirements: other capabilities and/or a validation setti
 
 `kivo add db --provider drizzle-sqlite` (node only, requires `config`) generates `src/shared/db/client.ts`, which exports `db` (`drizzle(new Database(path))`) and its `Db` type, and `drizzle.config.ts` (schema glob `./src/modules/*/adapters/outbound/*.schema.ts`, migrations in `./drizzle`). `src/config.ts` gains `DATABASE_URL` as `databaseUrl`: a file path, `file:<path>` or `:memory:`, default `file:./data.db`. Blank counts as unset. Other URL schemes (`postgres://`) fail at boot like any config error. Modules use `db` through the adapter they build at module scope, so `resolve(env)` in controllers is unchanged.
 
-Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module: on pnpm run `pnpm approve-builds`.
+Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module.
 
-Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts, and add `!drizzle` to `files.includes` in `biome.json` so generated migration JSON is not linted.
+Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts (run `db:migrate` before dev), and for projects created before this version add `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm` to `.gitignore` and `!drizzle` to `files.includes` in `biome.json` (new starters already have both). Under pnpm the hint also adds `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }` for the native build. `remove module` on a db resource hints that its drizzle migrations stay in `./drizzle`. `set runtime cloudflare-workers` with `db` installed exits `2` (no alternative provider) unless `--force`.
 
 ### logger
 

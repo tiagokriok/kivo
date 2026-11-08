@@ -72,6 +72,10 @@ describe('kivo add db', () => {
     expect(result.stdout).toMatch(/install: npm add -D drizzle-kit@\S+ @types\/better-sqlite3@\S+/)
     expect(result.stdout).toContain('drizzle-kit generate')
     expect(result.stdout).toContain('drizzle-kit migrate')
+    expect(result.stdout).toContain('run db:migrate before dev')
+    expect(result.stdout).toContain('*.db-journal')
+    expect(result.stdout).toContain('"!drizzle"')
+    expect(result.stdout).not.toContain('onlyBuiltDependencies')
     const client = await read(root, 'src/shared/db/client.ts')
     expect(client).toContain("from 'better-sqlite3'")
     expect(client).toContain('getConfig().databaseUrl')
@@ -80,6 +84,16 @@ describe('kivo add db', () => {
     expect(config).toContain('DATABASE_URL')
     expect(config).toContain('databaseUrl: env.DATABASE_URL')
     expect((await readManifest(root)).capabilities.db).toEqual({ provider: 'drizzle-sqlite' })
+  })
+
+  it('hints the pnpm native build allowlist only under pnpm', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+    await writeFile(join(root, 'pnpm-lock.yaml'), '')
+
+    const result = await kivo(root, 'add', 'db', '--provider', 'drizzle-sqlite')
+
+    expect(result.stdout).toContain('"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }')
   })
 
   it('keeps config free of DATABASE_URL without db', async () => {
@@ -151,7 +165,10 @@ describe('kivo g resource --adapter', () => {
     const adapter = await read(root, dbAdapter)
     expect(adapter).toContain('createDrizzleProductRepository(db: Db)')
     expect(adapter).toContain('remove:')
-    expect(await read(root, dbAdapterTest)).toContain("migrationsFolder: 'drizzle'")
+    const adapterTest = await read(root, dbAdapterTest)
+    expect(adapterTest).toContain('createTestDb(schema)')
+    expect(adapterTest).not.toContain('migrationsFolder')
+    expect(await read(root, 'src/shared/db/test-db.ts')).toContain('generateSQLiteMigration')
     const module = await read(root, 'src/modules/products/products.module.ts')
     expect(module).toContain("import { db } from '../../shared/db/client'")
     expect(module).toContain('createDrizzleProductRepository(db)')
@@ -247,7 +264,87 @@ describe('kivo g resource --adapter', () => {
   })
 })
 
+describe('starter files', () => {
+  it('ignore database files and migrations in node projects', async () => {
+    const root = await makeProject()
+
+    const ignore = await read(root, '.gitignore')
+    for (const pattern of ['*.db', '*.db-journal', '*.db-wal', '*.db-shm']) {
+      expect(ignore).toContain(pattern)
+    }
+  })
+
+  it.each(['node', 'cloudflare-workers'] as const)(
+    'exclude drizzle from biome on %s',
+    async (runtime) => {
+      const root = await makeProject(runtime)
+
+      expect(JSON.parse(await read(root, 'biome.json')).files.includes).toContain('!drizzle')
+    },
+  )
+})
+
+describe('kivo remove module with db', () => {
+  it('hints that drizzle migrations are left behind', async () => {
+    const root = await withDb()
+    await kivo(root, 'g', 'resource', 'products', '--entity', 'product', '--adapter', 'db')
+
+    const result = await kivo(root, 'remove', 'module', 'products')
+
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain('drizzle migrations are left behind')
+  })
+
+  it('stays quiet for memory resources', async () => {
+    const root = await withDb()
+    await kivo(root, 'g', 'resource', 'products', '--entity', 'product')
+
+    const result = await kivo(root, 'remove', 'module', 'products')
+
+    expect(result.stdout).not.toContain('drizzle')
+  })
+})
+
+describe('kivo set runtime with db', () => {
+  it('blocks when the provider has no alternative on the target runtime', async () => {
+    const root = await withDb()
+
+    const result = await kivo(root, 'set', 'runtime', 'cloudflare-workers')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain(
+      'db provider "drizzle-sqlite" does not support cloudflare-workers',
+    )
+    expect((await readManifest(root)).runtime).toBe('node')
+  })
+
+  it('goes ahead with --force and keeps the warning', async () => {
+    const root = await withDb()
+
+    const result = await kivo(root, 'set', 'runtime', 'cloudflare-workers', '--force', '--yes')
+
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stderr).toContain(
+      'warning: db provider "drizzle-sqlite" does not support cloudflare-workers',
+    )
+    expect((await readManifest(root)).runtime).toBe('cloudflare-workers')
+  })
+})
+
 describe('manifest', () => {
+  it('accepts a resource whose stored keys are in another order', async () => {
+    const root = await withDb()
+    await kivo(root, 'g', 'resource', 'products', '--entity', 'product', '--crud')
+    const manifest = await readManifest(root)
+    const { entity, validation, tests, crud, adapter } = manifest.modules.products.resource
+    manifest.modules.products.resource = { adapter, crud, tests, validation, entity }
+    await writeFile(join(root, '.kivo/manifest.json'), JSON.stringify(manifest, null, 2))
+
+    const again = await kivo(root, 'g', 'resource', 'products', '--entity', 'product', '--crud')
+
+    expect(again.code, again.stderr).toBe(0)
+  })
+
   it('parses v0.2 resources as adapter memory', () => {
     const manifest = manifestSchema.parse({
       version: 1,

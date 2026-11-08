@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { DB_REQUIRED_HINT, dbMigrationHints } from './drizzle-templates.js'
+import { DB_REQUIRED_HINT, dbMigrationHint, dbRemoveHint } from './drizzle-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
@@ -165,7 +165,7 @@ export async function removeModule(
   name: string,
   options: GenerateOptions,
   io: CliIo,
-): Promise<PlannedChange[]> {
+): Promise<{ changes: PlannedChange[]; hints: string[] }> {
   if (!Object.hasOwn(manifest.modules, name)) {
     throw new UsageError(`module "${name}" not found`)
   }
@@ -183,7 +183,8 @@ export async function removeModule(
     options,
     io,
   )
-  return changes
+  const dropped = manifest.modules[name]?.resource?.adapter === 'db'
+  return { changes, hints: dropped ? [dbRemoveHint(name)] : [] }
 }
 
 export function parseTarget(
@@ -353,8 +354,9 @@ function resolveResource(manifest: Manifest, name: string, input: ResourceInput)
   }
   if (
     stored &&
-    JSON.stringify({ ...stored, crud: 0, adapter: 0 }) !==
-      JSON.stringify({ ...resolved, crud: 0, adapter: 0 })
+    (stored.entity !== resolved.entity ||
+      stored.validation !== resolved.validation ||
+      stored.tests !== resolved.tests)
   ) {
     throw new UsageError(
       `resource "${name}" already exists with different options (entity ${stored.entity}, validation ${stored.validation}, tests ${stored.tests})`,
@@ -394,6 +396,6 @@ export async function generateResource(
     io,
   )
   const message = resource.validation === 'zod' ? await hint(root, 'zod') : null
-  const hints = resource.adapter === 'db' ? dbMigrationHints.slice(0, 1) : []
+  const hints = resource.adapter === 'db' ? [dbMigrationHint] : []
   return { changes, ...(message ? { message } : {}), ...(hints.length > 0 ? { hints } : {}) }
 }

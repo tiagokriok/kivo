@@ -116,7 +116,10 @@ const biomeJson = (runtime: Manifest['runtime']) =>
     $schema: `https://biomejs.dev/schemas/${versions.biome}/schema.json`,
     vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true },
     files: {
-      includes: runtime === 'node' ? ['**', '!dist'] : ['**', '!worker-configuration.d.ts'],
+      includes:
+        runtime === 'node'
+          ? ['**', '!dist', '!drizzle']
+          : ['**', '!worker-configuration.d.ts', '!drizzle'],
     },
     formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
     javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
@@ -135,6 +138,10 @@ export default defineConfig({
 const nodeGitignore = () => `node_modules
 .env
 dist
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 `
 
 const gitignore = () => `node_modules
