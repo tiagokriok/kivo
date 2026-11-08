@@ -79,7 +79,7 @@ describe('middleware registry template', () => {
   )
 
   it('sorts imports and passes biome check with two middleware installed', async () => {
-    const logger: Provider = {
+    const loggerProvider: Provider = {
       ...honoProvider,
       middleware: { imports: ["import { logger } from 'hono/logger'"], call: 'logger()' },
     }
@@ -90,7 +90,7 @@ describe('middleware registry template', () => {
     const registry: CapabilityRegistry = {
       'rate-limit': { providers: { hono: limiter } },
       cors: { providers: { hono: honoProvider } },
-      logger: { providers: { hono: logger } },
+      logger: { providers: { hono: loggerProvider } },
     }
     const manifest: Manifest = {
       ...baseManifest,
@@ -492,5 +492,137 @@ describe('v0.1 projects without the middleware registry', () => {
     expect(JSON.stringify((rerun.json as { hints: string[] }).hints)).toContain('applyMiddleware')
     expect(existsSync(join(root, MIDDLEWARE))).toBe(true)
     expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+})
+
+const LOGGER_FILES = [
+  'src/shared/ports/logger.port.ts',
+  'src/shared/adapters/console-logger.adapter.ts',
+  'src/shared/middleware/logger.middleware.ts',
+]
+
+describe('kivo add logger --provider console', () => {
+  it('generates port, adapter, middleware helper and wires the registry first', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'console')
+
+    expect(result.code).toBe(0)
+    for (const path of LOGGER_FILES) {
+      expect(result.stdout).toContain(`create ${path}`)
+      expect(existsSync(join(root, path))).toBe(true)
+    }
+    const registry = await readFile(join(root, MIDDLEWARE), 'utf8')
+    expect(registry).toContain('app.use(requestLogger(createConsoleLogger()))')
+    expect(registry.indexOf('requestLogger(')).toBeLessThan(registry.indexOf('cors()'))
+    const manifest = await manifestOf(root)
+    expect(manifest.capabilities.logger).toEqual({ provider: 'console' })
+    for (const path of [...LOGGER_FILES, MIDDLEWARE]) {
+      expect(Object.keys(manifest.files)).toContain(path)
+    }
+  })
+
+  it('port exposes the four levels and structured fields', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'console')
+
+    const port = await readFile(join(root, LOGGER_FILES[0] as string), 'utf8')
+
+    for (const level of ['debug', 'info', 'warn', 'error']) expect(port).toContain(level)
+    expect(port).toContain('LogFields')
+  })
+
+  it('supports both runtimes', () => {
+    expect(capabilities.logger?.providers.console?.runtimes).toEqual(['cloudflare-workers', 'node'])
+  })
+
+  it('rerun changes nothing and a deleted file is regenerated', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'console')
+    const before = await readFile(join(root, '.kivo/manifest.json'), 'utf8')
+
+    const again = await kivo(root, 'add', 'logger', '--provider', 'console')
+    expect(again.stdout).not.toMatch(/^(create|update|delete) /m)
+    expect(await readFile(join(root, '.kivo/manifest.json'), 'utf8')).toBe(before)
+
+    await rm(join(root, LOGGER_FILES[1] as string))
+    const restored = await kivo(root, 'add', 'logger', '--provider', 'console')
+    expect(restored.stdout).toContain(`create ${LOGGER_FILES[1]}`)
+  })
+
+  it('--dry-run writes nothing', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'console', '--dry-run')
+
+    expect(result.stdout).toContain(`create ${LOGGER_FILES[0]}`)
+    expect(existsSync(join(root, LOGGER_FILES[0] as string))).toBe(false)
+  })
+
+  it('an edited adapter conflicts with exit 3', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'console')
+    await append(join(root, LOGGER_FILES[1] as string), '// mine\n')
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'console')
+
+    expect(result.code).toBe(3)
+  })
+
+  it('--verify runs the typecheck', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'console', '--verify')
+
+    expect(result.code).toBe(0)
+  })
+
+  it('swapping to another provider removes the old adapter and keeps the port', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'console')
+    const other: Provider = {
+      runtimes: ['cloudflare-workers', 'node'],
+      dependencies: [],
+      middleware: {
+        imports: ["import { requestLogger } from './shared/middleware/logger.middleware'"],
+        call: 'requestLogger(createOtherLogger())',
+      },
+      files: () => ({
+        [LOGGER_FILES[0] as string]: capabilities.logger?.providers.console?.files?.(baseManifest)[
+          LOGGER_FILES[0] as string
+        ] as string,
+      }),
+    }
+    const registry: CapabilityRegistry = {
+      logger: { providers: { ...capabilities.logger?.providers, other } },
+    }
+
+    const result = await runCli(['kivo', 'add', 'logger', '--provider', 'other'], {
+      cwd: root,
+      capabilities: registry,
+    })
+
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain(`delete ${LOGGER_FILES[1]}`)
+    expect(existsSync(join(root, LOGGER_FILES[0] as string))).toBe(true)
+  })
+})
+
+describe('logger templates', () => {
+  it.each(LOGGER_FILES)('is byte-identical to biome format: %s', async (path) => {
+    const files = capabilities.logger?.providers.console?.files?.(baseManifest) ?? {}
+    const dir = await makeTempDir()
+    await writeFile(
+      join(dir, 'biome.json'),
+      JSON.stringify({
+        formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+        javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+      }),
+    )
+    const file = join(dir, 'file.ts')
+    await writeFile(file, files[path] ?? '')
+
+    await expect(run(biome, ['format', '--config-path', dir, file])).resolves.toBeDefined()
   })
 })

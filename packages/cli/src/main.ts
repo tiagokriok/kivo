@@ -37,7 +37,7 @@ Commands:
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
-  add <capability> [--provider <name>]   (capabilities: cors, config)
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger)
 
 Options:
   --dry-run  Print the plan, write nothing
