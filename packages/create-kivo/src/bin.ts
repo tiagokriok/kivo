@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-import { realExec } from '@tiagokriok/kivo'
-import { main } from './main.js'
+import { createMain, realExec } from '@tiagokriok/kivo'
 
-process.exitCode = await main(process.argv.slice(2), {
+process.exitCode = await createMain(process.argv.slice(2), {
   cwd: process.cwd(),
   isTTY: Boolean(process.stdin.isTTY),
   stdin: process.stdin,

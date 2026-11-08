@@ -1,6 +1,6 @@
 # @tiagokriok/kivo
 
-The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases, adapters, controllers, resources) into a project created by `create-kivo`. Development-time only, generated apps have no Kivo dependency.
+The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases, adapters, controllers, resources) into a project created by `kivo create` (or `create-kivo`). Development-time only, generated apps have no Kivo dependency.
 
 ```bash
 npx @tiagokriok/kivo g resource products --crud

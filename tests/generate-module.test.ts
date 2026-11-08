@@ -137,7 +137,7 @@ describe('kivo g module', () => {
     const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd })
 
     expect(result.code).toBe(2)
-    expect(result.stderr).toContain('create-kivo')
+    expect(result.stderr).toContain('kivo create')
   })
 
   it('exits 2 on an invalid manifest', async () => {

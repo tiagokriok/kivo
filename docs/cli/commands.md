@@ -1,12 +1,13 @@
 # Commands
 
 ```text
+kivo create <name> [options]             see create-kivo.md
 kivo generate <kind> <name> [options]    alias: kivo g
 kivo remove module <name>
 kivo set validation <zod|none>
 ```
 
-Run inside a Kivo project. Without a manifest in the current directory or any parent: exit `2`.
+`kivo create` runs anywhere, see [create-kivo](create-kivo.md). The other commands run inside a Kivo project. Without a manifest in the current directory or any parent: exit `2`.
 
 ## Global options
 

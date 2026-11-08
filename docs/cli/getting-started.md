@@ -3,10 +3,10 @@
 ## 1. Create a project
 
 ```bash
-pnpm create kivo my-api
+pnpm dlx @tiagokriok/kivo create my-api   # or: pnpm create kivo my-api
 ```
 
-See [create-kivo](create-kivo.md) for flags. This writes the starter, installs dependencies and makes an initial git commit.
+`kivo create` and `create-kivo` are equivalent. See [create-kivo](create-kivo.md) for flags. This writes the starter, installs dependencies and makes an initial git commit.
 
 ## 2. Run the `kivo` CLI
 

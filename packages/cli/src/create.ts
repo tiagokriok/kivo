@@ -2,18 +2,12 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import {
-  type CliIo,
-  type Exec,
-  ExitCode,
-  type Manifest,
-  manifestSchema,
-  UsageError,
-} from '@tiagokriok/kivo'
 import { z } from 'zod'
+import { type CliIo, type Exec, ExitCode, UsageError } from './io.js'
+import { type Manifest, manifestSchema } from './manifest.js'
 import { renderStarter } from './templates.js'
 
-const usage = `create-kivo <name> [options]
+const usage = (program: string) => `${program} <name> [options]
 
 Options:
   --package-manager <pm>  npm | pnpm | yarn | bun (default: from user agent, else npm)
@@ -33,7 +27,11 @@ class AnswerError extends Error {}
 
 const validName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
-export async function main(argv: string[], io: CliIo): Promise<number> {
+export async function createMain(
+  argv: string[],
+  io: CliIo,
+  program = 'create-kivo',
+): Promise<number> {
   try {
     const { values, positionals } = parseArgs({
       args: argv,
@@ -49,7 +47,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     })
 
     if (values.help) {
-      io.stdout.write(usage)
+      io.stdout.write(usage(program))
       return ExitCode.ok
     }
 
@@ -145,7 +143,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       return ExitCode.usage
     }
     if (error instanceof UsageError || isParseArgsError(error)) {
-      io.stderr.write(`error: ${(error as Error).message}\n\n${usage}`)
+      io.stderr.write(`error: ${(error as Error).message}\n\n${usage(program)}`)
       return ExitCode.usage
     }
     io.stderr.write(`error: ${error instanceof Error ? error.message : String(error)}\n`)

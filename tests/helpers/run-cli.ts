@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream'
+import { createMain } from '../../packages/cli/src/create.js'
 import type { Exec, ExecResult, Fs } from '../../packages/cli/src/io.js'
 import { main as kivoMain } from '../../packages/cli/src/main.js'
-import { main as createKivoMain } from '../../packages/create-kivo/src/main.js'
 
 export type RunCliOptions = {
   cwd: string
@@ -22,7 +22,7 @@ export type RunCliResult = {
   calls: ExecCall[]
 }
 
-const mains = { kivo: kivoMain, 'create-kivo': createKivoMain }
+const mains = { kivo: kivoMain, 'create-kivo': createMain }
 
 export async function runCli(argv: string[], options: RunCliOptions): Promise<RunCliResult> {
   const [bin, ...args] = argv
