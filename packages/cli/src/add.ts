@@ -91,6 +91,11 @@ export async function addCapability(
       `provider "${providerName}" for ${name} is not supported on runtime ${manifest.runtime}`,
     )
   }
+  if (provider.requiresValidation && manifest.validation !== provider.requiresValidation) {
+    throw new UsageError(
+      `${name} requires validation ${provider.requiresValidation}. Run: kivo set validation ${provider.requiresValidation}`,
+    )
+  }
   const hints = [await installHint(root, provider.dependencies), await wiringHint(root)].filter(
     (hint): hint is string => hint !== null,
   )
@@ -99,7 +104,8 @@ export async function addCapability(
     ...manifest,
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
   }
-  const { changes } = await applyGenerated(root, manifest, next, [MIDDLEWARE_PATH], options, io)
+  const targets = [MIDDLEWARE_PATH, ...Object.keys(provider.files?.(next) ?? {})]
+  const { changes } = await applyGenerated(root, manifest, next, targets, options, io)
   if (changes.some((change) => change.type === 'conflict')) return { changes, message: '', hints }
   const written = changes.some((change) => change.type !== 'skip')
   if (current === providerName && !written) {
