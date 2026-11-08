@@ -98,15 +98,58 @@ Run your package manager install first, or Kivo will skip the formatter.
 
 ## Generated layout
 
+Real output of:
+
+```bash
+pnpm create kivo demo
+cd demo
+kivo g resource products --entity product --crud
+kivo g module billing
+kivo g port billing/payment-gateway
+kivo g use-case billing/charge-customer --uses payment-gateway
+kivo g adapter billing/stripe-gateway --port payment-gateway
+kivo g controller billing
+```
+
 ```text
-src/
-  modules.generated.ts            managed by Kivo
-  modules/
-    <name>/
-      <name>.module.ts
-      domain/{entities,ports}/
-      application/use-cases/
-      adapters/{inbound,outbound}/
+demo/
+├── .kivo/
+│   └── manifest.json                      source of truth, file hashes
+├── src/
+│   ├── index.ts                           Workers entry (runtime-specific)
+│   ├── env.ts                             bindings type (runtime-specific)
+│   ├── app.ts                             Hono app, /health, mounts modules
+│   ├── app.test.ts
+│   ├── modules.generated.ts               managed registry, exports AppType
+│   └── modules/
+│       ├── products/                      g resource --crud
+│       │   ├── products.module.ts         wiring: adapters -> use cases -> controller
+│       │   ├── domain/
+│       │   │   ├── entities/product.entity.ts
+│       │   │   └── ports/product-repository.port.ts
+│       │   ├── application/use-cases/
+│       │   │   ├── list-products.use-case.ts (+ .test.ts)
+│       │   │   ├── get-product.use-case.ts (+ .test.ts)
+│       │   │   ├── create-product.use-case.ts (+ .test.ts)    --crud
+│       │   │   ├── update-product.use-case.ts (+ .test.ts)    --crud
+│       │   │   └── delete-product.use-case.ts (+ .test.ts)    --crud
+│       │   └── adapters/
+│       │       ├── inbound/products.controller.ts (+ .test.ts)
+│       │       └── outbound/in-memory-product-repository.adapter.ts
+│       └── billing/                       g module + building blocks
+│           ├── billing.module.ts
+│           ├── domain/ports/payment-gateway.port.ts
+│           ├── application/use-cases/charge-customer.use-case.ts
+│           └── adapters/
+│               ├── inbound/billing.controller.ts
+│               └── outbound/stripe-gateway.adapter.ts
+├── worker-configuration.d.ts              stub, regenerate with wrangler types
+├── wrangler.jsonc
+├── biome.json
+├── tsconfig.json
+├── vitest.config.ts
+├── package.json
+└── .gitignore
 ```
 
 Only folders with files are created. Domain and application code use web APIs only, no `node:*` or Cloudflare types.
