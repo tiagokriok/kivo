@@ -83,6 +83,13 @@ describe('kivo create --runtime', () => {
     expect(await read('.gitignore')).not.toContain('wrangler')
   })
 
+  it('excludes dist from biome so it works without git', async () => {
+    const { root } = await create([...createArgs, '--runtime', 'node'])
+    const biomeConfig = JSON.parse(await readFile(join(root, 'biome.json'), 'utf8'))
+
+    expect(biomeConfig.files.includes).toContain('!dist')
+  })
+
   it('prompts for runtime', async () => {
     const { root, result } = await create(['--skip-install', '--skip-git'], {
       isTTY: true,
