@@ -331,6 +331,14 @@ describe('rate limit config', () => {
     expect(getConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true)
     expect(getConfig({ TRUST_PROXY: '0' }).trustProxy).toBe(false)
     expect(getConfig({ TRUST_PROXY: 'false' }).trustProxy).toBe(false)
+    expect(getConfig({ TRUST_PROXY: ' TRUE ' }).trustProxy).toBe(true)
+    expect(getConfig({ TRUST_PROXY: 'False' }).trustProxy).toBe(false)
+  })
+
+  it('treats empty values as unset', () => {
+    expect(
+      getConfig({ RATE_LIMIT_MAX: '', RATE_LIMIT_WINDOW_MS: ' ', TRUST_PROXY: '' }),
+    ).toMatchObject({ rateLimitMax: 100, rateLimitWindowMs: 60000, trustProxy: false })
   })
 
   it.each([

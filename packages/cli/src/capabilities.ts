@@ -41,13 +41,21 @@ export const CONFIG_PATH = 'src/config.ts'
 export const CORS_MIDDLEWARE_PATH = 'src/shared/middleware/cors.middleware.ts'
 
 const rateLimitSchema = (node: boolean) => `
-    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
-    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),${
+    RATE_LIMIT_MAX: z.preprocess(blankToUndefined, z.coerce.number().int().positive().default(100)),
+    RATE_LIMIT_WINDOW_MS: z.preprocess(
+      blankToUndefined,
+      z.coerce.number().int().positive().default(60_000),
+    ),${
       node
         ? `
     TRUST_PROXY: z
-      .enum(['true', 'false', '1', '0'])
-      .default('false')
+      .preprocess(
+        (value) => {
+          const unset = blankToUndefined(value)
+          return typeof unset === 'string' ? unset.trim().toLowerCase() : unset
+        },
+        z.enum(['true', 'false', '1', '0']).default('false'),
+      )
       .transform((value) => value === 'true' || value === '1'),`
         : ''
     }`
@@ -64,8 +72,13 @@ const configTransform = (manifest: Manifest) =>
   })`
     : '({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS })'
 
-const zodConfigHead = (manifest: Manifest) => `import { z } from 'zod'
+const blankToUndefinedHelper = `
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value
+`
 
+const zodConfigHead = (manifest: Manifest) => `import { z } from 'zod'
+${manifest.capabilities['rate-limit'] ? blankToUndefinedHelper : ''}
 const envSchema = z
   .object({
     APP_ENV: z.enum(['development', 'production', 'test']).default('development'),
