@@ -58,6 +58,14 @@ describe('middleware registry template', () => {
   const cases: Record<string, Manifest> = {
     empty: baseManifest,
     cors: { ...baseManifest, capabilities: { cors: { provider: 'hono' } } },
+    'logger, config and cors': {
+      ...baseManifest,
+      capabilities: {
+        config: { provider: 'zod' },
+        cors: { provider: 'hono' },
+        logger: { provider: 'console' },
+      },
+    },
   }
 
   it.each(Object.entries(cases))(
@@ -116,6 +124,33 @@ describe('middleware registry template', () => {
 
     await expect(run(biome, ['check', '--config-path', dir, file])).resolves.toBeDefined()
     expect(rendered.indexOf('logger()')).toBeLessThan(rendered.indexOf('app.use(corsMiddleware)'))
+  })
+
+  it('organizes imports like biome with the real logger, config and cors registry', async () => {
+    const manifest: Manifest = {
+      ...baseManifest,
+      capabilities: {
+        config: { provider: 'zod' },
+        cors: { provider: 'hono' },
+        logger: { provider: 'console' },
+      },
+    }
+    const dir = await makeTempDir()
+    await writeFile(
+      join(dir, 'biome.json'),
+      JSON.stringify({
+        formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+        javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+        linter: { enabled: false },
+        assist: { actions: { source: { organizeImports: 'on' } } },
+      }),
+    )
+    const file = join(dir, 'middleware.ts')
+    const rendered = renderMiddlewareRegistry(manifest)
+    await writeFile(file, rendered)
+
+    await expect(run(biome, ['check', '--config-path', dir, file])).resolves.toBeDefined()
+    expect(rendered.indexOf('requestLogger(')).toBeLessThan(rendered.indexOf('corsMiddleware)'))
   })
 
   it('lists every registry capability in the middleware order', () => {
@@ -515,7 +550,9 @@ describe('kivo add logger --provider console', () => {
     }
     const registry = await readFile(join(root, MIDDLEWARE), 'utf8')
     expect(registry).toContain('app.use(requestLogger(createConsoleLogger()))')
-    expect(registry.indexOf('requestLogger(')).toBeLessThan(registry.indexOf('cors()'))
+    expect(registry.indexOf('app.use(requestLogger(')).toBeLessThan(
+      registry.indexOf('app.use(corsMiddleware)'),
+    )
     const manifest = await manifestOf(root)
     expect(manifest.capabilities.logger).toEqual({ provider: 'console' })
     for (const path of [...LOGGER_FILES, MIDDLEWARE]) {
