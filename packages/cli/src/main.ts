@@ -262,7 +262,13 @@ async function conclude(
     if (values.yes && !values.force) {
       errors.push('use --force --yes to overwrite edited generated files')
     }
-    return { code: ExitCode.conflict, changes, errors, diffsShown: state.diffsShown }
+    return {
+      code: ExitCode.conflict,
+      changes,
+      errors,
+      diffsShown: state.diffsShown,
+      warnings: extra.warnings,
+    }
   }
   if (values.verify && !values['dry-run']) {
     const failed = await runTypecheck(root, io)
