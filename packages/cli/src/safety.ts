@@ -56,7 +56,7 @@ export async function assertNoDrift(
   }
   if (missing.length > 0) {
     throw new DriftError(
-      `manifest lists files missing on disk: ${missing.join(', ')}. Restore them (e.g. git checkout) or remove their entries from .kivo/manifest.json`,
+      `manifest lists files missing on disk: ${missing.join(', ')}. Restore them (e.g. git checkout), run \`kivo remove module <name>\` for a module you no longer want, or remove their entries from .kivo/manifest.json`,
     )
   }
 }

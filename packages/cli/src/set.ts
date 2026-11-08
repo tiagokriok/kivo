@@ -1,0 +1,65 @@
+import type { z } from 'zod'
+import { readPackageJson } from './fs-utils.js'
+import { type CliIo, UsageError } from './io.js'
+import { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
+import type { PlannedChange } from './plan.js'
+import { applyPlan } from './project.js'
+import { hashContents } from './render.js'
+import { detectPackageManager } from './verify.js'
+
+const validationSchema = manifestSchema.shape.validation
+const ZOD_PACKAGES = ['zod', '@hono/zod-validator']
+
+export function parseValidation(value: string | undefined): z.infer<typeof validationSchema> {
+  const parsed = validationSchema.safeParse(value)
+  if (!parsed.success) {
+    throw new UsageError(
+      value === undefined
+        ? 'missing validation value (expected: zod, none)'
+        : `invalid validation "${value}" (expected: zod, none)`,
+    )
+  }
+  return parsed.data
+}
+
+const serialize = (manifest: Manifest) => `${JSON.stringify(manifest, null, 2)}\n`
+
+async function hint(root: string, validation: Manifest['validation']): Promise<string | null> {
+  if (validation === 'none') return 'existing zod dependencies can be removed if unused'
+  const pkg = (await readPackageJson(root)) as {
+    dependencies?: Record<string, unknown>
+    devDependencies?: Record<string, unknown>
+  } | null
+  const installed = { ...pkg?.devDependencies, ...pkg?.dependencies }
+  if (ZOD_PACKAGES.every((name) => name in installed)) return null
+  return `install: ${await detectPackageManager(root)} add ${ZOD_PACKAGES.join(' ')}`
+}
+
+export async function setValidation(
+  root: string,
+  manifest: Manifest,
+  validation: Manifest['validation'],
+  dryRun: boolean,
+  io: CliIo,
+): Promise<{ changes: PlannedChange[]; message: string }> {
+  const hinted = await hint(root, validation)
+  const withHint = (message: string) => (hinted ? `${message}\n${hinted}` : message)
+  if (manifest.validation === validation) {
+    return {
+      changes: [{ type: 'skip', path: MANIFEST_PATH, reason: `already ${validation}` }],
+      message: withHint(`validation is already ${validation}`),
+    }
+  }
+  const next = { ...manifest, validation }
+  const change: PlannedChange = {
+    type: 'update',
+    path: MANIFEST_PATH,
+    expectedSha256: hashContents(serialize(manifest)),
+    contents: serialize(next),
+  }
+  if (dryRun) {
+    return { changes: [change], message: withHint(`would set validation to ${validation}`) }
+  }
+  await applyPlan(root, next, [], io)
+  return { changes: [change], message: withHint(`validation set to ${validation}`) }
+}

@@ -2,18 +2,22 @@ import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import {
   type EditedConflict,
+  type GenerateOptions,
   generateBuildingBlock,
   generateController,
   generateModule,
   parseList,
   parseTarget,
+  removeModule,
   validateModuleName,
   validateName,
 } from './generate.js'
 import { type CliIo, DependencyConflictError, DriftError, ExitCode, UsageError } from './io.js'
+import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { APPLY_RACE_REASON, findProject } from './project.js'
 import type { BuildingBlock } from './render.js'
+import { parseValidation, setValidation } from './set.js'
 import { runTypecheck } from './verify.js'
 
 const usage = `kivo <command>
@@ -24,6 +28,8 @@ Commands:
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
+  remove module <name>     Delete a generated module (edited files need --force)
+  set validation <zod|none>
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -41,6 +47,7 @@ type Result = {
   help?: boolean
   diffsShown?: boolean
   snippet?: string
+  message?: string
 }
 
 type Request =
@@ -75,6 +82,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     return result.code
   }
   if (result.help) io.stdout.write(usage)
+  if (result.message) io.stdout.write(`${result.message}\n`)
   for (const change of result.changes) {
     io.stdout.write(
       change.type === 'conflict'
@@ -98,91 +106,144 @@ function parse(argv: string[]) {
   return parseArgs({ args: argv, allowPositionals: true, options })
 }
 
-async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result> {
-  const { values, positionals } = parsed
+type Parsed = ReturnType<typeof parse>
+
+type Handler = (parsed: Parsed, io: CliIo) => Promise<Result>
+
+const handlers: Record<string, Handler> = {
+  generate: (parsed, io) => runGenerator(parsed, io, 'generate'),
+  g: (parsed, io) => runGenerator(parsed, io, 'generate'),
+  remove: (parsed, io) => runGenerator(parsed, io, 'remove'),
+  set: runSet,
+}
+
+async function run(parsed: Parsed, io: CliIo): Promise<Result> {
   try {
-    if (values.help) return { code: ExitCode.ok, changes: [], errors: [], help: true }
-    const [command, kind, name, ...extra] = positionals
-    if (command !== 'generate' && command !== 'g') {
-      throw new UsageError('unknown or missing command')
-    }
-    if (
-      kind !== 'module' &&
-      kind !== 'controller' &&
-      kind !== 'port' &&
-      kind !== 'use-case' &&
-      kind !== 'adapter'
-    ) {
-      throw new UsageError(
-        'unknown or missing generator (expected: module, controller, port, use-case, adapter)',
-      )
-    }
-    if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
-    if (values.uses !== undefined && kind !== 'use-case') {
-      throw new UsageError('--uses is only valid for use-case')
-    }
-    if (values.port !== undefined && kind !== 'adapter') {
-      throw new UsageError('--port is only valid for adapter')
-    }
-    const request: Request =
-      kind === 'module' || kind === 'controller'
-        ? ({ kind, name: validateModuleName(name) } as const)
-        : ({
-            kind,
-            block: buildBlock(
-              kind,
-              parseTarget(kind, name),
-              parseList('port', values.uses),
-              values.port === undefined ? null : validateName('port', values.port),
-            ),
-          } as const)
-    const { root, manifest } = await findProject(io.cwd)
-    const notes: string[] = []
-    const state = { diffsShown: false }
-    const generateOptions = {
-      dryRun: Boolean(values['dry-run']),
-      force: Boolean(values.force),
-      confirm: (edited: EditedConflict[]) =>
-        confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
-    }
-    let snippet: string | undefined
-    let changes: PlannedChange[]
-    if ('block' in request) {
-      changes = await generateBuildingBlock(root, manifest, request.block, generateOptions, io)
-    } else if (request.kind === 'module') {
-      changes = await generateModule(root, manifest, request.name, generateOptions, io)
-    } else {
-      const generated = await generateController(root, manifest, request.name, generateOptions, io)
-      changes = generated.changes
-      snippet = generated.snippet
-    }
-    const conflicts = changes.filter((change) => change.type === 'conflict')
-    const errors = [
-      ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
-      ...notes,
-    ]
-    if (conflicts.length > 0) {
-      if (
-        values.force &&
-        conflicts.some((change) => !change.edited && change.reason !== APPLY_RACE_REASON)
-      ) {
-        errors.push(
-          '--force only applies to kivo-generated edited files; unmanaged files block it and are never overwritten',
-        )
-      }
-      if (values.yes && !values.force) {
-        errors.push('use --force --yes to overwrite edited generated files')
-      }
-      return { code: ExitCode.conflict, changes, errors, diffsShown: state.diffsShown }
-    }
-    if (values.verify && !values['dry-run']) {
-      const failed = await runTypecheck(root, io)
-      if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
-    }
-    return { code: ExitCode.ok, changes, errors, snippet }
+    if (parsed.values.help) return { code: ExitCode.ok, changes: [], errors: [], help: true }
+    const command = parsed.positionals[0]
+    const handler = command === undefined ? undefined : handlers[command]
+    if (!handler) throw new UsageError('unknown or missing command')
+    return await handler(parsed, io)
   } catch (error) {
     return failure(error)
   }
+}
+
+async function runGenerator(
+  parsed: Parsed,
+  io: CliIo,
+  action: 'generate' | 'remove',
+): Promise<Result> {
+  const { values, positionals } = parsed
+  const [, kind, name, ...extra] = positionals
+  if (action === 'remove' && kind !== 'module') {
+    throw new UsageError('unknown or missing target (expected: module)')
+  }
+  if (
+    kind !== 'module' &&
+    kind !== 'controller' &&
+    kind !== 'port' &&
+    kind !== 'use-case' &&
+    kind !== 'adapter'
+  ) {
+    throw new UsageError(
+      'unknown or missing generator (expected: module, controller, port, use-case, adapter)',
+    )
+  }
+  if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
+  if (values.uses !== undefined && kind !== 'use-case') {
+    throw new UsageError('--uses is only valid for use-case')
+  }
+  if (values.port !== undefined && kind !== 'adapter') {
+    throw new UsageError('--port is only valid for adapter')
+  }
+  const request: Request =
+    kind === 'module' || kind === 'controller'
+      ? ({ kind, name: validateModuleName(name) } as const)
+      : ({
+          kind,
+          block: buildBlock(
+            kind,
+            parseTarget(kind, name),
+            parseList('port', values.uses),
+            values.port === undefined ? null : validateName('port', values.port),
+          ),
+        } as const)
+  const { root, manifest } = await findProject(io.cwd)
+  const notes: string[] = []
+  const state = { diffsShown: false }
+  const generateOptions = {
+    dryRun: Boolean(values['dry-run']),
+    force: Boolean(values.force),
+    confirm: (edited: EditedConflict[]) =>
+      confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
+  }
+  const { changes, snippet } = await plan(root, manifest, request, action, generateOptions, io)
+  const conflicts = changes.filter((change) => change.type === 'conflict')
+  const errors = [
+    ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
+    ...notes,
+  ]
+  if (conflicts.length > 0) {
+    if (
+      values.force &&
+      conflicts.some((change) => !change.edited && change.reason !== APPLY_RACE_REASON)
+    ) {
+      errors.push(
+        '--force only applies to kivo-generated edited files; unmanaged files block it and are never overwritten',
+      )
+    }
+    if (values.yes && !values.force) {
+      errors.push('use --force --yes to overwrite edited generated files')
+    }
+    return { code: ExitCode.conflict, changes, errors, diffsShown: state.diffsShown }
+  }
+  if (values.verify && !values['dry-run']) {
+    const failed = await runTypecheck(root, io)
+    if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
+  }
+  return { code: ExitCode.ok, changes, errors, snippet }
+}
+
+async function plan(
+  root: string,
+  manifest: Manifest,
+  request: Request,
+  action: 'generate' | 'remove',
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<{ changes: PlannedChange[]; snippet?: string }> {
+  if ('block' in request) {
+    return { changes: await generateBuildingBlock(root, manifest, request.block, options, io) }
+  }
+  if (request.kind === 'controller') {
+    return generateController(root, manifest, request.name, options, io)
+  }
+  if (action === 'remove') {
+    return { changes: await removeModule(root, manifest, request.name, options, io) }
+  }
+  return { changes: await generateModule(root, manifest, request.name, options, io) }
+}
+
+async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
+  const { values, positionals } = parsed
+  const [, kind, value, ...extra] = positionals
+  if (kind !== 'validation')
+    throw new UsageError('unknown or missing setting (expected: validation)')
+  if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
+  for (const flag of ['verify', 'force', 'uses', 'port'] as const) {
+    if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for set`)
+  }
+  const validation = parseValidation(value)
+  const { root, manifest } = await findProject(io.cwd)
+  const { changes, message } = await setValidation(
+    root,
+    manifest,
+    validation,
+    Boolean(values['dry-run']),
+    io,
+  )
+  return { code: ExitCode.ok, changes, errors: [], message }
 }
 
 async function confirmOverwrite(

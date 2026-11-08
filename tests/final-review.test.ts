@@ -80,7 +80,7 @@ describe('drift and own targets', () => {
     expect(await original(root)).toBe(generated)
   })
 
-  it('reports other missing files as drift without naming a nonexistent command', async () => {
+  it('reports other missing files as drift and suggests restore or remove module', async () => {
     const root = await makeProject()
     await rm(join(root, moduleFile))
 
@@ -89,7 +89,7 @@ describe('drift and own targets', () => {
     expect(result.code).toBe(4)
     expect(result.stderr).toContain('git checkout')
     expect(result.stderr).toContain('.kivo/manifest.json')
-    expect(result.stderr).not.toContain('kivo remove')
+    expect(result.stderr).toContain('kivo remove module')
   })
 })
 
