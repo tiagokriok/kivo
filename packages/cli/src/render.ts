@@ -6,6 +6,7 @@ import {
   renderMiddlewareRegistry,
 } from './capabilities.js'
 import { type Manifest, resourceAdapters } from './manifest.js'
+import { hasProtectedResource } from './openapi-templates.js'
 import {
   ownedUseCases,
   type ResourceConfig,
@@ -267,10 +268,34 @@ export function renderRegistry(manifest: Manifest): string {
       (name) =>
         `import { create${toPascalCase(name)}Module } from './modules/${name}/${name}.module'\n`,
     )
+  if (manifest.capabilities.openapi)
+    return renderOpenApiRegistry(names, imports, hasProtectedResource(manifest))
   return `import { Hono } from 'hono'
 import type { AppEnv } from './env'
 ${imports.join('')}
 ${renderRegistryExpression(names)}
+`
+}
+
+function renderOpenApiRegistry(names: string[], imports: string[], guarded: boolean): string {
+  const chain = [
+    ...names.map((name) => renderRoute(name, '  ')),
+    "  .doc('/openapi.json', openApiDocument)",
+    "  .get('/docs', docsHandler)",
+  ]
+  return `import { OpenAPIHono } from '@hono/zod-openapi'
+import type { AppEnv } from './env'
+${imports.join('')}import { ${guarded ? 'bearerScheme, ' : ''}docsHandler, openApiDocument } from './openapi.generated'
+
+${
+  guarded
+    ? `const app = new OpenAPIHono<AppEnv>()
+app.openAPIRegistry.registerComponent('securitySchemes', 'bearer', bearerScheme)
+
+export const modules = app`
+    : 'export const modules = new OpenAPIHono<AppEnv>()'
+}
+${chain.join('\n')}
 `
 }
 

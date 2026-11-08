@@ -306,7 +306,176 @@ ${sig}
 `
 }
 
-function renderModule(n: Names, crud: boolean, adapter: ResourceConfig['adapter']): string {
+function openApiRoute(name: string, method: string, path: string, parts: string[]) {
+  return `const ${name} = createRoute({
+  method: '${method}',
+  path: '${path}',
+${parts.map((part) => `  ${part.replaceAll('\n', '\n  ')},`).join('\n')}
+})`
+}
+
+const openApiResponses = (entries: string[]) => `responses: {
+${entries.map((entry) => `  ${entry},`).join('\n')}
+}`
+
+const okResponse = (status: number, description: string, schema: string) =>
+  `${status}: { description: '${description}', content: json(${schema}) }`
+
+const invalidResponse = okResponse(400, 'Invalid request', 'invalidSchema')
+const notFoundResponse = okResponse(404, 'Not found', 'notFoundSchema')
+const unauthorizedResponse = okResponse(401, 'Unauthorized', 'unauthorizedSchema')
+const securityPart = 'security: [{ bearer: [] }]'
+const idRequest = 'request: { params: idParam }'
+
+export function renderOpenApiController(
+  n: Names,
+  crud: boolean,
+  { guarded = false }: { guarded?: boolean } = {},
+) {
+  const pascal = toPascalCase(n.module)
+  const uses = [
+    { path: n.createUseCase, on: crud },
+    { path: n.deleteUseCase, on: crud },
+    { path: n.getUseCase, on: true },
+    { path: n.listUseCase, on: true },
+    { path: n.updateUseCase, on: crud },
+  ].filter((use) => use.on)
+  const typeOf = (path: string) => toPascalCase(path)
+  const keyOf = (path: string) => toCamelCase(path)
+  const list = keyOf(n.listUseCase)
+  const get = keyOf(n.getUseCase)
+  const createKey = keyOf(n.createUseCase)
+  const updateKey = keyOf(n.updateUseCase)
+  const deleteKey = keyOf(n.deleteUseCase)
+  const imports = [
+    "import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'",
+    "import type { AppEnv } from '../../../../env'",
+    ...(guarded
+      ? ["import { requireAuth } from '../../../../shared/middleware/require-auth.middleware'"]
+      : []),
+    ...uses.map(
+      (use) =>
+        `import type { ${typeOf(use.path)} } from '../../application/use-cases/${use.path}.use-case'`,
+    ),
+  ]
+  const schemas = [
+    'const idParam = z.object({ id: z.string().min(1) })',
+    ...(crud
+      ? [
+          'const createBody = z.object({ name: z.string().min(1) })',
+          'const updateBody = createBody.partial()',
+        ]
+      : []),
+    'const itemSchema = z.object({ id: z.string(), name: z.string() })',
+    'const notFoundSchema = z.object({ error: z.string() })',
+    'const invalidSchema = z.object({ success: z.literal(false), error: z.unknown() })',
+    ...(guarded ? ['const unauthorizedSchema = z.object({ error: z.string() })'] : []),
+    "const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } })",
+  ]
+  const body = (schema: string) =>
+    `request: {\n  params: idParam,\n  body: { content: json(${schema}), required: true },\n}`
+  const responses = (entries: string[]) =>
+    openApiResponses(guarded ? [...entries, unauthorizedResponse].sort() : entries)
+  const route = (name: string, method: string, path: string, parts: string[]) =>
+    openApiRoute(name, method, path, guarded ? [securityPart, ...parts] : parts)
+  const routes = [
+    route('listRoute', 'get', '/', [
+      responses([okResponse(200, 'List items', 'z.array(itemSchema)')]),
+    ]),
+    route('getRoute', 'get', '/{id}', [
+      idRequest,
+      responses([okResponse(200, 'Get an item', 'itemSchema'), invalidResponse, notFoundResponse]),
+    ]),
+    ...(crud
+      ? [
+          route('postRoute', 'post', '/', [
+            'request: { body: { content: json(createBody), required: true } }',
+            responses([okResponse(201, 'Create an item', 'itemSchema'), invalidResponse]),
+          ]),
+          route('patchRoute', 'patch', '/{id}', [
+            body('updateBody'),
+            responses([
+              okResponse(200, 'Update an item', 'itemSchema'),
+              invalidResponse,
+              notFoundResponse,
+            ]),
+          ]),
+          route('deleteRoute', 'delete', '/{id}', [
+            idRequest,
+            responses([
+              "204: { description: 'Delete an item' }",
+              invalidResponse,
+              notFoundResponse,
+            ]),
+          ]),
+        ]
+      : []),
+  ]
+  const sig = signature(
+    `export function create${pascal}Controller`,
+    `resolve: (env: AppEnv['Bindings']) => ${pascal}Services`,
+  )
+  const serviceLines = [
+    `  ${list}: ${typeOf(n.listUseCase)}`,
+    `  ${get}: ${typeOf(n.getUseCase)}`,
+    ...(crud
+      ? [
+          `  ${createKey}: ${typeOf(n.createUseCase)}`,
+          `  ${updateKey}: ${typeOf(n.updateUseCase)}`,
+          `  ${deleteKey}: ${typeOf(n.deleteUseCase)}`,
+        ]
+      : []),
+  ]
+  const crudHandlers = crud
+    ? `
+    .openapi(postRoute, async (c) => {
+      const body = c.req.valid('json')
+      const { ${createKey} } = resolve(c.env)
+      return c.json(await ${createKey}.execute(body), 201)
+    })
+    .openapi(patchRoute, async (c) => {
+      const { id } = c.req.valid('param')
+      const body = c.req.valid('json')
+      const { ${updateKey} } = resolve(c.env)
+      const item = await ${updateKey}.execute(id, body)
+      return item ? c.json(item, 200) : c.json({ error: 'Not found' }, 404)
+    })
+    .openapi(deleteRoute, async (c) => {
+      const { id } = c.req.valid('param')
+      const { ${deleteKey} } = resolve(c.env)
+      const removed = await ${deleteKey}.execute(id)
+      return removed ? c.body(null, 204) : c.json({ error: 'Not found' }, 404)
+    })`
+    : ''
+  return `${imports.join('\n')}
+
+${schemas.join('\n')}
+
+${routes.join('\n\n')}
+
+export type ${pascal}Services = {
+${serviceLines.join('\n')}
+}
+
+${sig}
+  ${guarded ? 'const app = new OpenAPIHono<AppEnv>()\n  app.use(requireAuth)\n  return app' : 'return new OpenAPIHono<AppEnv>()'}
+    .openapi(listRoute, async (c) => {
+      const { ${list} } = resolve(c.env)
+      return c.json(await ${list}.execute(), 200)
+    })
+    .openapi(getRoute, async (c) => {
+      const { id } = c.req.valid('param')
+      const { ${get} } = resolve(c.env)
+      const item = await ${get}.execute(id)
+      return item ? c.json(item, 200) : c.json({ error: 'Not found' }, 404)
+    })${crudHandlers}
+}
+`
+}
+
+type ModuleOptions = { crud: boolean; adapter?: ResourceConfig['adapter']; openapi: boolean }
+
+function renderModule(n: Names, { crud, adapter, openapi }: ModuleOptions): string {
   const pascal = toPascalCase(n.module)
   const repo = `${toCamelCase(n.entity)}Repository`
   const db = adapter === 'db'
@@ -329,7 +498,10 @@ function renderModule(n: Names, crud: boolean, adapter: ResourceConfig['adapter'
   const services = serviceOrder.map((name) =>
     objectCall('    ', `${toCamelCase(name)}: `, `create${toPascalCase(name)}`, repo, ','),
   )
-  return `import { Hono } from 'hono'
+  const honoImport = openapi
+    ? "import { OpenAPIHono } from '@hono/zod-openapi'"
+    : "import { Hono } from 'hono'"
+  return `${honoImport}
 import type { AppEnv } from '../../env'
 ${db ? "import { db } from '../../shared/db/client'\n" : ''}import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
 import { ${factory} } from './adapters/outbound/${n.adapter}.adapter'
@@ -340,7 +512,7 @@ ${assignment('  ', repo, `${factory}(${db ? 'db' : ''})`)}
   const services = {
 ${services.join('\n')}
   }
-  return new Hono<AppEnv>().route(
+  return new ${openapi ? 'OpenAPIHono' : 'Hono'}<AppEnv>().route(
     '/',
     create${pascal}Controller(() => services),
   )
@@ -682,14 +854,17 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
   if (!resource) return {}
   const { n, ...paths } = resourcePaths(module, resource)
   const { crud, validation } = resource
+  const openapi = manifest.capabilities.openapi !== undefined
   const files: Record<string, string> = {
-    [paths.module]: renderModule(n, crud, resource.adapter),
+    [paths.module]: renderModule(n, { crud, adapter: resource.adapter, openapi }),
     [paths.entity]: renderEntity(n),
     [paths.port]: renderPort(n, crud),
     [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
     [paths.get]: renderUseCase(n, n.getUseCase, '(id: string)', 'getById(id)'),
     [paths.adapter]: resource.adapter === 'db' ? dbAdapterFile(n, crud) : renderAdapter(n, crud),
-    [paths.controller]: renderController(n, validation, crud, resource.protected),
+    [paths.controller]: openapi
+      ? renderOpenApiController(n, crud, { guarded: resource.protected })
+      : renderController(n, validation, crud, resource.protected),
   }
   if (crud) {
     files[paths.create] = renderUseCase(n, n.createUseCase, '(input: Draft)', 'create(input)')

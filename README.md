@@ -4,7 +4,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 
 - Generated apps run on plain Hono. **No Kivo runtime dependency**, no DI container, no decorators, no classes. Just factory functions and Hono routers.
 - Presets: Cloudflare Workers (default) and Node (`--runtime node`), switchable later with `kivo set runtime <x>`. Bun and Deno are planned.
-- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db` writes ports, adapters and Hono middleware you own.
+- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi` writes ports, adapters and Hono middleware you own.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
 
 ## Quick start

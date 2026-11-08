@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { versions } from '../../packages/cli/src/versions.js'
 import { runCli } from '../helpers/run-cli.js'
 import { exerciseAuth } from './auth-fixture.js'
 
@@ -474,6 +475,105 @@ describe('v0.2 full stack', () => {
     timeout: 240_000,
   }, async () => {
     await exerciseAuth(app, 'cloudflare-workers', env)
+  })
+
+  it('adds openapi on top of auth and keeps every route, security and hc inference', {
+    timeout: 300_000,
+  }, async () => {
+    const added = await runCli(['kivo', 'add', 'openapi', '--provider', 'zod-openapi'], {
+      cwd: app,
+    })
+    expect(added.code, added.stderr + added.stdout).toBe(0)
+    await run(
+      'npm',
+      [
+        'install',
+        '--no-audit',
+        '--no-fund',
+        `@hono/zod-openapi@${versions.honoZodOpenapi}`,
+        `@hono/swagger-ui@${versions.honoSwaggerUi}`,
+      ],
+      { cwd: app, env },
+    )
+    await writeFile(
+      join(app, 'src', 'rpc-types.ts'),
+      `import { hc } from 'hono/client'
+import type { AppType } from './app'
+
+const client = hc<AppType>('http://localhost')
+
+export const list = client.products.$get
+export const get = client.products[':id'].$get
+export const create = client.products.$post
+export const update = client.products[':id'].$patch
+export const remove = client.products[':id'].$delete
+export const notes = client.notes.$get
+export const note = client.notes[':id'].$delete
+export const health = client.health.$get
+
+// @ts-expect-error
+export const missing = client.missing.$get
+`,
+    )
+    await writeFile(
+      join(app, 'src', 'openapi.test.ts'),
+      `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+
+type Operation = { responses: Record<string, unknown>; security?: unknown }
+type Document = {
+  openapi: string
+  info: { title: string; version: string }
+  paths: Record<string, Record<string, Operation>>
+  components: { securitySchemes: Record<string, unknown> }
+}
+
+const bearer = [{ bearer: [] }]
+
+describe('openapi', () => {
+  it('serves a valid document with security on protected resources only', async () => {
+    const response = await app.request('/openapi.json')
+    expect(response.status).toBe(200)
+    const document = (await response.json()) as Document
+    expect(document.openapi).toMatch(/^3\\./)
+    expect(document.info).toEqual({ title: 'my-api', version: '0.0.0' })
+    expect(Object.keys(document.paths).sort()).toEqual(['/notes', '/notes/{id}', '/products', '/products/{id}'])
+    expect(document.components.securitySchemes.bearer).toEqual({ type: 'http', scheme: 'bearer' })
+    for (const operations of Object.values(document.paths)) {
+      for (const operation of Object.values(operations)) {
+        expect(Object.keys(operation.responses).length).toBeGreaterThan(0)
+      }
+    }
+    const byId = document.paths['/products/{id}'] ?? {}
+    expect(Object.keys(byId).sort()).toEqual(['delete', 'get', 'patch'])
+    expect(Object.keys(byId.get?.responses ?? {})).toEqual(['200', '400', '404'])
+    expect(byId.get?.security).toBeUndefined()
+    for (const path of ['/notes', '/notes/{id}']) {
+      for (const operation of Object.values(document.paths[path] ?? {})) {
+        expect(operation.security).toEqual(bearer)
+        expect(Object.keys(operation.responses)).toContain('401')
+      }
+    }
+  })
+
+  it('serves swagger ui at /docs', async () => {
+    const response = await app.request('/docs')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    expect(await response.text()).toContain('/openapi.json')
+  })
+})
+`,
+    )
+    await run(
+      join(app, 'node_modules', '.bin', 'biome'),
+      ['check', '--write', 'src/openapi.test.ts', 'src/rpc-types.ts'],
+      { cwd: app, env },
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).not.toContain('failed')
   })
 
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {

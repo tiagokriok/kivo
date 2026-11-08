@@ -184,6 +184,7 @@ kivo add cors --provider hono
 kivo add logger --provider console
 kivo add logger --provider pino
 kivo add rate-limit --provider memory
+kivo add openapi --provider zod-openapi
 ```
 
 Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, auth, rate-limit.
@@ -198,6 +199,17 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `db` | `drizzle-sqlite` | node only | Needs `config`. Drizzle ORM on `better-sqlite3`. Managed `src/shared/db/client.ts` (shared `db` handle created at module load from `DATABASE_URL`) and `drizzle.config.ts`. See below. |
 | `auth` | `clerk` | workers, node | Requires `config`. Sets `c.get('user')` (`AuthUser | null`) from a verified Clerk session token. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
+| `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
+
+### openapi
+
+`kivo add openapi --provider zod-openapi` prints `install: <pm> add @hono/zod-openapi@<version> @hono/swagger-ui@<version> zod@<version>` (pinned) until they are in `package.json`. It exits `2` when any resource uses `validation: none` (`Run: kivo remove module <name>`), and `kivo g resource --validation none` is rejected while it is installed.
+
+- Resource controllers and modules (`kivo g resource`, with or without `--crud`) re-render through the plan as `OpenAPIHono` + `createRoute` routes with the same paths, statuses and Zod schemas. `400` (invalid request) and `404` (not found) responses are documented. A hand-edited controller or module is a conflict (exit `3`), `--force` overwrites after confirmation. Resources generated later use the same form. Non-resource modules and controllers are unchanged.
+- `src/modules.generated.ts` becomes an `OpenAPIHono` that also mounts `.doc('/openapi.json', openApiDocument)` and `.get('/docs', docsHandler)`, so `src/app.ts` needs no change.
+- `src/openapi.generated.ts` (managed): `openApiDocument` takes `info.title` and `info.version` from `package.json` `name` and `version`, `docsHandler` is `swaggerUI({ url: '/openapi.json' })`.
+- `hc<AppType>` still infers every route. Requests are validated by the same Zod schemas (invalid input answers `400`).
+- Requires `validation: zod` (exit `2` with `Run: kivo set validation zod`), and `kivo set validation none` is refused while it is installed.
 
 ### db
 

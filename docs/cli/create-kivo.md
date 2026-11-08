@@ -92,6 +92,6 @@ No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch s
 }
 ```
 
-Next: `kivo add config | cors | logger | rate-limit`, see [commands](commands.md#add).
+Next: `kivo add config | cors | logger | rate-limit | openapi`, see [commands](commands.md#add).
 
 See [reference](reference.md) for the full manifest.
