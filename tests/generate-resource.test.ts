@@ -1,0 +1,270 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { runCli } from './helpers/run-cli.js'
+import { useTempDirs } from './helpers/temp-dir.js'
+
+const makeTempDir = useTempDirs()
+
+async function makeProject() {
+  const cwd = await makeTempDir()
+  await runCli(['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'], { cwd })
+  return join(cwd, 'my-api')
+}
+
+async function listFiles(dir: string, prefix = ''): Promise<string[]> {
+  const out: string[] = []
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const rel = `${prefix}${entry.name}`
+    if (entry.isDirectory()) out.push(...(await listFiles(dir, `${rel}/`)))
+    else out.push(rel)
+  }
+  return out.sort()
+}
+
+const read = (root: string, path: string) => readFile(join(root, path), 'utf8')
+const readManifest = async (root: string) => JSON.parse(await read(root, '.kivo/manifest.json'))
+const g = (root: string, ...args: string[]) => runCli(['kivo', 'g', ...args], { cwd: root })
+const lines = (result: { stdout: string }) => result.stdout.split('\n').filter(Boolean)
+const modules = async (root: string) =>
+  (await listFiles(root, 'src/modules/').catch(() => [])).map((path) =>
+    path.replace('src/modules/', ''),
+  )
+
+const withTests = [
+  'src/modules/products/adapters/inbound/products.controller.test.ts',
+  'src/modules/products/adapters/inbound/products.controller.ts',
+  'src/modules/products/adapters/outbound/in-memory-product-repository.adapter.ts',
+  'src/modules/products/application/use-cases/get-product.use-case.test.ts',
+  'src/modules/products/application/use-cases/get-product.use-case.ts',
+  'src/modules/products/application/use-cases/list-products.use-case.test.ts',
+  'src/modules/products/application/use-cases/list-products.use-case.ts',
+  'src/modules/products/domain/entities/product.entity.ts',
+  'src/modules/products/domain/ports/product-repository.port.ts',
+  'src/modules/products/products.module.ts',
+]
+
+describe('kivo g resource', () => {
+  it('generates the full file set with tests and records the manifest', async () => {
+    const root = await makeProject()
+    const result = await g(root, 'resource', 'products', '--entity', 'product')
+
+    expect(result.code).toBe(0)
+    expect(await modules(root)).toEqual(withTests.map((path) => path.replace('src/modules/', '')))
+    expect(lines(result)).toContain('update src/modules.generated.ts')
+    expect(await read(root, 'src/modules.generated.ts')).toContain(
+      ".route('/products', createProductsModule())",
+    )
+    const manifest = await readManifest(root)
+    expect(manifest.modules.products).toEqual({
+      entity: 'Product',
+      controllers: ['products'],
+      useCases: [
+        { name: 'list-products', uses: ['product-repository'] },
+        { name: 'get-product', uses: ['product-repository'] },
+      ],
+      ports: ['product-repository'],
+      adapters: [{ name: 'in-memory-product-repository', port: 'product-repository' }],
+      resource: { entity: 'Product', validation: 'zod', tests: true, crud: false },
+    })
+    expect(Object.keys(manifest.files).sort()).toEqual(
+      [...withTests, 'src/modules.generated.ts'].sort(),
+    )
+  })
+
+  it('renders the zod controller and the module', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product')
+
+    expect(await read(root, withTests[1] as string)).toMatchSnapshot()
+    expect(await read(root, 'src/modules/products/products.module.ts')).toMatchSnapshot()
+  })
+
+  it('renders the none controller without zod', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product', '--validation', 'none')
+
+    const controller = await read(root, withTests[1] as string)
+    expect(controller).toMatchSnapshot()
+    expect(controller).not.toContain('zod')
+    expect((await readManifest(root)).modules.products.resource.validation).toBe('none')
+  })
+
+  it('follows the manifest validation when no flag is given', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'set', 'validation', 'none'], { cwd: root })
+    await g(root, 'resource', 'products')
+
+    expect((await readManifest(root)).modules.products.resource.validation).toBe('none')
+  })
+
+  it('skips tests with --no-tests', async () => {
+    const root = await makeProject()
+    const result = await g(root, 'resource', 'products', '--no-tests')
+
+    expect(result.code).toBe(0)
+    expect((await modules(root)).some((path) => path.endsWith('.test.ts'))).toBe(false)
+    expect((await readManifest(root)).modules.products.resource.tests).toBe(false)
+  })
+
+  it('defaults the entity to the PascalCase of the name', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'order-items')
+
+    expect(await read(root, 'src/modules/order-items/domain/entities/order-items.entity.ts')).toBe(
+      'export type OrderItems = { id: string; name: string }\n',
+    )
+  })
+
+  it('overrides the entity with a kebab name', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'order-items', '--entity', 'order-item')
+
+    expect(await read(root, 'src/modules/order-items/domain/entities/order-item.entity.ts')).toBe(
+      'export type OrderItem = { id: string; name: string }\n',
+    )
+    expect(await modules(root)).toContain(
+      'order-items/adapters/outbound/in-memory-order-item-repository.adapter.ts',
+    )
+  })
+
+  it('is idempotent', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product')
+    const before = await readManifest(root)
+    const again = await g(root, 'resource', 'products', '--entity', 'product')
+
+    expect(again.code).toBe(0)
+    expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+    expect(await readManifest(root)).toEqual(before)
+  })
+
+  it('is idempotent without flags after set validation', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--no-tests')
+    await runCli(['kivo', 'set', 'validation', 'none'], { cwd: root })
+    const again = await g(root, 'resource', 'products')
+
+    expect(again.code).toBe(0)
+    expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+  })
+
+  it('rejects a rerun with different options', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product')
+    const before = await readManifest(root)
+
+    for (const args of [['--entity', 'item'], ['--validation', 'none'], ['--no-tests']]) {
+      const result = await g(root, 'resource', 'products', ...args)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('already exists with different options')
+    }
+    expect(await readManifest(root)).toEqual(before)
+  })
+
+  it('exits 2 when the module already exists as a plain module', async () => {
+    const root = await makeProject()
+    await g(root, 'module', 'products')
+    const before = await modules(root)
+    const result = await g(root, 'resource', 'products')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('module "products" already exists and is not a resource')
+    expect(await modules(root)).toEqual(before)
+  })
+
+  it('exits 2 when the module name collides with another factory name', async () => {
+    const root = await makeProject()
+    await g(root, 'module', 'a-1')
+    const result = await g(root, 'resource', 'a1')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('collides')
+  })
+
+  it('--dry-run prints the plan and writes nothing', async () => {
+    const root = await makeProject()
+    const result = await g(root, 'resource', 'products', '--dry-run')
+
+    expect(result.code).toBe(0)
+    expect(lines(result).filter((line) => line.startsWith('create '))).toHaveLength(10)
+    expect(await modules(root)).toEqual([])
+    expect((await readManifest(root)).modules).toEqual({})
+  })
+
+  it('--json reports the changes', async () => {
+    const root = await makeProject()
+    const result = await g(root, 'resource', 'products', '--json')
+
+    expect(result.code).toBe(0)
+    const json = result.json as { ok: boolean; changes: { type: string; path: string }[] }
+    expect(json.ok).toBe(true)
+    expect(json.changes.map((change) => change.path)).toContain(
+      'src/modules/products/products.module.ts',
+    )
+  })
+
+  it('rejects invalid names, entities and validation values', async () => {
+    const root = await makeProject()
+
+    for (const args of [
+      ['../evil'],
+      ['Products'],
+      ['health'],
+      ['products', '--entity', 'Product'],
+      ['products', '--entity', 'record'],
+      ['products', '--entity', '../x'],
+      ['products', '--validation', 'yup'],
+      ['a'.repeat(41)],
+      ['products', '--entity', 'a'.repeat(41)],
+    ]) {
+      const result = await g(root, 'resource', ...args)
+      expect(result.code, args.join(' ')).toBe(2)
+    }
+    expect(await modules(root)).toEqual([])
+  })
+
+  it('rejects resource flags on other generators', async () => {
+    const root = await makeProject()
+    const result = await g(root, 'module', 'users', '--entity', 'user')
+
+    expect(result.code).toBe(2)
+  })
+
+  it('conflicts on an edited generated file and leaves it untouched', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products')
+    const path = 'src/modules/products/domain/entities/products.entity.ts'
+    await writeFile(join(root, path), 'export type Products = { id: string }\n')
+    const result = await g(root, 'resource', 'products')
+
+    expect(result.code).toBe(3)
+    expect(await read(root, path)).toBe('export type Products = { id: string }\n')
+  })
+
+  it('lets other generators build on the resource port', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product')
+    const result = await g(
+      root,
+      'use-case',
+      'products/delete-product',
+      '--uses',
+      'product-repository',
+    )
+
+    expect(result.code).toBe(0)
+  })
+
+  it('is fully removed by remove module', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products', '--entity', 'product')
+    const result = await runCli(['kivo', 'remove', 'module', 'products'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(await modules(root)).toEqual([])
+    const manifest = await readManifest(root)
+    expect(manifest.modules).toEqual({})
+    expect(Object.keys(manifest.files)).toEqual(['src/modules.generated.ts'])
+  })
+})

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Manifest } from './manifest.js'
+import { type ResourceConfig, renderResourceFiles, resourceNames } from './render-resource.js'
 
 export const REGISTRY_PATH = 'src/modules.generated.ts'
 
@@ -275,8 +276,32 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
       files[adapterFilePath(module, adapter.name)] = renderAdapterFile(adapter.name, adapter.port)
     }
   }
+  for (const [name, entry] of Object.entries(manifest.modules)) {
+    if (entry.resource) Object.assign(files, renderResourceFiles(name, entry.resource))
+  }
   files[REGISTRY_PATH] = renderRegistry(manifest)
   return files
+}
+
+export function addResource(manifest: Manifest, name: string, resource: ResourceConfig): Manifest {
+  const n = resourceNames(name, resource)
+  return {
+    ...manifest,
+    modules: {
+      ...manifest.modules,
+      [name]: {
+        entity: resource.entity,
+        controllers: [name],
+        useCases: [
+          { name: n.listUseCase, uses: [n.port] },
+          { name: n.getUseCase, uses: [n.port] },
+        ],
+        ports: [n.port],
+        adapters: [{ name: n.adapter, port: n.port }],
+        resource,
+      },
+    },
+  }
 }
 
 export function addModule(manifest: Manifest, name: string): Manifest {

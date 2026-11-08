@@ -12,6 +12,14 @@ export const manifestSchema = z.object({
       useCases: z.array(z.object({ name: z.string(), uses: z.array(z.string()) })),
       ports: z.array(z.string()),
       adapters: z.array(z.object({ name: z.string(), port: z.string().nullable() })),
+      resource: z
+        .object({
+          entity: z.string(),
+          validation: z.enum(['zod', 'none']),
+          tests: z.boolean(),
+          crud: z.literal(false),
+        })
+        .optional(),
     }),
   ),
   files: z.record(z.string(), z.string()),
