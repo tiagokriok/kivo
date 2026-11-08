@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runCli } from '../helpers/run-cli.js'
@@ -28,33 +29,68 @@ const freePort = () =>
     })
   })
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+type Dev = { child: ChildProcess; output: () => string; spawnError: () => Error | undefined }
 
-async function waitForHealth(url: string, child: ChildProcess, timeoutMs: number) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`wrangler dev exited with ${child.exitCode}`)
-    try {
-      return await fetch(url)
-    } catch {
-      await sleep(500)
-    }
+const isDead = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null
+
+function startDev(command: string, args: string[], cwd: string): Dev {
+  const child = spawn(command, args, {
+    cwd,
+    env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let buffer = ''
+  let failure: Error | undefined
+  const collect = (chunk: Buffer) => {
+    buffer = `${buffer}${chunk}`.slice(-4000)
   }
-  throw new Error(`timed out waiting for ${url}`)
+  child.stdout?.on('data', collect)
+  child.stderr?.on('data', collect)
+  child.on('error', (error) => {
+    failure = error
+  })
+  return { child, output: () => buffer, spawnError: () => failure }
 }
 
-function killTree(child: ChildProcess | undefined) {
-  if (!child?.pid) return
+async function waitForHealth(url: string, dev: Dev, timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const error = dev.spawnError()
+    if (error) throw new Error(`wrangler dev failed to spawn: ${error.message}`)
+    if (isDead(dev.child)) {
+      throw new Error(
+        `wrangler dev exited (${dev.child.exitCode ?? dev.child.signalCode})\n${dev.output()}`,
+      )
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      if (response.status === 200) return response
+    } catch {}
+    await setTimeout(500)
+  }
+  throw new Error(`timed out waiting for ${url}\n${dev.output()}`)
+}
+
+async function stopDev(dev: Dev | undefined) {
+  if (!dev) return
+  const { child } = dev
+  if (isDead(child)) return
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
   try {
-    process.kill(-child.pid, 'SIGKILL')
-  } catch {}
+    if (child.pid) process.kill(-child.pid, 'SIGKILL')
+    else child.kill('SIGKILL')
+  } catch {
+    return
+  }
+  await exited
 }
 
 describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integration)', () => {
-  let root: string
+  let root: string | undefined
   let app: string
   let wrangler: string
-  let dev: ChildProcess | undefined
+  let dev: Dev | undefined
 
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'kivo-test-'))
@@ -71,8 +107,8 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integ
   }, 300_000)
 
   afterAll(async () => {
-    killTree(dev)
-    await rm(root, { recursive: true, force: true })
+    await stopDev(dev)
+    if (root) await rm(root, { recursive: true, force: true })
   })
 
   it('typechecks and passes its own tests', { timeout: 120_000 }, async () => {
@@ -83,21 +119,33 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integ
 
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {
     const port = await freePort()
-    dev = spawn(wrangler, ['dev', '--ip', '127.0.0.1', '--port', String(port)], {
-      cwd: app,
-      env,
-      detached: true,
-      stdio: 'ignore',
-    })
+    const inspectorPort = await freePort()
+    dev = startDev(
+      wrangler,
+      [
+        'dev',
+        '--ip',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--inspector-port',
+        String(inspectorPort),
+      ],
+      app,
+    )
 
-    const response = await waitForHealth(`http://127.0.0.1:${port}/health`, dev, 60_000)
+    try {
+      const response = await waitForHealth(`http://127.0.0.1:${port}/health`, dev, 60_000)
 
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ status: 'ok' })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ status: 'ok' })
+    } finally {
+      await stopDev(dev)
+    }
   })
 
   it('passes wrangler deploy --dry-run', { timeout: 120_000 }, async () => {
-    const outdir = join(root, 'out')
+    const outdir = join(root as string, 'out')
     await run(wrangler, ['deploy', '--dry-run', '--outdir', outdir], { cwd: app, env })
   })
 })
