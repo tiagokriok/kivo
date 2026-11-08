@@ -65,7 +65,13 @@ describe('kivo g resource', () => {
       ],
       ports: ['product-repository'],
       adapters: [{ name: 'in-memory-product-repository', port: 'product-repository' }],
-      resource: { entity: 'Product', validation: 'zod', tests: true, crud: false },
+      resource: {
+        entity: 'Product',
+        validation: 'zod',
+        tests: true,
+        crud: false,
+        adapter: 'memory',
+      },
     })
     expect(Object.keys(manifest.files).sort()).toEqual(
       [...withTests, 'src/modules.generated.ts', 'src/middleware.generated.ts'].sort(),

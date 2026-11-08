@@ -69,7 +69,7 @@ Creates `adapters/inbound/users.controller.ts` and wires it into `users.module.t
 ## generate resource
 
 ```bash
-kivo g resource products [--entity product] [--validation zod|none] [--no-tests] [--crud]
+kivo g resource products [--entity product] [--validation zod|none] [--no-tests] [--crud] [--adapter memory|db]
 ```
 
 Creates a complete module and registers it:
@@ -88,8 +88,32 @@ src/modules/products/
 - `--entity <name>`: entity name, PascalCased. Default: the resource name PascalCased (`products` gives `Products`). Names are never singularized. Name and entity max 40 chars.
 - `--validation zod|none`: overrides the project default for this resource. With `zod`, the controller uses `@hono/zod-validator` and Kivo prints an install hint if `zod` or `@hono/zod-validator` is missing.
 - `--no-tests`: skip generated tests.
+- `--adapter memory|db`: repository adapter, default `memory`. See [`--adapter db`](#--adapter-db).
 
 Default routes: `GET /` (list), `GET /:id` (200 or 404 `{ "error": "Not found" }`). Data lives in memory.
+
+### `--adapter db`
+
+```bash
+kivo add config --provider zod
+kivo add db --provider drizzle-sqlite
+kivo g resource products --crud --adapter db
+```
+
+Needs the `db` capability (node only), otherwise exit `2` with `Run: kivo add db --provider drizzle-sqlite`. Replaces the in-memory adapter with a Drizzle one:
+
+```text
+adapters/outbound/<entity>.schema.ts                       sqliteTable for the module
+adapters/outbound/drizzle-<name>-repository.adapter.ts     implements the port (list, get, and create/update/remove with --crud)
+adapters/outbound/drizzle-<name>-repository.adapter.test.ts  runs against in-memory SQLite (omit with --no-tests)
+```
+
+The module creates the adapter from the shared `db` handle (`src/shared/db/client.ts`). The adapter test applies the migrations in `./drizzle`, so run `drizzle-kit generate` first. Ids are UUIDs (`crypto.randomUUID()`).
+
+- Swapping goes through the plan: `--adapter db` on an existing memory resource deletes the unedited memory adapter, `--adapter memory` deletes the schema, db adapter and its test. An edited file conflicts (exit `3`) and nothing is written. Rerunning without `--adapter` keeps the current one.
+- Schemas live next to the adapter and are picked up by `drizzle.config.ts`. Kivo never runs `drizzle-kit`. After a schema change run `drizzle-kit generate` then `drizzle-kit migrate`.
+- Resources in v0.2 manifests parse as `adapter: memory`.
+- `--adapter` is valid only for `resource`.
 
 ### `--crud`
 
@@ -167,7 +191,16 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `cors` | `hono` | workers, node | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
 | `config` | `zod` | workers, node | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
 | `logger` | `console`, `pino` | `console`: workers, node. `pino`: node only | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
+| `db` | `drizzle-sqlite` | node only | Needs `config`. Drizzle ORM on `better-sqlite3`. Managed `src/shared/db/client.ts` (shared `db` handle created at module load from `DATABASE_URL`) and `drizzle.config.ts`. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
+
+### db
+
+`kivo add db --provider drizzle-sqlite` (node only, requires `config`) generates `src/shared/db/client.ts`, which exports `db` (`drizzle(new Database(path))`) and its `Db` type, and `drizzle.config.ts` (schema glob `./src/modules/*/adapters/outbound/*.schema.ts`, migrations in `./drizzle`). `src/config.ts` gains `DATABASE_URL` as `databaseUrl`: a file path, `file:<path>` or `:memory:`, default `file:./data.db`. Blank counts as unset. Other URL schemes (`postgres://`) fail at boot like any config error. Modules use `db` through the adapter they build at module scope, so `resolve(env)` in controllers is unchanged.
+
+Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module: on pnpm run `pnpm approve-builds`.
+
+Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts, and add `!drizzle` to `files.includes` in `biome.json` so generated migration JSON is not linted.
 
 ### logger
 
@@ -186,13 +219,13 @@ Common behavior:
 - Without `--provider` in a TTY, prompts with the providers that support the project runtime. With `--yes`, uses the first supported provider. Without a TTY, or with `--json` and no `--yes`, exits `2` asking for `--provider`.
 - Unknown capability or provider, or a provider that does not support the manifest runtime: exit `2`.
 - Same provider again: re-renders the registry, so an unchanged project changes nothing and a deleted registry is restored. A different provider swaps through the plan. An edited `src/middleware.generated.ts` is a conflict (exit `3`), `--force` overwrites after confirmation.
-- Prints hints (also in the `--json` envelope as `hints`, omitted when empty): an install hint (`<pm> add <packages>`) when the provider dependencies are missing from `package.json`.
+- Prints hints (also in the `--json` envelope as `hints`, omitted when empty): an install hint (`<pm> add <packages>`, `-D` for dev dependencies, pinned versions) when the provider dependencies are missing from `package.json`.
 - `rate-limit` generates `src/shared/ports/rate-limit.port.ts` (`RateLimitStore`: `hit(key, windowMs) => Promise<{ count, resetAt }>`), `src/shared/adapters/memory-rate-limit.adapter.ts` and `src/shared/middleware/rate-limit.middleware.ts`. Without `config`, edit `LIMIT` (100), `WINDOW_MS` (60000) and, on node, `TRUST_PROXY` (false) in the middleware file. With `config` installed they come from `RATE_LIMIT_MAX` (default 100), `RATE_LIMIT_WINDOW_MS` (default 60000) and, on node only, `TRUST_PROXY` (`true`, `false`, `1` or `0`, default `false`), and the middleware has no constants. Empty or blank values count as unset (defaults apply). `TRUST_PROXY` ignores case and surrounding spaces. Non-numeric, zero or negative limits fail like any other config error. The memory store holds at most 10000 keys and evicts the oldest first. Edits are kept, but rerunning `kivo add rate-limit` then reports a conflict (exit `3`). Swap storage by implementing `RateLimitStore` and using it in place of the memory adapter.
 - The memory store lives in one process. On Cloudflare Workers every isolate has its own counters, so the effective limit is per isolate and resets when the isolate is recycled. Use a shared store (KV, Durable Objects, Redis) behind the port for a global limit.
 - `config`: `getConfig(env)` validates the environment and returns a typed `Config` (`corsOrigins` from `CORS_ORIGINS`, comma-separated, blank or unset means `*`; `appEnv` from `APP_ENV`: `development`, `production` or `test`). Add new variables by editing the schema in `src/config.ts` (it is managed, so edits need `--force` on the next `kivo add`). On `cloudflare-workers` pass the Workers bindings (`c.env`, or the `env` given to a module's `resolve(env)`); on `node` call `getConfig()` and it reads `process.env`. Invalid env throws `Invalid environment:` with the failing variables: on `cloudflare-workers` on the first request (parsed once per env object), on `node` at boot, since cors parses config at module load. Domain code never reads env directly. Rejected with exit `2` and the hint `kivo set validation zod` when the manifest has `validation: none`.
 - Installing `config` after `cors` (or `cors` after `config`) re-renders `cors.middleware.ts` to read its origins from config, so both orders give the same files. The same holds for `rate-limit`: the `RATE_LIMIT_*` (and node `TRUST_PROXY`) fields exist in `src/config.ts` as `rateLimitMax`, `rateLimitWindowMs` and `trustProxy` only while `rate-limit` is installed, and `rate-limit.middleware.ts` is re-rendered to read them. Node parses them at boot (module load), workers per request env. Adding `rate-limit` to a project with `config` (or `config` to one with `rate-limit`) re-renders both `src/config.ts` and `src/shared/middleware/rate-limit.middleware.ts`, so a hand-edited copy of either is a conflict (exit `3`). Resolve it with `kivo add ... --force` (confirm the diff), then reapply your edits. A hand-edited `cors.middleware.ts` is a conflict (exit `3`).
 - Projects created before `kivo add` have no `src/middleware.generated.ts`. `kivo add` creates it and prints how to wire it into `src/app.ts`.
-- Supports `--dry-run`, `--verify`, `--force`, `--yes` and `--json`. Not valid with `--uses`, `--port`, `--entity`, `--validation`, `--no-tests`, `--crud`.
+- Supports `--dry-run`, `--verify`, `--force`, `--yes` and `--json`. Not valid with `--uses`, `--port`, `--entity`, `--validation`, `--no-tests`, `--crud`, `--adapter`.
 
 ## Examples of output
 

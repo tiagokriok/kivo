@@ -120,9 +120,12 @@ export async function addCapability(
     )
   }
   checkRequirements(manifest, name, provider, io.capabilities)
-  const hints = [await installHint(root, provider.dependencies), await wiringHint(root)].filter(
-    (hint): hint is string => hint !== null,
-  )
+  const hints = [
+    await installHint(root, provider.dependencies),
+    ...(provider.devDependencies ? [await installHint(root, provider.devDependencies, true)] : []),
+    await wiringHint(root),
+  ].filter((hint): hint is string => hint !== null)
+  hints.push(...(provider.hints ?? []))
   const current = manifest.capabilities[name]?.provider
   const next: Manifest = {
     ...manifest,

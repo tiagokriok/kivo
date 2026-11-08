@@ -61,7 +61,7 @@ Optional top-level keys, omitted when empty:
       "useCases": [],
       "ports": [],
       "adapters": [],
-      "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true }
+      "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true, "adapter": "memory" }
     }
   },
   "capabilities": {
@@ -126,6 +126,7 @@ kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
 kivo add rate-limit --provider memory
+kivo add db --provider drizzle-sqlite   # node only
 ```
 
 ```text

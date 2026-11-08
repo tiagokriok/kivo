@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { DB_REQUIRED_HINT, dbMigrationHints } from './drizzle-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
@@ -332,6 +333,7 @@ export type ResourceInput = {
   validation?: Manifest['validation']
   tests: boolean
   crud: boolean
+  adapter?: ResourceConfig['adapter']
 }
 
 const MAX_RESOURCE_NAME = 40
@@ -347,10 +349,12 @@ function resolveResource(manifest: Manifest, name: string, input: ResourceInput)
     validation: input.validation ?? stored?.validation ?? manifest.validation,
     tests: input.tests && (stored?.tests ?? true),
     crud: input.crud || (stored?.crud ?? false),
+    adapter: input.adapter ?? stored?.adapter ?? 'memory',
   }
   if (
     stored &&
-    JSON.stringify({ ...stored, crud: 0 }) !== JSON.stringify({ ...resolved, crud: 0 })
+    JSON.stringify({ ...stored, crud: 0, adapter: 0 }) !==
+      JSON.stringify({ ...resolved, crud: 0, adapter: 0 })
   ) {
     throw new UsageError(
       `resource "${name}" already exists with different options (entity ${stored.entity}, validation ${stored.validation}, tests ${stored.tests})`,
@@ -373,12 +377,13 @@ export async function generateResource(
   input: ResourceInput,
   options: GenerateOptions,
   io: CliIo,
-): Promise<{ changes: PlannedChange[]; message?: string }> {
+): Promise<{ changes: PlannedChange[]; message?: string; hints?: string[] }> {
   if (name.length > MAX_RESOURCE_NAME) {
     throw new UsageError(`resource name "${name}" is longer than ${MAX_RESOURCE_NAME} characters`)
   }
   assertNoFactoryCollision(manifest, name)
   const resource = resolveResource(manifest, name, input)
+  if (resource.adapter === 'db' && !manifest.capabilities.db) throw new UsageError(DB_REQUIRED_HINT)
   const targets = [...resourceFilePaths(name, resource), REGISTRY_PATH]
   const { changes } = await applyGenerated(
     root,
@@ -389,5 +394,6 @@ export async function generateResource(
     io,
   )
   const message = resource.validation === 'zod' ? await hint(root, 'zod') : null
-  return { changes, ...(message ? { message } : {}) }
+  const hints = resource.adapter === 'db' ? dbMigrationHints.slice(0, 1) : []
+  return { changes, ...(message ? { message } : {}), ...(hints.length > 0 ? { hints } : {}) }
 }

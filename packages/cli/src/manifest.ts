@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export const runtimes = z.enum(['cloudflare-workers', 'node'])
 
+export const resourceAdapters = z.enum(['memory', 'db'])
+
 export const manifestSchema = z.object({
   version: z.literal(1),
   runtime: runtimes,
@@ -20,6 +22,7 @@ export const manifestSchema = z.object({
           validation: z.enum(['zod', 'none']),
           tests: z.boolean(),
           crud: z.boolean(),
+          adapter: resourceAdapters.default('memory'),
         })
         .optional(),
     }),

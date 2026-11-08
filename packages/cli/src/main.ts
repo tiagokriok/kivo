@@ -23,7 +23,7 @@ import type { PlannedChange } from './plan.js'
 import { APPLY_RACE_REASON, findProject } from './project.js'
 import type { BuildingBlock } from './render.js'
 import { setRuntime } from './runtime.js'
-import { parseRuntime, parseValidation, setValidation } from './set.js'
+import { parseAdapter, parseRuntime, parseValidation, setValidation } from './set.js'
 import { runTypecheck } from './verify.js'
 
 const usage = `kivo <command>
@@ -35,11 +35,11 @@ Commands:
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
-  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud]
+  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], rate-limit)
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], rate-limit, db [drizzle-sqlite: node only, requires config])
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -80,6 +80,7 @@ const options = {
   provider: { type: 'string' },
   'no-tests': { type: 'boolean' },
   crud: { type: 'boolean' },
+  adapter: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -182,7 +183,7 @@ async function runGenerator(
     throw new UsageError('--port is only valid for adapter')
   }
   if (kind !== 'resource') {
-    for (const flag of ['entity', 'validation', 'no-tests', 'crud'] as const) {
+    for (const flag of ['entity', 'validation', 'no-tests', 'crud', 'adapter'] as const) {
       if (values[flag] !== undefined) throw new UsageError(`--${flag} is only valid for resource`)
     }
   }
@@ -197,6 +198,7 @@ async function runGenerator(
               values.validation === undefined ? undefined : parseValidation(values.validation),
             tests: !values['no-tests'],
             crud: Boolean(values.crud),
+            adapter: values.adapter === undefined ? undefined : parseAdapter(values.adapter),
           },
         }
       : kind === 'module' || kind === 'controller'
@@ -212,7 +214,7 @@ async function runGenerator(
           } as const)
   const { root, manifest } = await findProject(io.cwd)
   const session = newSession(parsed, io)
-  const { changes, snippet, message } = await plan(
+  const { changes, snippet, message, hints } = await plan(
     root,
     manifest,
     request,
@@ -220,7 +222,7 @@ async function runGenerator(
     session.options,
     io,
   )
-  return conclude(parsed, io, root, session, changes, { snippet, message })
+  return conclude(parsed, io, root, session, changes, { snippet, message, hints })
 }
 
 function newSession(parsed: Parsed, io: CliIo) {
@@ -281,7 +283,15 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
   const { values, positionals } = parsed
   const [, name, ...extra] = positionals
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
-  for (const flag of ['uses', 'port', 'entity', 'validation', 'no-tests', 'crud'] as const) {
+  for (const flag of [
+    'uses',
+    'port',
+    'entity',
+    'validation',
+    'no-tests',
+    'crud',
+    'adapter',
+  ] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for add`)
   }
   requireCapability(name, io.capabilities)
@@ -314,7 +324,7 @@ async function plan(
   action: 'generate' | 'remove',
   options: GenerateOptions,
   io: CliIo,
-): Promise<{ changes: PlannedChange[]; snippet?: string; message?: string }> {
+): Promise<{ changes: PlannedChange[]; snippet?: string; message?: string; hints?: string[] }> {
   if ('block' in request) {
     return { changes: await generateBuildingBlock(root, manifest, request.block, options, io) }
   }
