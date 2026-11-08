@@ -18,6 +18,7 @@ const nodeManifest = {
   version: 1,
   runtime: 'node',
   validation: 'zod',
+  capabilities: {},
   modules: {},
   files: {},
 } as const
@@ -63,9 +64,14 @@ describe('kivo create --runtime', () => {
     expect(manifest.runtime).toBe('node')
     expect(pkg.scripts).toMatchObject({
       dev: 'tsx watch src/index.ts',
-      build: 'tsc -p tsconfig.build.json',
+      build:
+        'esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js',
       start: 'node dist/index.js',
     })
+    expect(pkg.type).toBe('module')
+    expect(pkg.devDependencies.esbuild).toBeDefined()
+    expect(await read('src/middleware.generated.ts')).toContain('applyMiddleware')
+    await expect(read('tsconfig.build.json')).rejects.toThrow()
     expect(pkg.dependencies['@hono/node-server']).toBeDefined()
     expect(pkg.devDependencies.tsx).toBeDefined()
     expect(pkg.devDependencies.wrangler).toBeUndefined()

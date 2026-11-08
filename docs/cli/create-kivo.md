@@ -70,14 +70,13 @@ Same app, different edge files:
 
 ```text
 my-api/
-  tsconfig.json         typecheck, module NodeNext
-  tsconfig.build.json   emits dist/, excludes tests
+  tsconfig.json         typecheck only (noEmit), bundler resolution
   src/
     index.ts            @hono/node-server `serve`, reads PORT (default 3000)
     env.ts              type AppEnv = { Bindings: HttpBindings }
 ```
 
-No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch src/index.ts`), `build` (`tsc -p tsconfig.build.json`), `start` (`node dist/index.js`), `typecheck`, `test`. Dependencies add `@hono/node-server`; dev adds `tsx` and `@types/node` instead of Wrangler and `@cloudflare/workers-types`. The package is CommonJS (no `"type": "module"`) so the extensionless imports in generated code run after `tsc`. Secrets come from `process.env` in the code you write; `g` output never references `process` or Cloudflare types.
+No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch src/index.ts`), `build` (esbuild bundles `src/index.ts` into a single ESM `dist/index.js`, dependencies stay external), `start` (`node dist/index.js`), `typecheck`, `test`. Dependencies add `@hono/node-server`; dev adds `esbuild`, `tsx` and `@types/node` instead of Wrangler and `@cloudflare/workers-types`. The package is ESM (`"type": "module"`). Secrets come from `process.env` in the code you write; `g` output never references `process` or Cloudflare types.
 
 ## Manifest after init
 

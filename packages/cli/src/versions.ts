@@ -7,6 +7,7 @@ export const versions = {
   workersTypes: '5.20261108.1',
   typescript: '7.0.2',
   vitest: '5.1.0',
+  esbuild: '0.28.2',
   tsx: '4.23.15',
   nodeTypes: '26.6.6',
   biome: '2.6.6',
