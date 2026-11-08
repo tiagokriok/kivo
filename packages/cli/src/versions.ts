@@ -11,6 +11,7 @@ export const versions = {
   tsx: '4.23.15',
   nodeTypes: '26.6.6',
   biome: '2.6.6',
+  pino: '10.4.0',
 } as const
 
 export const compatibilityDate = '2026-11-01'
