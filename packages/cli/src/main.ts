@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
+import { createMain } from './create.js'
 import {
   type EditedConflict,
   type GenerateOptions,
@@ -26,6 +27,7 @@ import { runTypecheck } from './verify.js'
 const usage = `kivo <command>
 
 Commands:
+  create <name>            Create a project (same as create-kivo)
   generate module <name>   Generate a module (alias: g)
   generate port <module>/<name>
   generate use-case <module>/<name> [--uses <port>[,<port>]]
@@ -75,6 +77,7 @@ const options = {
 } as const
 
 export async function main(argv: string[], io: CliIo): Promise<number> {
+  if (argv[0] === 'create') return createMain(argv.slice(1), io, 'kivo create')
   let parsed: ReturnType<typeof parse> | undefined
   let parseError: unknown
   try {

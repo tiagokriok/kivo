@@ -15,8 +15,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@tiagokriok/kivo": "workspace:*",
-    "zod": "4.6.7"
+    "@tiagokriok/kivo": "workspace:*"
   },
   "license": "MIT"
 }

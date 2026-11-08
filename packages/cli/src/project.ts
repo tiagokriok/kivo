@@ -16,7 +16,7 @@ export async function findProject(cwd: string): Promise<{ root: string; manifest
     const parent = dirname(dir)
     if (parent === dir) {
       throw new UsageError(
-        `not inside a Kivo project (no ${MANIFEST_PATH} found). Run create-kivo first`,
+        `not inside a Kivo project (no ${MANIFEST_PATH} found). Run kivo create first`,
       )
     }
     dir = parent

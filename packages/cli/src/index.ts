@@ -1,3 +1,4 @@
+export { createMain } from './create.js'
 export { realExec } from './exec.js'
 export {
   type CliIo,

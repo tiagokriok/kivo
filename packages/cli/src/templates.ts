@@ -1,10 +1,5 @@
-import {
-  hashContents,
-  MANIFEST_PATH,
-  type Manifest,
-  REGISTRY_PATH,
-  renderRegistry,
-} from '@tiagokriok/kivo'
+import { MANIFEST_PATH, type Manifest } from './manifest.js'
+import { hashContents, REGISTRY_PATH, renderRegistry } from './render.js'
 import { compatibilityDate, versions } from './versions.js'
 
 export type StarterOptions = { name: string; manifest: Manifest }

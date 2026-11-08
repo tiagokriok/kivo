@@ -2,6 +2,12 @@
 
 Bootstraps a new Cloudflare Workers + Hono project.
 
+`kivo create <name>` does the same thing with the same flags and result. `create-kivo` is a thin bin over the same code, so `npm create kivo` keeps working.
+
+```bash
+kivo create my-api
+```
+
 ```bash
 npm create kivo@latest my-api
 pnpm create kivo my-api
@@ -15,6 +21,7 @@ Extra flags go after the name, e.g. `pnpm create kivo my-api --validation none -
 
 ```text
 create-kivo <name> [options]
+kivo create <name> [options]
 
   --package-manager <pm>  npm | pnpm | yarn | bun (default: from user agent, else npm)
   --validation <lib>      zod | none (default: zod)

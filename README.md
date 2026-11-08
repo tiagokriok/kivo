@@ -9,7 +9,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 ## Quick start
 
 ```bash
-pnpm create kivo my-api      # or: npm create kivo@latest my-api, yarn create kivo my-api, bun create kivo my-api
+pnpm dlx @tiagokriok/kivo create my-api   # or: pnpm create kivo my-api, npm create kivo@latest my-api
 cd my-api
 pnpm dev                     # wrangler dev, GET /health
 ```
@@ -21,7 +21,7 @@ pnpm dlx @tiagokriok/kivo g resource products --crud
 pnpm test
 ```
 
-Packages are not published yet (version `0.0.0`). To try them now, build this repo (see [Development](#development)) and run `node packages/create-kivo/dist/bin.js` and `node packages/cli/dist/bin.js`.
+Packages are not published yet (version `0.0.0`). To try them now, build this repo (see [Development](#development)) and run `node packages/cli/dist/bin.js create my-api` (or `node packages/create-kivo/dist/bin.js my-api`).
 
 ## Core concepts
 
@@ -33,7 +33,7 @@ Packages are not published yet (version `0.0.0`). To try them now, build this re
 
 ## Project structure
 
-After `pnpm create kivo my-api` and `kivo g resource products --entity product --crud`:
+After `kivo create my-api` and `kivo g resource products --entity product --crud`:
 
 ```text
 my-api/
