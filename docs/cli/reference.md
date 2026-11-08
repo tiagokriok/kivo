@@ -1,0 +1,112 @@
+# Reference
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success, or nothing to do |
+| `1` | Unexpected error |
+| `2` | Invalid usage: bad args or names, unknown module or port, not inside a Kivo project, unsafe path |
+| `3` | Conflict: edited or unmanaged file, or a use-case/adapter that exists with different dependencies |
+| `4` | Manifest drift: the manifest lists a file missing on disk |
+| `5` | `--verify` failed (typecheck) |
+
+Errors go to stderr as `error: <message>`; usage errors also print the help.
+
+## JSON envelope
+
+With `--json` stdout is always one JSON object, also on failure:
+
+```json
+{
+  "ok": true,
+  "code": 0,
+  "changes": [
+    { "type": "create", "path": "src/modules/users/users.module.ts", "contents": "..." },
+    { "type": "update", "path": "src/modules.generated.ts", "expectedSha256": "sha256:...", "contents": "..." }
+  ],
+  "errors": []
+}
+```
+
+`changes` entries:
+
+- `create`: `path`, `contents`
+- `update`: `path`, `expectedSha256`, `contents`
+- `delete`: `path`, `expectedSha256`
+- `skip`: `path`, `reason` (`up to date`, `adopted existing file`, `edited, wire manually`, ...)
+- `conflict`: `path`, `reason`, `edited` (true if you edited a generated file), optional `diff`
+
+`snippet` is added when `g controller` could not rewire an edited module. `--json` with `--force` requires `--yes`.
+
+## Manifest
+
+`.kivo/manifest.json` is committed. It marks the project root and is the source of truth for generation.
+
+```json
+{
+  "version": 1,
+  "runtime": "cloudflare-workers",
+  "validation": "zod",
+  "modules": {
+    "products": {
+      "entity": "Products",
+      "controllers": [],
+      "useCases": [],
+      "ports": [],
+      "adapters": [],
+      "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true }
+    }
+  },
+  "files": { "src/modules/products/products.module.ts": "sha256:..." }
+}
+```
+
+- `modules`: inputs per module (ports, use cases with their `uses`, adapters with their `port`, controllers). `resource` appears only for `g resource` modules.
+- `files`: SHA-256 of every generated file, computed after formatting.
+- Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
+
+## Conflicts, drift and safety
+
+Per file, comparing disk with the manifest hash:
+
+| State | Result |
+| --- | --- |
+| Not on disk | `create` |
+| In manifest, hash matches, render identical | `skip` (up to date) |
+| In manifest, hash matches, render changed | `update` |
+| In manifest, hash differs (you edited it) | conflict, exit `3`, diff shown. `--force` overwrites after confirmation |
+| Not in manifest, content differs | conflict, never overwritten, even with `--force` |
+| Not in manifest, content identical to render | `skip` (adopted) |
+| In manifest but missing on disk | drift, exit `4`. Restore it (`git checkout`), `kivo remove module <name>`, or drop its manifest entry |
+
+- Any conflict aborts the run: nothing is written.
+- Apply is atomic: temp file plus rename per file, hashes re-checked right before writing (a concurrent change becomes a `changed during apply, retry` conflict), and any failure rolls back all files and the manifest.
+- Paths are checked against traversal, absolute paths and symlinks that resolve outside the project.
+- Kivo never edits files it did not generate. `src/app.ts`, `src/index.ts` and `src/env.ts` are yours.
+- `--force` needs a TTY or `--yes`. It cannot override unmanaged files.
+
+## Formatter detection
+
+Generated content is formatted before it is hashed and written:
+
+1. Biome, if `biome.json` or `biome.jsonc` exists and `node_modules/.bin/biome` is installed.
+2. Prettier, if a Prettier config (`.prettierrc*`, `prettier.config.*` or `package.json#prettier`) exists and `node_modules/.bin/prettier` is installed.
+3. Otherwise no formatting.
+
+Run your package manager install first, or Kivo will skip the formatter.
+
+## Generated layout
+
+```text
+src/
+  modules.generated.ts            managed by Kivo
+  modules/
+    <name>/
+      <name>.module.ts
+      domain/{entities,ports}/
+      application/use-cases/
+      adapters/{inbound,outbound}/
+```
+
+Only folders with files are created. Domain and application code use web APIs only, no `node:*` or Cloudflare types.

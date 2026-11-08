@@ -1,0 +1,13 @@
+# @tiagokriok/kivo
+
+The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases, adapters, controllers, resources) into a project created by `create-kivo`. Development-time only, generated apps have no Kivo dependency.
+
+```bash
+npx @tiagokriok/kivo g resource products --crud
+```
+
+Commands: `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`. Flags: `--dry-run --verify --force --yes --json --help`.
+
+Requires Node >= 22 and a `.kivo/manifest.json` in the project.
+
+Docs: [Commands](../../docs/cli/commands.md), [Reference](../../docs/cli/reference.md), [repository README](../../README.md).
