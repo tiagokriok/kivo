@@ -61,7 +61,7 @@ Optional top-level keys, omitted when empty:
       "useCases": [],
       "ports": [],
       "adapters": [],
-      "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true, "adapter": "memory" }
+      "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true, "adapter": "memory", "protected": false }
     }
   },
   "capabilities": {

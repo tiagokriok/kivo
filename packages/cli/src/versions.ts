@@ -16,6 +16,7 @@ export const versions = {
   drizzleKit: '0.31.11',
   betterSqlite3: '13.0.3',
   typesBetterSqlite3: '9.6.0',
+  clerkHono: '0.1.98',
 } as const
 
 export const compatibilityDate = '2026-11-01'

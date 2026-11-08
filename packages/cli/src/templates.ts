@@ -1,4 +1,5 @@
 import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
+import { ENV_PATH, renderEnv } from './env-templates.js'
 import { MANIFEST_PATH, type Manifest } from './manifest.js'
 import { hashContents, REGISTRY_PATH, renderRegistry } from './render.js'
 import { compatibilityDate, versions } from './versions.js'
@@ -155,17 +156,9 @@ const workerConfigurationStub = () => `/* eslint-disable */
 interface CloudflareBindings {}
 `
 
-const envTs = () => `export type AppEnv = { Bindings: CloudflareBindings }
-`
-
 const indexTs = () => `import { app } from './app'
 
 export default app
-`
-
-const nodeEnvTs = () => `import type { HttpBindings } from '@hono/node-server'
-
-export type AppEnv = { Bindings: HttpBindings }
 `
 
 const nodeIndexTs = () => `import { serve } from '@hono/node-server'
@@ -209,7 +202,7 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         '.gitignore': nodeGitignore(),
         'package.json': nodePackageJson(options),
         'tsconfig.json': nodeTsconfig(),
-        'src/env.ts': nodeEnvTs(),
+        [ENV_PATH]: renderEnv(options.manifest),
         'src/index.ts': nodeIndexTs(),
       }
     : {
@@ -218,7 +211,7 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         'tsconfig.json': tsconfig(),
         'worker-configuration.d.ts': workerConfigurationStub(),
         'wrangler.jsonc': wranglerJsonc(options),
-        'src/env.ts': envTs(),
+        [ENV_PATH]: renderEnv(options.manifest),
         'src/index.ts': indexTs(),
       }
 
@@ -245,7 +238,7 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
   }
 }
 
-const RUNTIME_FILES = ['src/env.ts', 'src/index.ts', 'wrangler.jsonc']
+const RUNTIME_FILES = [ENV_PATH, 'src/index.ts', 'wrangler.jsonc']
 
 export function runtimeFiles(options: StarterOptions): Record<string, string> {
   return Object.fromEntries(

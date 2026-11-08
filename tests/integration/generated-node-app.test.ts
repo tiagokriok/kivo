@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { versions } from '../../packages/cli/src/versions.js'
 import { runCli } from '../helpers/run-cli.js'
+import { exerciseAuth } from './auth-fixture.js'
 
 const run = promisify(execFile)
 const env = {
@@ -731,6 +732,21 @@ describe('rate limit config', () => {
           if (broken.pid) process.kill(-broken.pid, 'SIGKILL')
         } catch {}
       }
+    })
+
+    it('adds clerk auth and answers 401 without a token, 200 with a valid one on a protected resource', {
+      timeout: 240_000,
+    }, async () => {
+      await exerciseAuth(app, 'node', env)
+      const generated = await runCli(
+        ['kivo', 'g', 'resource', 'ledgers', '--adapter', 'db', '--protected', '--crud'],
+        { cwd: app },
+      )
+      expect(generated.code, generated.stderr).toBe(0)
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
     })
 
     it('serves /health under tsx dev', { timeout: 120_000 }, async () => {

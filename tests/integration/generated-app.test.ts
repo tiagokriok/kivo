@@ -7,6 +7,7 @@ import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runCli } from '../helpers/run-cli.js'
+import { exerciseAuth } from './auth-fixture.js'
 
 const run = promisify(execFile)
 const env = {
@@ -467,6 +468,12 @@ describe('v0.2 full stack', () => {
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
     expect(tested.stdout).not.toContain('failed')
+  })
+
+  it('adds clerk auth and answers 401 without a token, 200 with a valid one on a protected resource', {
+    timeout: 240_000,
+  }, async () => {
+    await exerciseAuth(app, 'cloudflare-workers', env)
   })
 
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {

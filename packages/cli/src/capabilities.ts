@@ -1,4 +1,15 @@
 import {
+  AUTH_USER_PATH,
+  authUserFile,
+  CLERK_AUTH_PATH,
+  clerkAuthFile,
+  clerkConfigMapping,
+  clerkConfigRefine,
+  clerkConfigSchema,
+  REQUIRE_AUTH_PATH,
+  requireAuthFile,
+} from './auth-templates.js'
+import {
   DB_CLIENT_PATH,
   DB_TEST_PATH,
   DRIZZLE_CONFIG_PATH,
@@ -9,6 +20,7 @@ import {
   dbTestFile,
   drizzleConfigFile,
 } from './drizzle-templates.js'
+import { ENV_PATH, renderEnv } from './env-templates.js'
 import { UsageError } from './io.js'
 import {
   consoleLoggerAdapterFile,
@@ -80,13 +92,30 @@ const rateLimitMapping = (node: boolean) => `
     rateLimitMax: env.RATE_LIMIT_MAX,
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,${node ? '\n    trustProxy: env.TRUST_PROXY,' : ''}`
 
-const configTransform = (manifest: Manifest) =>
-  manifest.capabilities['rate-limit'] || manifest.capabilities.db
+type ConfigContribution = { schema: string; mapping: string; refine?: string }
+
+const configContributions = (manifest: Manifest): ConfigContribution[] => {
+  const node = manifest.runtime === 'node'
+  const { capabilities: installed } = manifest
+  return [
+    installed['rate-limit'] && {
+      schema: rateLimitSchema(node),
+      mapping: rateLimitMapping(node),
+    },
+    installed.db && { schema: dbConfigSchema(), mapping: dbConfigMapping() },
+    installed.auth?.provider === 'clerk' && {
+      schema: clerkConfigSchema(),
+      mapping: clerkConfigMapping(),
+      refine: clerkConfigRefine(),
+    },
+  ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
+}
+
+const configTransform = (contributions: ConfigContribution[]) =>
+  contributions.length > 0
     ? `({
     appEnv: env.APP_ENV,
-    corsOrigins: env.CORS_ORIGINS,${
-      manifest.capabilities['rate-limit'] ? rateLimitMapping(manifest.runtime === 'node') : ''
-    }${manifest.capabilities.db ? dbConfigMapping() : ''}
+    corsOrigins: env.CORS_ORIGINS,${contributions.map(({ mapping }) => mapping).join('')}
   })`
     : '({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS })'
 
@@ -95,8 +124,10 @@ const blankToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value
 `
 
-const zodConfigHead = (manifest: Manifest) => `import { z } from 'zod'
-${manifest.capabilities['rate-limit'] || manifest.capabilities.db ? blankToUndefinedHelper : ''}
+const zodConfigHead = (manifest: Manifest) => {
+  const contributions = configContributions(manifest)
+  return `import { z } from 'zod'
+${contributions.length > 0 ? blankToUndefinedHelper : ''}
 const envSchema = z
   .object({
     APP_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -109,11 +140,9 @@ const envSchema = z
           .map((origin) => origin.trim())
           .filter((origin) => origin !== ''),
       )
-      .transform((origins) => (origins.length === 0 ? ['*'] : origins)),${
-        manifest.capabilities['rate-limit'] ? rateLimitSchema(manifest.runtime === 'node') : ''
-      }${manifest.capabilities.db ? dbConfigSchema() : ''}
-  })
-  .transform((env) => ${configTransform(manifest)})
+      .transform((origins) => (origins.length === 0 ? ['*'] : origins)),${contributions.map(({ schema }) => schema).join('')}
+  })${contributions.map(({ refine }) => refine ?? '').join('')}
+  .transform((env) => ${configTransform(contributions)})
 
 export type Config = z.infer<typeof envSchema>
 
@@ -128,6 +157,7 @@ function parseConfig(env: object): Config {
   return parsed.data
 }
 `
+}
 
 const zodConfigWorkers = (manifest: Manifest) => `${zodConfigHead(manifest)}
 const cache = new WeakMap<object, Config>()
@@ -238,6 +268,25 @@ export const capabilities: CapabilityRegistry = {
       },
     },
   },
+  auth: {
+    providers: {
+      clerk: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`@clerk/hono@${versions.clerkHono}`],
+        requires: { capabilities: ['config'] },
+        middleware: {
+          imports: ["import { clerkAuth } from './shared/auth/clerk-auth.middleware'"],
+          call: 'clerkAuth',
+        },
+        files: (manifest) => ({
+          [AUTH_USER_PATH]: authUserFile(),
+          [REQUIRE_AUTH_PATH]: requireAuthFile(),
+          [CLERK_AUTH_PATH]: clerkAuthFile(manifest),
+          [ENV_PATH]: renderEnv(manifest),
+        }),
+      },
+    },
+  },
   'rate-limit': {
     providers: {
       memory: {
@@ -282,7 +331,7 @@ export const capabilities: CapabilityRegistry = {
   },
 }
 
-export const MIDDLEWARE_ORDER = ['logger', 'cors', 'rate-limit']
+export const MIDDLEWARE_ORDER = ['logger', 'cors', 'auth', 'rate-limit']
 
 const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
 
