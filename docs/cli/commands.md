@@ -123,7 +123,7 @@ Deletes every file Kivo generated for the module, removes it from `modules.gener
 kivo set validation none
 ```
 
-Updates `validation` in the manifest. Affects future generation only, existing code is untouched. Prints an install hint (`<pm> add zod @hono/zod-validator`) when switching to `zod`, or a note that unused zod dependencies can be removed when switching to `none`. Supports `--dry-run` and `--json`.
+Updates `validation` in the manifest. Affects future generation only, existing code is untouched. Prints an install hint (`<pm> add zod @hono/zod-validator`) when switching to `zod`, or a note that unused zod dependencies can be removed when switching to `none`. Supports `--dry-run` and `--json`. Setting `none` while an installed provider requires `zod` (such as `config`) is rejected with exit `2`.
 
 ## set runtime
 
@@ -159,6 +159,8 @@ kivo add rate-limit --provider memory
 ```
 
 Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, rate-limit.
+
+Providers can declare requirements: other capabilities and/or a validation setting. `kivo add` checks them first and exits `2` with a hint (`Run: kivo add <capability>`, adding `--provider <name>` when only one provider fits the runtime, or `Run: kivo set validation zod`).
 
 | Capability | Providers | Runtimes | Notes |
 | --- | --- | --- | --- |

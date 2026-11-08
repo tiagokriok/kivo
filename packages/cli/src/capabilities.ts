@@ -28,7 +28,7 @@ export type MiddlewareSnippet = { imports: string[]; call: string }
 export type Provider = {
   runtimes: Runtime[]
   dependencies: string[]
-  requiresValidation?: Manifest['validation']
+  requires?: { capabilities?: string[]; validation?: Manifest['validation'] }
   middleware?: MiddlewareSnippet
   files?: (manifest: Manifest) => Record<string, string>
 }
@@ -165,7 +165,7 @@ export const capabilities: CapabilityRegistry = {
       zod: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: ['zod'],
-        requiresValidation: 'zod',
+        requires: { validation: 'zod' },
         files: (manifest) => ({
           [CONFIG_PATH]:
             manifest.runtime === 'node' ? zodConfigNode(manifest) : zodConfigWorkers(manifest),

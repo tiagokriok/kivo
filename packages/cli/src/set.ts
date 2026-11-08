@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { type CapabilityRegistry, capabilities } from './capabilities.js'
 import { readPackageJson } from './fs-utils.js'
 import { type CliIo, UsageError } from './io.js'
 import { MANIFEST_PATH, type Manifest, manifestSchema, runtimes } from './manifest.js'
@@ -54,6 +55,23 @@ export async function hint(
   return installHint(root, ZOD_PACKAGES)
 }
 
+function assertNoRequirement(
+  manifest: Manifest,
+  validation: Manifest['validation'],
+  registry: CapabilityRegistry = capabilities,
+) {
+  for (const [name, installed] of Object.entries(manifest.capabilities)) {
+    const required = Object.hasOwn(registry, name)
+      ? registry[name]?.providers[installed.provider]?.requires?.validation
+      : undefined
+    if (required && required !== validation) {
+      throw new UsageError(
+        `${name} requires validation ${required}. Cannot set validation ${validation} while ${name} is installed`,
+      )
+    }
+  }
+}
+
 export async function setValidation(
   root: string,
   manifest: Manifest,
@@ -61,6 +79,7 @@ export async function setValidation(
   dryRun: boolean,
   io: CliIo,
 ): Promise<{ changes: PlannedChange[]; message: string }> {
+  if (validation !== 'zod') assertNoRequirement(manifest, validation, io.capabilities)
   const hinted = await hint(root, validation)
   const withHint = (message: string) => (hinted ? `${message}\n${hinted}` : message)
   if (manifest.validation === validation) {
