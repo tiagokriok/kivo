@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { capabilities } from './capabilities.js'
 import { DB_REQUIRED_HINT, dbMigrationHint, dbRemoveHint } from './drizzle-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
@@ -367,6 +368,20 @@ function resolveResource(manifest: Manifest, name: string, input: ResourceInput)
   return resolved
 }
 
+function assertResourceValidation(manifest: Manifest, resource: ResourceConfig, io: CliIo) {
+  const registry = io.capabilities ?? capabilities
+  for (const [name, installed] of Object.entries(manifest.capabilities)) {
+    const required = Object.hasOwn(registry, name)
+      ? registry[name]?.providers[installed.provider]?.requires?.resourceValidation
+      : undefined
+    if (required && resource.validation !== required) {
+      throw new UsageError(
+        `${name} requires validation ${required} on every resource. Cannot use validation ${resource.validation} while ${name} is installed`,
+      )
+    }
+  }
+}
+
 export function validateEntityName(name: string): string {
   if (name.length > MAX_RESOURCE_NAME) {
     throw new UsageError(`entity name "${name}" is longer than ${MAX_RESOURCE_NAME} characters`)
@@ -391,6 +406,7 @@ export async function generateResource(
   if (resource.protected && !manifest.capabilities.auth) {
     throw new UsageError('--protected requires auth. Run: kivo add auth')
   }
+  assertResourceValidation(manifest, resource, io)
   const targets = [...resourceFilePaths(name, resource), REGISTRY_PATH]
   const { changes } = await applyGenerated(
     root,

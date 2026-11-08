@@ -93,6 +93,17 @@ function checkRequirements(
       `${name} requires validation ${validation}. Run: kivo set validation ${validation}`,
     )
   }
+  const resourceValidation = provider.requires?.resourceValidation
+  if (resourceValidation) {
+    const offender = Object.entries(manifest.modules).find(
+      ([, entry]) => entry.resource && entry.resource.validation !== resourceValidation,
+    )
+    if (offender) {
+      throw new UsageError(
+        `${name} requires validation ${resourceValidation} on every resource, but ${offender[0]} uses ${offender[1].resource?.validation}. Run: kivo remove module ${offender[0]}`,
+      )
+    }
+  }
 }
 
 async function wiringHint(root: string): Promise<string | null> {

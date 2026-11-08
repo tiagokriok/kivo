@@ -33,6 +33,7 @@ import {
   pinoLoggerAdapterFile,
 } from './logger-templates.js'
 import type { Manifest } from './manifest.js'
+import { hasProtectedResource, OPENAPI_PATH, openApiFile } from './openapi-templates.js'
 import {
   MEMORY_RATE_LIMIT_ADAPTER_PATH,
   memoryRateLimitAdapter,
@@ -54,7 +55,11 @@ export type Provider = {
   dependencies: string[]
   devDependencies?: string[]
   hints?: (packageManager: string) => string[]
-  requires?: { capabilities?: string[]; validation?: Manifest['validation'] }
+  requires?: {
+    capabilities?: string[]
+    validation?: Manifest['validation']
+    resourceValidation?: Manifest['validation']
+  }
   middleware?: MiddlewareSnippet
   files?: (manifest: Manifest) => Record<string, string>
 }
@@ -283,6 +288,24 @@ export const capabilities: CapabilityRegistry = {
           [REQUIRE_AUTH_PATH]: requireAuthFile(),
           [CLERK_AUTH_PATH]: clerkAuthFile(manifest),
           [ENV_PATH]: renderEnv(manifest),
+        }),
+      },
+    },
+  },
+  openapi: {
+    providers: {
+      'zod-openapi': {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [
+          `@hono/zod-openapi@${versions.honoZodOpenapi}`,
+          `@hono/swagger-ui@${versions.honoSwaggerUi}`,
+          `zod@${versions.zod}`,
+        ],
+        requires: { validation: 'zod', resourceValidation: 'zod' },
+        files: (manifest) => ({
+          [OPENAPI_PATH]: openApiFile({
+            guarded: hasProtectedResource(manifest),
+          }),
         }),
       },
     },

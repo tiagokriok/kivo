@@ -2,6 +2,8 @@ export const versions = {
   hono: '4.13.17',
   honoNodeServer: '2.1.6',
   honoZodValidator: '0.9.1',
+  honoZodOpenapi: '1.6.3',
+  honoSwaggerUi: '0.6.2',
   zod: '4.6.7',
   wrangler: '4.158.0',
   workersTypes: '5.20261108.1',
