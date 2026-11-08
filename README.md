@@ -31,6 +31,32 @@ Packages are not published yet (version `0.0.0`). To try them now, build this re
 - **Manifest:** `.kivo/manifest.json` marks the project root, records what Kivo generated and a hash of every generated file. Kivo only touches files it recorded.
 - **Plan then apply:** every command renders in memory, plans `create | update | delete | skip | conflict`, then applies atomically.
 
+## Project structure
+
+After `pnpm create kivo my-api` and `kivo g resource products --entity product --crud`:
+
+```text
+my-api/
+├── .kivo/manifest.json            what Kivo generated + file hashes
+├── src/
+│   ├── index.ts                   runtime entry (Cloudflare Workers)
+│   ├── env.ts                     bindings type
+│   ├── app.ts                     Hono app, mounts modules
+│   ├── modules.generated.ts       managed registry, exports AppType
+│   └── modules/products/
+│       ├── products.module.ts     wiring
+│       ├── domain/
+│       │   ├── entities/product.entity.ts
+│       │   └── ports/product-repository.port.ts
+│       ├── application/use-cases/ list, get, create, update, delete (+ tests)
+│       └── adapters/
+│           ├── inbound/products.controller.ts (+ test)
+│           └── outbound/in-memory-product-repository.adapter.ts
+└── wrangler.jsonc, tsconfig.json, biome.json, vitest.config.ts
+```
+
+Full tree with building blocks: [Generated layout](docs/cli/reference.md#generated-layout).
+
 ## Docs
 
 - [Getting started](docs/cli/getting-started.md)
