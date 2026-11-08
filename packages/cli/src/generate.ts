@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { formatRendered } from './format.js'
+import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import { type PlannedChange, planChanges } from './plan.js'
@@ -41,7 +41,12 @@ export async function generateModule(
   assertNoFactoryCollision(manifest, name)
   const withModule = addModule(manifest, name)
   const next = { ...withModule, files: { ...withModule.files } }
-  const rendered = await formatRendered(root, renderManifestFiles(next), io)
+  const rendered = await formatRendered(
+    await detectFormatter(root),
+    root,
+    renderManifestFiles(next),
+    io,
+  )
   const disk: Record<string, string | null> = {}
   for (const path of Object.keys(rendered)) disk[path] = await readIfExists(join(root, path))
   const changes = planChanges(rendered, manifest.files, disk)

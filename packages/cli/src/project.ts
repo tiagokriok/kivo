@@ -1,19 +1,12 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { formatTouched } from './format.js'
+import { readIfExists } from './fs-utils.js'
 import { type CliIo, type Fs, UsageError } from './io.js'
 import { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { hashContents } from './render.js'
 
-export async function readIfExists(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-}
+export { readIfExists }
 
 export async function findProject(cwd: string): Promise<{ root: string; manifest: Manifest }> {
   let dir = cwd
@@ -67,11 +60,15 @@ export async function applyPlan(
     return changes
   } catch (error) {
     if (!(error instanceof ApplyConflictError)) throw error
-    return changes.map((change) =>
-      change.path === error.path
-        ? { type: 'conflict', path: change.path, reason: error.message }
-        : change,
-    )
+    return changes.map((change): PlannedChange => {
+      if (change.path === error.path) {
+        return { type: 'conflict', path: change.path, reason: error.message }
+      }
+      if (change.type === 'create' || change.type === 'update') {
+        return { type: 'skip', path: change.path, reason: 'not applied: conflict' }
+      }
+      return change
+    })
   }
 }
 
@@ -129,23 +126,40 @@ async function applyChanges(
       await writeAtomic(file, change.contents)
       if (change.type === 'create') created.push(file)
     }
-    const paths = writable.map((change) => change.path)
-    await formatTouched(root, paths, io)
     const files = { ...next.files }
-    for (const path of paths) files[path] = hashContents(await readFile(join(root, path), 'utf8'))
+    for (const change of writable) files[change.path] = hashContents(change.contents)
     await writeAtomic(manifestFile, `${JSON.stringify({ ...next, files }, null, 2)}\n`)
   } catch (error) {
-    await rollback()
-    throw new Error(`apply failed, changes rolled back: ${(error as Error).message}`)
+    const unrestored = await rollback()
+    const reason = (error as Error).message
+    if (unrestored.length > 0) {
+      throw new Error(
+        `apply failed and ${unrestored.length} file(s) could not be restored: ${unrestored.join(', ')} (${reason})`,
+      )
+    }
+    throw new Error(`apply failed, changes rolled back: ${reason}`)
   }
 
-  async function rollback() {
-    for (const temp of temps) await rm(temp, { force: true }).catch(() => {})
-    for (const [path, contents] of backups) {
-      await writeFile(join(root, path), contents).catch(() => {})
+  async function rollback(): Promise<string[]> {
+    const unrestored: string[] = []
+    const attempt = async (label: string, step: () => Promise<unknown>) => {
+      try {
+        await step()
+      } catch {
+        unrestored.push(label)
+      }
     }
-    for (const file of created) await rm(file, { force: true }).catch(() => {})
-    for (const dir of createdDirs) await rm(dir, { recursive: true, force: true }).catch(() => {})
-    if (manifestBackup !== null) await writeFile(manifestFile, manifestBackup).catch(() => {})
+    for (const temp of temps) await attempt(temp, () => rm(temp, { force: true }))
+    for (const [path, contents] of backups) {
+      await attempt(path, () => writeFile(join(root, path), contents))
+    }
+    for (const file of created) await attempt(file, () => rm(file, { force: true }))
+    for (const dir of createdDirs) {
+      await attempt(dir, () => rm(dir, { recursive: true, force: true }))
+    }
+    if (manifestBackup !== null) {
+      await attempt(manifestFile, () => writeFile(manifestFile, manifestBackup))
+    }
+    return unrestored
   }
 }

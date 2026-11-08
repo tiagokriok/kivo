@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { main as kivoMain } from '../packages/cli/src/main.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -33,14 +34,10 @@ async function installFakeBiome(root: string) {
   await writeFile(join(root, 'node_modules/.bin/biome'), '')
 }
 
-function fakeFormatExec(_cmd: string, args: string[], cwd: string) {
-  if (args[0] !== 'format') return undefined
-  for (const file of args.filter((arg) => !arg.startsWith('--') && arg !== 'format')) {
-    const path = join(cwd, file)
-    const text = readFileSync(path, 'utf8')
-    if (!text.endsWith('// formatted\n')) writeFileSync(path, `${text}// formatted\n`)
-  }
-  return { code: 0, stdout: '' }
+function fakeFormatExec(_cmd: string, args: string[], _cwd: string, input?: string) {
+  if (!args.some((arg) => arg.startsWith('--stdin-file'))) return undefined
+  const text = input ?? ''
+  return { code: 0, stdout: text.endsWith('// formatted\n') ? text : `${text}// formatted\n` }
 }
 
 describe('atomic apply', () => {
@@ -104,6 +101,7 @@ describe('atomic apply', () => {
 
     expect(result.code).toBe(3)
     expect(result.stdout).toContain('conflict src/modules.generated.ts')
+    expect(result.stdout).toContain('skip src/modules/posts/posts.module.ts')
     expect(await readFile(registry, 'utf8')).toBe('// edited concurrently\n')
     expect(existsSync(join(root, 'src/modules/posts'))).toBe(false)
   })
@@ -178,9 +176,9 @@ describe('formatter integration', () => {
 
     const result = await runCli(['kivo', 'g', 'module', 'users'], {
       cwd: root,
-      exec: (cmd, args, cwd) => {
+      exec: (cmd, args, cwd, input) => {
         calls += 1
-        if (calls === 1) return fakeFormatExec(cmd, args, cwd)
+        if (calls === 1) return fakeFormatExec(cmd, args, cwd, input)
         return { code: 2, stdout: '' }
       },
     })
@@ -193,13 +191,9 @@ describe('formatter integration', () => {
     const root = await makeProject()
     await mkdir(join(root, 'node_modules/.bin'), { recursive: true })
     await symlink(join(repoRoot, 'node_modules/.bin/biome'), join(root, 'node_modules/.bin/biome'))
-    const exec = (cmd: string, args: string[], cwd: string) => {
-      try {
-        const stdout = execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: 'pipe' })
-        return { code: 0, stdout }
-      } catch (error) {
-        return { code: (error as { status?: number }).status ?? 1, stdout: '' }
-      }
+    const exec = (cmd: string, args: string[], cwd: string, input?: string) => {
+      const run = spawnSync(cmd, args, { cwd, encoding: 'utf8', input })
+      return { code: run.status ?? 1, stdout: run.stdout }
     }
 
     const first = await runCli(['kivo', 'g', 'module', 'order-items'], { cwd: root, exec })
@@ -212,6 +206,26 @@ describe('formatter integration', () => {
       'skip src/modules.generated.ts',
     ])
     expect(await snapshotDir(root)).toEqual(before)
+  })
+})
+
+describe('formatter detection', () => {
+  it('detects prettier from a ts config and formats via stdin in the project root', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, '.prettierrc.ts'), 'export default {}\n')
+    await mkdir(join(root, 'node_modules/.bin'), { recursive: true })
+    await writeFile(join(root, 'node_modules/.bin/prettier'), '')
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], {
+      cwd: root,
+      exec: (_cmd, _args, _cwd, input) => ({ code: 0, stdout: `${input}\n` }),
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.calls[0]).toMatchObject({
+      args: ['--stdin-filepath', join(root, 'src/modules/users/users.module.ts')],
+      cwd: root,
+    })
   })
 })
 
@@ -242,6 +256,32 @@ describe('--verify', () => {
 
     expect(result.code).toBe(0)
     expect(result.calls.at(-1)).toMatchObject({ cmd: 'pnpm', args: ['run', 'typecheck'] })
+  })
+
+  it('prefers the packageManager field over lockfiles', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, 'pnpm-lock.yaml'), '')
+    await writeFile(join(root, 'package.json'), JSON.stringify({ packageManager: 'yarn@4.0.0' }))
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--verify'], {
+      cwd: root,
+      exec: typecheckExits(0),
+    })
+
+    expect(result.calls.at(-1)).toMatchObject({ cmd: 'yarn' })
+  })
+
+  it('exits 5 when no exec is available', async () => {
+    const root = await makeProject()
+    const stderr: string[] = []
+    const code = await kivoMain(['g', 'module', 'users', '--verify'], {
+      cwd: root,
+      isTTY: false,
+      stdout: { write: () => true },
+      stderr: { write: (chunk) => stderr.push(chunk) },
+    })
+
+    expect(code).toBe(5)
+    expect(stderr.join('')).toContain('no exec')
   })
 
   it('does not verify on --dry-run or without the flag', async () => {
