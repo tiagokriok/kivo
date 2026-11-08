@@ -34,13 +34,22 @@ const client = hc<AppType>('http://localhost')
 
 export const list = client.products.$get
 export const get = client.products[':id'].$get
+export const create = client.products.$post
+export const update = client.products[':id'].$patch
+export const remove = client.products[':id'].$delete
 
 // @ts-expect-error
 export const missing = client.missing.$get
 `
 
-const httpTest = `import { describe, expect, it } from 'vitest'
+const httpTest = (validation: string) => `import { describe, expect, it } from 'vitest'
 import { app } from './app'
+
+const json = (method: string, body: unknown) => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 describe('products over app.request', () => {
   it('lists an empty collection', async () => {
@@ -56,7 +65,39 @@ describe('products over app.request', () => {
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'Not found' })
   })
-})
+
+  it('runs the full crud lifecycle', async () => {
+    const created = await app.request('/products', json('POST', { name: 'first' }))
+    expect(created.status).toBe(201)
+    const item = (await created.json()) as { id: string; name: string }
+    expect(item.name).toBe('first')
+
+    const fetched = await app.request(\`/products/\${item.id}\`)
+    expect(await fetched.json()).toEqual(item)
+
+    const updated = await app.request(\`/products/\${item.id}\`, json('PATCH', { name: 'second' }))
+    expect(updated.status).toBe(200)
+    expect(await updated.json()).toEqual({ id: item.id, name: 'second' })
+
+    const missing = await app.request('/products/x', json('PATCH', { name: 'second' }))
+    expect(missing.status).toBe(404)
+
+    const removed = await app.request(\`/products/\${item.id}\`, { method: 'DELETE' })
+    expect(removed.status).toBe(204)
+    expect((await app.request(\`/products/\${item.id}\`)).status).toBe(404)
+    expect((await app.request(\`/products/\${item.id}\`, { method: 'DELETE' })).status).toBe(404)
+    expect(await (await app.request('/products')).json()).toEqual([])
+  })
+${
+  validation === 'zod'
+    ? `
+  it('rejects invalid bodies with 400', async () => {
+    expect((await app.request('/products', json('POST', {}))).status).toBe(400)
+    expect((await app.request('/products/x', json('PATCH', { name: '' }))).status).toBe(400)
+  })
+`
+    : ''
+}})
 `
 
 const noCloudflareTsconfig = `${JSON.stringify(
@@ -86,9 +127,12 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('g resource (integrat
       const app = join(cwd, name)
       apps[validation] = app
       await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
-      const generated = await runCli(['kivo', 'g', 'resource', 'products', '--entity', 'product'], {
-        cwd: app,
-      })
+      const generated = await runCli(
+        ['kivo', 'g', 'resource', 'products', '--entity', 'product', '--crud'],
+        {
+          cwd: app,
+        },
+      )
       expect(generated.code).toBe(0)
       const adapter = await runCli(
         ['kivo', 'g', 'adapter', 'products/d1-product-repository', '--port', 'product-repository'],
@@ -96,7 +140,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('g resource (integrat
       )
       expect(adapter.code).toBe(0)
       await writeFile(join(app, 'src', 'rpc-types.ts'), rpcTypes)
-      await writeFile(join(app, 'src', 'products-http.test.ts'), httpTest)
+      await writeFile(join(app, 'src', 'products-http.test.ts'), httpTest(validation))
       await writeFile(join(app, 'tsconfig.no-cloudflare.json'), noCloudflareTsconfig)
     }
   }, 600_000)

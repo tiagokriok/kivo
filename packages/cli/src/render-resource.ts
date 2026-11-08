@@ -16,11 +16,20 @@ export function resourceNames(module: string, resource: Pick<ResourceConfig, 'en
     port,
     listUseCase: `list-${module}`,
     getUseCase: `get-${entityKebab}`,
+    createUseCase: `create-${entityKebab}`,
+    updateUseCase: `update-${entityKebab}`,
+    deleteUseCase: `delete-${entityKebab}`,
     adapter: `in-memory-${port}`,
   }
 }
 
 type Names = ReturnType<typeof resourceNames>
+
+export function ownedUseCases(n: Names, resource: Pick<ResourceConfig, 'crud'>): string[] {
+  const readOnly = [n.listUseCase, n.getUseCase]
+  if (!resource.crud) return readOnly
+  return [...readOnly, n.createUseCase, n.updateUseCase, n.deleteUseCase]
+}
 
 const base = (module: string) => `src/modules/${module}`
 
@@ -51,25 +60,77 @@ function assignment(indent: string, name: string, value: string) {
   return `${indent}const ${name} =\n${indent}  ${value}`
 }
 
+function importType(names: string[], path: string): string {
+  const sorted = [...names].sort()
+  const inline = `import type { ${sorted.join(', ')} } from '${path}'`
+  if (sorted.length === 1 || inline.length <= LINE_WIDTH) return inline
+  return `import type {\n${sorted.map((name) => `  ${name},`).join('\n')}\n} from '${path}'`
+}
+
+function method(name: string, params: string[], returns: string) {
+  const inline = `  ${name}(${params.join(', ')}): ${returns}`
+  if (inline.length <= LINE_WIDTH) return inline
+  return `  ${name}(\n${params.map((param) => `    ${param},`).join('\n')}\n  ): ${returns}`
+}
+
+function executeProp(params: string, call: string) {
+  const inline = `    execute: ${params} => ${call},`
+  if (inline.length <= LINE_WIDTH) return inline
+  return `    execute: ${params} =>\n      ${call},`
+}
+
+function crudFakes(indent: string): string {
+  return [
+    "create: async (input: { name: string }) => ({ id: '2', ...input })",
+    'update: async () => undefined',
+    'remove: async () => false',
+  ]
+    .map((line) => `\n${indent}${line},`)
+    .join('')
+}
+
+function fakeRepo(indent: string, repo: string, overrides: Record<string, string> = {}) {
+  const defaults: Record<string, string> = {
+    list: 'async () => []',
+    getById: 'async () => undefined',
+    create: "async (input: { name: string }) => ({ id: '2', ...input })",
+    update: 'async () => undefined',
+    remove: 'async () => false',
+  }
+  const entries = Object.entries({ ...defaults, ...overrides })
+  const body = entries.map(([key, value]) => `${indent}  ${key}: ${value},`).join('\n')
+  return `${indent}const ${repo} = {\n${body}\n${indent}}`
+}
+
 function renderEntity(n: Names): string {
   return `export type ${n.entity} = { id: string; name: string }
 `
 }
 
-function renderPort(n: Names): string {
-  return `import type { ${n.entity} } from '../entities/${n.entityKebab}.entity'
-
-export type ${n.entity}Repository = {
-  list(): Promise<${n.entity}[]>
-  getById(id: string): Promise<${n.entity} | undefined>
-}
+function renderPort(n: Names, crud: boolean): string {
+  const e = n.entity
+  const crudMethods = crud
+    ? [
+        method('create', ['input: Draft'], `Promise<${e}>`),
+        method('update', ['id: string', 'input: Partial<Draft>'], `Promise<${e} | undefined>`),
+        method('remove', ['id: string'], 'Promise<boolean>'),
+      ]
+    : []
+  const draft = crud ? `\nexport type Draft = Omit<${e}, 'id'>\n` : ''
+  return `import type { ${e} } from '../entities/${n.entityKebab}.entity'
+${draft}
+export type ${e}Repository = {
+  list(): Promise<${e}[]>
+  getById(id: string): Promise<${e} | undefined>
+${crudMethods.map((line) => `${line}\n`).join('')}}
 `
 }
 
-function renderUseCase(n: Names, name: string, execute: string): string {
+function renderUseCase(n: Names, name: string, params: string, call: string): string {
   const pascal = toPascalCase(name)
   const repo = `${toCamelCase(n.entity)}Repository`
-  return `import type { ${n.entity}Repository } from '../../domain/ports/${n.port}.port'
+  const names = [`${n.entity}Repository`, ...(params.includes('Draft') ? ['Draft'] : [])]
+  return `${importType(names, `../../domain/ports/${n.port}.port`)}
 
 export type ${pascal}Deps = {
   ${repo}: ${n.entity}Repository
@@ -77,7 +138,7 @@ export type ${pascal}Deps = {
 
 ${signature(`export function create${pascal}`, `deps: ${pascal}Deps`)}
   return {
-    execute: ${execute.replace('REPO', `deps.${repo}`)},
+${executeProp(params, `deps.${repo}.${call}`)}
   }
 }
 
@@ -85,8 +146,42 @@ ${returnTypeAlias(pascal)}
 `
 }
 
-function renderAdapter(n: Names): string {
+function renderAdapter(n: Names, crud: boolean): string {
   const factory = `createInMemory${n.entity}Repository`
+  if (crud) {
+    return `import type { ${n.entity} } from '../../domain/entities/${n.entityKebab}.entity'
+import type { ${n.entity}Repository } from '../../domain/ports/${n.port}.port'
+
+${signature(`export function ${factory}`, `seed: ${n.entity}[] = []`, `: ${n.entity}Repository`)}
+  const items = [...seed]
+  let sequence = items.length
+  return {
+    list: async () => [...items],
+    getById: async (id) => items.find((item) => item.id === id),
+    create: async (input) => {
+      sequence += 1
+      const item = { id: String(sequence), ...input }
+      items.push(item)
+      return item
+    },
+    update: async (id, input) => {
+      const index = items.findIndex((item) => item.id === id)
+      const current = items[index]
+      if (!current) return undefined
+      const updated = { ...current, ...input }
+      items[index] = updated
+      return updated
+    },
+    remove: async (id) => {
+      const index = items.findIndex((item) => item.id === id)
+      if (index === -1) return false
+      items.splice(index, 1)
+      return true
+    },
+  }
+}
+`
+  }
   return `import type { ${n.entity} } from '../../domain/entities/${n.entityKebab}.entity'
 import type { ${n.entity}Repository } from '../../domain/ports/${n.port}.port'
 
@@ -100,69 +195,139 @@ ${signature(`export function ${factory}`, `seed: ${n.entity}[] = []`, `: ${n.ent
 `
 }
 
-function renderController(n: Names, validation: ResourceConfig['validation']): string {
+function renderController(n: Names, validation: ResourceConfig['validation'], crud: boolean) {
   const pascal = toPascalCase(n.module)
-  const list = toPascalCase(n.listUseCase)
-  const get = toPascalCase(n.getUseCase)
-  const listKey = toCamelCase(n.listUseCase)
-  const getKey = toCamelCase(n.getUseCase)
   const zod = validation === 'zod'
+  const uses = [
+    { path: n.createUseCase, on: crud },
+    { path: n.deleteUseCase, on: crud },
+    { path: n.getUseCase, on: true },
+    { path: n.listUseCase, on: true },
+    { path: n.updateUseCase, on: crud },
+  ].filter((use) => use.on)
+  const typeOf = (path: string) => toPascalCase(path)
+  const keyOf = (path: string) => toCamelCase(path)
+  const list = keyOf(n.listUseCase)
+  const get = keyOf(n.getUseCase)
   const imports = [
     ...(zod ? ["import { zValidator } from '@hono/zod-validator'"] : []),
     "import { Hono } from 'hono'",
     ...(zod ? ["import { z } from 'zod'"] : []),
     "import type { AppEnv } from '../../../../env'",
-    `import type { ${get} } from '../../application/use-cases/${n.getUseCase}.use-case'`,
-    `import type { ${list} } from '../../application/use-cases/${n.listUseCase}.use-case'`,
+    ...uses.map(
+      (use) =>
+        `import type { ${typeOf(use.path)} } from '../../application/use-cases/${use.path}.use-case'`,
+    ),
+    ...(crud && !zod ? [`import type { Draft } from '../../domain/ports/${n.port}.port'`] : []),
   ]
-  const idParam = zod ? 'const idParam = z.object({ id: z.string().min(1) })\n\n' : ''
+  const schemas = zod
+    ? [
+        'const idParam = z.object({ id: z.string().min(1) })',
+        ...(crud
+          ? [
+              'const createBody = z.object({ name: z.string().min(1) })',
+              'const updateBody = createBody.partial()',
+            ]
+          : []),
+      ].join('\n')
+    : ''
   const validator = zod ? " zValidator('param', idParam)," : ''
   const idRead = zod ? "const { id } = c.req.valid('param')" : "const id = c.req.param('id')"
   const sig = signature(
     `export function create${pascal}Controller`,
     `resolve: (env: AppEnv['Bindings']) => ${pascal}Services`,
   )
+  const serviceLines = [
+    `  ${list}: ${typeOf(n.listUseCase)}`,
+    `  ${get}: ${typeOf(n.getUseCase)}`,
+    ...(crud
+      ? [
+          `  ${keyOf(n.createUseCase)}: ${typeOf(n.createUseCase)}`,
+          `  ${keyOf(n.updateUseCase)}: ${typeOf(n.updateUseCase)}`,
+          `  ${keyOf(n.deleteUseCase)}: ${typeOf(n.deleteUseCase)}`,
+        ]
+      : []),
+  ]
+  const createKey = keyOf(n.createUseCase)
+  const updateKey = keyOf(n.updateUseCase)
+  const deleteKey = keyOf(n.deleteUseCase)
+  const createBodyRead = zod ? "c.req.valid('json')" : 'await c.req.json<Draft>()'
+  const updateBodyRead = zod ? "c.req.valid('json')" : 'await c.req.json<Partial<Draft>>()'
+  const crudRoutes = crud
+    ? `
+    .post('/',${zod ? " zValidator('json', createBody)," : ''} async (c) => {
+      const body = ${createBodyRead}
+      const { ${createKey} } = resolve(c.env)
+      return c.json(await ${createKey}.execute(body), 201)
+    })
+    .patch('/:id',${zod ? " zValidator('param', idParam), zValidator('json', updateBody)," : ''} async (c) => {
+      ${idRead}
+      const body = ${updateBodyRead}
+      const { ${updateKey} } = resolve(c.env)
+      const item = await ${updateKey}.execute(id, body)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+    .delete('/:id',${validator} async (c) => {
+      ${idRead}
+      const { ${deleteKey} } = resolve(c.env)
+      const removed = await ${deleteKey}.execute(id)
+      return removed ? c.body(null, 204) : c.json({ error: 'Not found' }, 404)
+    })`
+    : ''
   return `${imports.join('\n')}
 
-${idParam}export type ${pascal}Services = {
-  ${listKey}: ${list}
-  ${getKey}: ${get}
+${schemas ? `${schemas}\n\n` : ''}export type ${pascal}Services = {
+${serviceLines.join('\n')}
 }
 
 ${sig}
   return new Hono<AppEnv>()
     .get('/', async (c) => {
-      const { ${listKey} } = resolve(c.env)
-      return c.json(await ${listKey}.execute())
+      const { ${list} } = resolve(c.env)
+      return c.json(await ${list}.execute())
     })
     .get('/:id',${validator} async (c) => {
       ${idRead}
-      const { ${getKey} } = resolve(c.env)
-      const item = await ${getKey}.execute(id)
+      const { ${get} } = resolve(c.env)
+      const item = await ${get}.execute(id)
       return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
-    })
+    })${crudRoutes}
 }
 `
 }
 
-function renderModule(n: Names): string {
+function renderModule(n: Names, crud: boolean): string {
   const pascal = toPascalCase(n.module)
-  const list = toPascalCase(n.listUseCase)
-  const get = toPascalCase(n.getUseCase)
   const repo = `${toCamelCase(n.entity)}Repository`
   const factory = `createInMemory${n.entity}Repository`
+  const sorted = [
+    ...(crud ? [n.createUseCase, n.deleteUseCase] : []),
+    n.getUseCase,
+    n.listUseCase,
+    ...(crud ? [n.updateUseCase] : []),
+  ]
+  const serviceOrder = [
+    n.listUseCase,
+    n.getUseCase,
+    ...(crud ? [n.createUseCase, n.updateUseCase, n.deleteUseCase] : []),
+  ]
+  const useCaseImports = sorted.map(
+    (name) =>
+      `import { create${toPascalCase(name)} } from './application/use-cases/${name}.use-case'`,
+  )
+  const services = serviceOrder.map((name) =>
+    objectCall('    ', `${toCamelCase(name)}: `, `create${toPascalCase(name)}`, repo, ','),
+  )
   return `import { Hono } from 'hono'
 import type { AppEnv } from '../../env'
 import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
 import { ${factory} } from './adapters/outbound/${n.adapter}.adapter'
-import { create${get} } from './application/use-cases/${n.getUseCase}.use-case'
-import { create${list} } from './application/use-cases/${n.listUseCase}.use-case'
+${useCaseImports.join('\n')}
 
 export function create${pascal}Module() {
 ${assignment('  ', repo, `${factory}()`)}
   const services = {
-${objectCall('    ', `${toCamelCase(n.listUseCase)}: `, `create${list}`, repo, ',')}
-${objectCall('    ', `${toCamelCase(n.getUseCase)}: `, `create${get}`, repo, ',')}
+${services.join('\n')}
   }
   return new Hono<AppEnv>().route(
     '/',
@@ -172,7 +337,7 @@ ${objectCall('    ', `${toCamelCase(n.getUseCase)}: `, `create${get}`, repo, ','
 `
 }
 
-function renderListTest(n: Names): string {
+function renderListTest(n: Names, crud: boolean): string {
   const list = toPascalCase(n.listUseCase)
   const repo = `${toCamelCase(n.entity)}Repository`
   return `import { describe, expect, it } from 'vitest'
@@ -184,7 +349,7 @@ describe('${toCamelCase(n.listUseCase)}', () => {
     const items: ${n.entity}[] = [{ id: '1', name: 'first' }]
     const ${repo} = {
       list: async () => items,
-      getById: async () => undefined,
+      getById: async () => undefined,${crud ? crudFakes('      ') : ''}
     }
 ${objectCall('    ', 'const useCase = ', `create${list}`, repo, '')}
 
@@ -194,7 +359,7 @@ ${objectCall('    ', 'const useCase = ', `create${list}`, repo, '')}
 `
 }
 
-function renderGetTest(n: Names): string {
+function renderGetTest(n: Names, crud: boolean): string {
   const get = toPascalCase(n.getUseCase)
   const repo = `${toCamelCase(n.entity)}Repository`
   return `import { describe, expect, it } from 'vitest'
@@ -205,7 +370,7 @@ describe('${toCamelCase(n.getUseCase)}', () => {
   const item: ${n.entity} = { id: '1', name: 'first' }
   const ${repo} = {
     list: async () => [item],
-    getById: async (id: string) => (id === item.id ? item : undefined),
+    getById: async (id: string) => (id === item.id ? item : undefined),${crud ? crudFakes('    ') : ''}
   }
 ${objectCall('  ', 'const useCase = ', `create${get}`, repo, '')}
 
@@ -220,10 +385,94 @@ ${objectCall('  ', 'const useCase = ', `create${get}`, repo, '')}
 `
 }
 
-function renderControllerTest(n: Names): string {
+function renderControllerTest(n: Names, validation: ResourceConfig['validation'], crud: boolean) {
   const pascal = toPascalCase(n.module)
   const listKey = toCamelCase(n.listUseCase)
   const getKey = toCamelCase(n.getUseCase)
+  const createKey = toCamelCase(n.createUseCase)
+  const updateKey = toCamelCase(n.updateUseCase)
+  const deleteKey = toCamelCase(n.deleteUseCase)
+  const crudServices = crud
+    ? `
+  ${createKey}: {
+    execute: async (input: { name: string }) => ({ id: '2', ...input }),
+  },
+  ${updateKey}: {
+    execute: async (id: string, input: { name?: string }) =>
+      id === item.id ? { ...item, ...input } : undefined,
+  },
+  ${deleteKey}: {
+    execute: async (id: string) => id === item.id,
+  },`
+    : ''
+  const send = crud
+    ? `
+const send = (path: string, method: string, body?: unknown) =>
+  app.request(path, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+`
+    : ''
+  const zod = validation === 'zod'
+  const crudTests = crud
+    ? `
+  it('creates an item', async () => {
+    const response = await send('/', 'POST', { name: 'new' })
+
+    expect(response.status).toBe(201)
+    expect(await response.json()).toEqual({ id: '2', name: 'new' })
+  })
+${
+  zod
+    ? `
+  it('rejects an invalid create body', async () => {
+    const response = await send('/', 'POST', {})
+
+    expect(response.status).toBe(400)
+  })
+`
+    : ''
+}
+  it('updates an item', async () => {
+    const response = await send('/1', 'PATCH', { name: 'renamed' })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ id: '1', name: 'renamed' })
+  })
+${
+  zod
+    ? `
+  it('rejects an invalid update body', async () => {
+    const response = await send('/1', 'PATCH', { name: '' })
+
+    expect(response.status).toBe(400)
+  })
+`
+    : ''
+}
+  it('returns 404 when updating an unknown id', async () => {
+    const response = await send('/missing', 'PATCH', { name: 'renamed' })
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'Not found' })
+  })
+
+  it('deletes an item', async () => {
+    const response = await send('/1', 'DELETE')
+
+    expect(response.status).toBe(204)
+  })
+
+  it('returns 404 when deleting an unknown id', async () => {
+    const response = await send('/missing', 'DELETE')
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'Not found' })
+  })
+`
+    : ''
   return `import { describe, expect, it } from 'vitest'
 import type { ${n.entity} } from '../../domain/entities/${n.entityKebab}.entity'
 import { create${pascal}Controller } from './${n.module}.controller'
@@ -234,11 +483,11 @@ const services = {
   ${listKey}: { execute: async () => [item] },
   ${getKey}: {
     execute: async (id: string) => (id === item.id ? item : undefined),
-  },
+  },${crudServices}
 }
 
 const app = create${pascal}Controller(() => services)
-
+${send}
 describe('${n.module} controller', () => {
   it('lists items', async () => {
     const response = await app.request('/')
@@ -260,8 +509,81 @@ describe('${n.module} controller', () => {
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'Not found' })
   })
+${crudTests}})
+`
+}
+
+function useCaseTest(
+  n: Names,
+  name: string,
+  cases: { title: string; repo: Record<string, string>; call: string; expected: string }[],
+): string {
+  const pascal = toPascalCase(name)
+  const repo = `${toCamelCase(n.entity)}Repository`
+  const body = cases
+    .map(
+      (testCase) => `  it('${testCase.title}', async () => {
+${fakeRepo('    ', repo, testCase.repo)}
+${objectCall('    ', 'const useCase = ', `create${pascal}`, repo, '')}
+
+    expect(await useCase.execute(${testCase.call})).${testCase.expected}
+  })`,
+    )
+    .join('\n\n')
+  return `import { describe, expect, it } from 'vitest'
+import { create${pascal} } from './${name}.use-case'
+
+describe('${toCamelCase(name)}', () => {
+${body}
 })
 `
+}
+
+function renderCreateTest(n: Names): string {
+  return useCaseTest(n, n.createUseCase, [
+    {
+      title: 'creates the item through the repository',
+      repo: {},
+      call: "{ name: 'new' }",
+      expected: "toEqual({ id: '2', name: 'new' })",
+    },
+  ])
+}
+
+function renderUpdateTest(n: Names): string {
+  return useCaseTest(n, n.updateUseCase, [
+    {
+      title: 'returns the updated item',
+      repo: {
+        update: "async (id: string, input: { name?: string }) => ({ id, name: 'first', ...input })",
+      },
+      call: "'1', { name: 'renamed' }",
+      expected: "toEqual({ id: '1', name: 'renamed' })",
+    },
+    {
+      title: 'returns undefined when the item does not exist',
+      repo: {},
+      call: "'missing', { name: 'renamed' }",
+      expected: 'toBeUndefined()',
+    },
+  ])
+}
+
+function renderDeleteTest(n: Names): string {
+  return useCaseTest(n, n.deleteUseCase, [
+    {
+      title: 'returns true when the item was removed',
+      repo: { remove: 'async () => true' },
+      call: "'1'",
+      expected: 'toBe(true)',
+    },
+    {
+      title: 'returns false when the item does not exist',
+      repo: {},
+      call: "'missing'",
+      expected: 'toBe(false)',
+    },
+  ])
 }
 
 function resourcePaths(module: string, resource: ResourceConfig) {
@@ -279,13 +601,37 @@ function resourcePaths(module: string, resource: ResourceConfig) {
     listTest: `${root}/application/use-cases/${n.listUseCase}.use-case.test.ts`,
     getTest: `${root}/application/use-cases/${n.getUseCase}.use-case.test.ts`,
     controllerTest: `${root}/adapters/inbound/${module}.controller.test.ts`,
+    create: `${root}/application/use-cases/${n.createUseCase}.use-case.ts`,
+    update: `${root}/application/use-cases/${n.updateUseCase}.use-case.ts`,
+    delete: `${root}/application/use-cases/${n.deleteUseCase}.use-case.ts`,
+    createTest: `${root}/application/use-cases/${n.createUseCase}.use-case.test.ts`,
+    updateTest: `${root}/application/use-cases/${n.updateUseCase}.use-case.test.ts`,
+    deleteTest: `${root}/application/use-cases/${n.deleteUseCase}.use-case.test.ts`,
   }
 }
 
 export function resourceFilePaths(module: string, resource: ResourceConfig): string[] {
   const { n: _names, ...paths } = resourcePaths(module, resource)
-  const tests = [paths.listTest, paths.getTest, paths.controllerTest]
-  return Object.values(paths).filter((path) => resource.tests || !tests.includes(path))
+  const tests = [
+    paths.listTest,
+    paths.getTest,
+    paths.controllerTest,
+    paths.createTest,
+    paths.updateTest,
+    paths.deleteTest,
+  ]
+  const crudOnly = [
+    paths.create,
+    paths.update,
+    paths.delete,
+    paths.createTest,
+    paths.updateTest,
+    paths.deleteTest,
+  ]
+  return Object.values(paths).filter(
+    (path) =>
+      (resource.tests || !tests.includes(path)) && (resource.crud || !crudOnly.includes(path)),
+  )
 }
 
 export function renderResourceFiles(
@@ -293,19 +639,35 @@ export function renderResourceFiles(
   resource: ResourceConfig,
 ): Record<string, string> {
   const { n, ...paths } = resourcePaths(module, resource)
+  const { crud, validation } = resource
   const files: Record<string, string> = {
-    [paths.module]: renderModule(n),
+    [paths.module]: renderModule(n, crud),
     [paths.entity]: renderEntity(n),
-    [paths.port]: renderPort(n),
-    [paths.list]: renderUseCase(n, n.listUseCase, '() => REPO.list()'),
-    [paths.get]: renderUseCase(n, n.getUseCase, '(id: string) => REPO.getById(id)'),
-    [paths.adapter]: renderAdapter(n),
-    [paths.controller]: renderController(n, resource.validation),
+    [paths.port]: renderPort(n, crud),
+    [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
+    [paths.get]: renderUseCase(n, n.getUseCase, '(id: string)', 'getById(id)'),
+    [paths.adapter]: renderAdapter(n, crud),
+    [paths.controller]: renderController(n, validation, crud),
+  }
+  if (crud) {
+    files[paths.create] = renderUseCase(n, n.createUseCase, '(input: Draft)', 'create(input)')
+    files[paths.update] = renderUseCase(
+      n,
+      n.updateUseCase,
+      '(id: string, input: Partial<Draft>)',
+      'update(id, input)',
+    )
+    files[paths.delete] = renderUseCase(n, n.deleteUseCase, '(id: string)', 'remove(id)')
   }
   if (resource.tests) {
-    files[paths.listTest] = renderListTest(n)
-    files[paths.getTest] = renderGetTest(n)
-    files[paths.controllerTest] = renderControllerTest(n)
+    files[paths.listTest] = renderListTest(n, crud)
+    files[paths.getTest] = renderGetTest(n, crud)
+    files[paths.controllerTest] = renderControllerTest(n, validation, crud)
+    if (crud) {
+      files[paths.createTest] = renderCreateTest(n)
+      files[paths.updateTest] = renderUpdateTest(n)
+      files[paths.deleteTest] = renderDeleteTest(n)
+    }
   }
   return files
 }

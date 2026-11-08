@@ -17,7 +17,7 @@ export const manifestSchema = z.object({
           entity: z.string(),
           validation: z.enum(['zod', 'none']),
           tests: z.boolean(),
-          crud: z.literal(false),
+          crud: z.boolean(),
         })
         .optional(),
     }),

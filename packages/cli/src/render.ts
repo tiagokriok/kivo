@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { Manifest } from './manifest.js'
-import { type ResourceConfig, renderResourceFiles, resourceNames } from './render-resource.js'
+import {
+  ownedUseCases,
+  type ResourceConfig,
+  renderResourceFiles,
+  resourceNames,
+} from './render-resource.js'
 
 export const REGISTRY_PATH = 'src/modules.generated.ts'
 
@@ -89,6 +94,7 @@ export const reservedTypeNames: ReadonlySet<string> = new Set(
     'Headers',
     'Hono',
     'AppEnv',
+    'Draft',
   ].map((name) => name.toLowerCase()),
 )
 
@@ -210,7 +216,17 @@ export type ${pascal} = ReturnType<typeof create${pascal}>
 `
 }
 
-function renderAdapterFile(name: string, port: string | null, stubbed: boolean): string {
+const CRUD_STUB = `
+    create: async (input) => ({ id: '', ...input }),
+    update: async () => undefined,
+    remove: async () => false,`
+
+function renderAdapterFile(
+  name: string,
+  port: string | null,
+  stubbed: boolean,
+  crud = false,
+): string {
   const pascal = toPascalCase(name)
   if (stubbed) {
     return `import type { ${toPascalCase(port as string)} } from '../../domain/ports/${port}.port'
@@ -218,7 +234,7 @@ function renderAdapterFile(name: string, port: string | null, stubbed: boolean):
 export function create${pascal}(): ${toPascalCase(port as string)} {
   return {
     list: async () => [],
-    getById: async () => undefined,
+    getById: async () => undefined,${crud ? CRUD_STUB : ''}
   }
 }
 `
@@ -283,7 +299,9 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
       if (port !== owned?.port) files[portFilePath(module, port)] = renderPortFile(port)
     }
     for (const useCase of entry.useCases) {
-      if (useCase.name === owned?.listUseCase || useCase.name === owned?.getUseCase) continue
+      if (owned && entry.resource && ownedUseCases(owned, entry.resource).includes(useCase.name)) {
+        continue
+      }
       files[useCaseFilePath(module, useCase.name)] = renderUseCaseFile(useCase.name, useCase.uses)
     }
     for (const adapter of entry.adapters) {
@@ -293,6 +311,7 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
         adapter.name,
         adapter.port,
         stubbed,
+        entry.resource?.crud,
       )
     }
   }
@@ -310,10 +329,7 @@ export function addResource(manifest: Manifest, name: string, resource: Resource
   const existing = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
   const own = {
     controllers: [name],
-    useCases: [
-      { name: n.listUseCase, uses: [n.port] },
-      { name: n.getUseCase, uses: [n.port] },
-    ],
+    useCases: ownedUseCases(n, resource).map((useCase) => ({ name: useCase, uses: [n.port] })),
     ports: [n.port],
     adapters: [{ name: n.adapter, port: n.port }],
   }

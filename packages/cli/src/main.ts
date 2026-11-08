@@ -31,7 +31,7 @@ Commands:
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
-  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests]
+  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
 
@@ -70,6 +70,7 @@ const options = {
   entity: { type: 'string' },
   validation: { type: 'string' },
   'no-tests': { type: 'boolean' },
+  crud: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -167,7 +168,7 @@ async function runGenerator(
     throw new UsageError('--port is only valid for adapter')
   }
   if (kind !== 'resource') {
-    for (const flag of ['entity', 'validation', 'no-tests'] as const) {
+    for (const flag of ['entity', 'validation', 'no-tests', 'crud'] as const) {
       if (values[flag] !== undefined) throw new UsageError(`--${flag} is only valid for resource`)
     }
   }
@@ -181,6 +182,7 @@ async function runGenerator(
             validation:
               values.validation === undefined ? undefined : parseValidation(values.validation),
             tests: !values['no-tests'],
+            crud: Boolean(values.crud),
           },
         }
       : kind === 'module' || kind === 'controller'
@@ -274,6 +276,7 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'entity',
     'validation',
     'no-tests',
+    'crud',
   ] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for set`)
   }

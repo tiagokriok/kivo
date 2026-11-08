@@ -326,7 +326,12 @@ export async function generateController(
   }
 }
 
-export type ResourceInput = { entity?: string; validation?: Manifest['validation']; tests: boolean }
+export type ResourceInput = {
+  entity?: string
+  validation?: Manifest['validation']
+  tests: boolean
+  crud: boolean
+}
 
 const MAX_RESOURCE_NAME = 40
 
@@ -340,9 +345,12 @@ function resolveResource(manifest: Manifest, name: string, input: ResourceInput)
     entity: input.entity ? toPascalCase(input.entity) : (stored?.entity ?? toPascalCase(name)),
     validation: input.validation ?? stored?.validation ?? manifest.validation,
     tests: input.tests && (stored?.tests ?? true),
-    crud: false,
+    crud: input.crud || (stored?.crud ?? false),
   }
-  if (stored && JSON.stringify(stored) !== JSON.stringify(resolved)) {
+  if (
+    stored &&
+    JSON.stringify({ ...stored, crud: 0 }) !== JSON.stringify({ ...resolved, crud: 0 })
+  ) {
     throw new UsageError(
       `resource "${name}" already exists with different options (entity ${stored.entity}, validation ${stored.validation}, tests ${stored.tests})`,
     )
