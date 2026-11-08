@@ -1,3 +1,4 @@
+export { realExec } from './exec.js'
 export {
   type CliIo,
   type CliWriter,

@@ -7,7 +7,7 @@ export type ExecResult = { code: number; stdout: string }
 export type Exec = (
   cmd: string,
   args: string[],
-  options: { cwd: string; inherit?: boolean },
+  options: { cwd: string; inherit?: boolean; input?: string },
 ) => Promise<ExecResult>
 
 export type Fs = {

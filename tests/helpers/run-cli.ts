@@ -9,7 +9,7 @@ export type RunCliOptions = {
   stdin?: Readable
   env?: Record<string, string | undefined>
   fs?: Partial<Fs>
-  exec?: (cmd: string, args: string[], cwd: string) => ExecResult | undefined
+  exec?: (cmd: string, args: string[], cwd: string, input?: string) => ExecResult | undefined
 }
 
 export type ExecCall = { cmd: string; args: string[]; cwd: string }
@@ -34,9 +34,9 @@ export async function runCli(argv: string[], options: RunCliOptions): Promise<Ru
     output[stream] += chunk
   }
   const calls: ExecCall[] = []
-  const exec: Exec = async (cmd, args, { cwd }) => {
+  const exec: Exec = async (cmd, args, { cwd, input }) => {
     calls.push({ cmd, args, cwd })
-    const custom = options.exec?.(cmd, args, cwd)
+    const custom = options.exec?.(cmd, args, cwd, input)
     if (custom) return custom
     return { code: args[0] === 'rev-parse' ? 128 : 0, stdout: '' }
   }

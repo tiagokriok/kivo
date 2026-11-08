@@ -77,8 +77,9 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     const conflicts = changes.filter((change) => change.type === 'conflict')
     const errors = conflicts.map((change) => `conflict ${change.path}: ${change.reason}`)
     if (conflicts.length > 0) return { code: ExitCode.conflict, changes, errors }
-    if (values.verify && !values['dry-run'] && !(await runTypecheck(root, io))) {
-      return { code: ExitCode.verify, changes, errors: ['typecheck failed'] }
+    if (values.verify && !values['dry-run']) {
+      const failed = await runTypecheck(root, io)
+      if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
     }
     return { code: ExitCode.ok, changes, errors }
   } catch (error) {
