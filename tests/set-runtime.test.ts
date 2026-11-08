@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { versions } from '../packages/cli/src/versions.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -186,8 +187,12 @@ describe('set runtime', () => {
 
     const result = await kivo(root, 'set', 'runtime', 'node')
 
-    expect(result.stdout).toContain('install: pnpm add @hono/node-server')
-    expect(result.stdout).toContain('pnpm add -D @types/node esbuild tsx')
+    expect(result.stdout).toContain(
+      `install: pnpm add @hono/node-server@${versions.honoNodeServer}`,
+    )
+    expect(result.stdout).toContain(
+      `pnpm add -D @types/node@${versions.nodeTypes} esbuild@${versions.esbuild} tsx@${versions.tsx}`,
+    )
     expect(result.stdout).toContain('tsx watch src/index.ts')
     expect(result.stdout).toContain('worker-configuration.d.ts')
   })
@@ -212,7 +217,12 @@ describe('set runtime', () => {
 
     const result = await kivo(root, 'set', 'runtime', 'cloudflare-workers')
 
-    expect(result.stdout).toContain('wrangler @cloudflare/workers-types')
+    expect(result.stdout).toContain(
+      `wrangler@${versions.wrangler} @cloudflare/workers-types@${versions.workersTypes}`,
+    )
+    expect(result.stdout).toContain(
+      'after updating scripts and installing, run: npm run cf-typegen',
+    )
     expect(result.stdout).toContain('@cloudflare/workers-types')
     expect(result.stdout).toContain('@hono/node-server')
     expect(result.stdout).toContain('wrangler dev')
@@ -292,5 +302,60 @@ describe('set runtime', () => {
     expect((await kivo(root, 'set', 'runtime', 'node')).code).toBe(0)
     expect((await kivo(root, 'set', 'runtime', 'cloudflare-workers')).code).toBe(0)
     expect(JSON.parse(await read(root, 'wrangler.jsonc')).name).toBe('my-api')
+  })
+
+  it('adopts a starter file that only differs by formatting', async () => {
+    const root = await makeProject()
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({ devDependencies: { '@biomejs/biome': '*' } }),
+    )
+    await writeFile(join(root, 'biome.json'), '{}')
+    const exec = (cmd: string, _args: string[], _cwd: string, input?: string) =>
+      cmd.endsWith('biome') ? { code: 0, stdout: (input ?? '').replaceAll("'", '"') } : undefined
+    await mkdir(join(root, 'node_modules/.bin'), { recursive: true })
+    await writeFile(join(root, 'node_modules/.bin/biome'), '')
+    await writeFile(
+      join(root, 'src/index.ts'),
+      'import { app } from "./app"\n\nexport default app\n',
+    )
+
+    const result = await runCli(['kivo', 'set', 'runtime', 'node'], { cwd: root, exec })
+
+    expect(result.code, result.stdout + result.stderr).toBe(0)
+  })
+
+  it('never-managed file that differs from the starter has a distinct reason', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, 'src/env.ts'), 'export type AppEnv = { Bindings: {} }\n')
+
+    const result = await kivo(root, 'set', 'runtime', 'node')
+
+    expect(result.code).toBe(3)
+    expect(result.stdout).toContain(
+      'conflict src/env.ts: not managed by kivo, differs from starter',
+    )
+  })
+
+  it('warns that wrangler bindings are lost when switching to node', async () => {
+    const root = await makeProject()
+    await writeFile(
+      join(root, 'wrangler.jsonc'),
+      '{ "name": "my-api", // c\n "kv_namespaces": [{ "binding": "KV", "id": "x" }], "vars": { "A": "1" } }\n',
+    )
+
+    const result = await kivo(root, 'set', 'runtime', 'node', '--json')
+
+    expect(result.code).toBe(3)
+    const { warnings } = jsonOf(result)
+    expect(warnings?.join('\n')).toMatch(/wrangler\.jsonc[\s\S]*kv_namespaces, vars[\s\S]*lost/)
+  })
+
+  it('does not warn about bindings for the starter wrangler.jsonc', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'set', 'runtime', 'node', '--json')
+
+    expect(jsonOf(result).warnings).toBeUndefined()
   })
 })
