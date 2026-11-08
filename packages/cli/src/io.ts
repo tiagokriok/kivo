@@ -1,5 +1,7 @@
 import type { Readable } from 'node:stream'
 
+import type { CapabilityRegistry } from './capabilities.js'
+
 export type CliWriter = { write(chunk: string): unknown }
 
 export type ExecResult = { code: number; stdout: string }
@@ -26,6 +28,7 @@ export type CliIo = {
   env?: Record<string, string | undefined>
   exec?: Exec
   fs?: Partial<Fs>
+  capabilities?: CapabilityRegistry
 }
 
 export const ExitCode = {

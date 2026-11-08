@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { capabilities, MIDDLEWARE_PATH } from './capabilities.js'
+import { type CapabilityRegistry, capabilities, MIDDLEWARE_PATH } from './capabilities.js'
 import { readIfExists } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
 import { type CliIo, UsageError } from './io.js'
@@ -10,16 +10,23 @@ import { installHint } from './set.js'
 
 const MAX_ATTEMPTS = 3
 
-export function requireCapability(name: string | undefined) {
-  const available = Object.keys(capabilities).join(', ')
+export function requireCapability(
+  name: string | undefined,
+  registry: CapabilityRegistry = capabilities,
+) {
+  const available = Object.keys(registry).join(', ')
   if (!name) throw new UsageError(`missing capability (expected: ${available})`)
-  const capability = Object.hasOwn(capabilities, name) ? capabilities[name] : undefined
+  const capability = Object.hasOwn(registry, name) ? registry[name] : undefined
   if (!capability) throw new UsageError(`unknown capability "${name}" (expected: ${available})`)
   return capability
 }
 
-export function supportedProviders(name: string, runtime: Manifest['runtime']): string[] {
-  return Object.entries(requireCapability(name).providers)
+export function supportedProviders(
+  name: string,
+  runtime: Manifest['runtime'],
+  registry?: CapabilityRegistry,
+): string[] {
+  return Object.entries(requireCapability(name, registry).providers)
     .filter(([, provider]) => provider.runtimes.includes(runtime))
     .map(([provider]) => provider)
 }
@@ -30,7 +37,7 @@ export async function promptProvider(
   interactive: boolean,
   io: CliIo,
 ): Promise<string> {
-  const choices = supportedProviders(name, runtime)
+  const choices = supportedProviders(name, runtime, io.capabilities)
   if (choices.length === 0) {
     throw new UsageError(`no provider for ${name} supports runtime ${runtime}`)
   }
@@ -69,7 +76,7 @@ export async function addCapability(
   options: GenerateOptions,
   io: CliIo,
 ): Promise<{ changes: PlannedChange[]; message: string }> {
-  const capability = requireCapability(name)
+  const capability = requireCapability(name, io.capabilities)
   const provider = Object.hasOwn(capability.providers, providerName)
     ? capability.providers[providerName]
     : undefined

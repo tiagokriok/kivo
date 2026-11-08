@@ -17,7 +17,9 @@ export type Capability = {
   providers: Record<string, Provider>
 }
 
-export const capabilities: Record<string, Capability> = {
+export type CapabilityRegistry = Record<string, Capability>
+
+export const capabilities: CapabilityRegistry = {
   cors: {
     kind: 'middleware',
     providers: {
@@ -32,16 +34,22 @@ export const capabilities: Record<string, Capability> = {
 
 const MIDDLEWARE_ORDER = ['request-logging', 'cors', 'rate-limit']
 
-export function installedMiddleware(manifest: Manifest): MiddlewareSnippet[] {
+export function installedMiddleware(
+  manifest: Manifest,
+  registry: CapabilityRegistry = capabilities,
+): MiddlewareSnippet[] {
   return MIDDLEWARE_ORDER.flatMap((name) => {
     const installed = manifest.capabilities[name]
-    const snippet = installed && capabilities[name]?.providers[installed.provider]?.middleware
+    const snippet = installed && registry[name]?.providers[installed.provider]?.middleware
     return snippet ? [snippet] : []
   })
 }
 
-export function renderMiddlewareRegistry(manifest: Manifest): string {
-  const snippets = installedMiddleware(manifest)
+export function renderMiddlewareRegistry(
+  manifest: Manifest,
+  registry: CapabilityRegistry = capabilities,
+): string {
+  const snippets = installedMiddleware(manifest, registry)
   const imports = [
     "import type { Hono } from 'hono'",
     ...snippets.flatMap((snippet) => snippet.imports),

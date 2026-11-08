@@ -5,7 +5,12 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { capabilities, renderMiddlewareRegistry } from '../packages/cli/src/capabilities.js'
+import {
+  type CapabilityRegistry,
+  capabilities,
+  type Provider,
+  renderMiddlewareRegistry,
+} from '../packages/cli/src/capabilities.js'
 import { type Manifest, manifestSchema } from '../packages/cli/src/manifest.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
@@ -26,6 +31,8 @@ const manifestOf = async (root: string) =>
   JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8'))
 const append = async (path: string, text: string) =>
   writeFile(path, `${await readFile(path, 'utf8')}${text}`)
+
+const honoProvider = capabilities.cors?.providers.hono as Provider
 
 const baseManifest: Manifest = {
   version: 1,
@@ -213,18 +220,17 @@ describe('kivo add validation', () => {
 
   it('rejects a provider incompatible with the runtime', async () => {
     const root = await makeProject()
-    const provider = capabilities.cors?.providers.hono
-    if (!provider) throw new Error('missing provider')
-    const original = provider.runtimes
-    provider.runtimes = []
-    try {
-      const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
-
-      expect(result.code).toBe(2)
-      expect(result.stderr).toContain('not supported on runtime')
-    } finally {
-      provider.runtimes = original
+    const registry: CapabilityRegistry = {
+      cors: { kind: 'middleware', providers: { hono: { ...honoProvider, runtimes: [] } } },
     }
+
+    const result = await runCli(['kivo', 'add', 'cors', '--provider', 'hono'], {
+      cwd: root,
+      capabilities: registry,
+    })
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('not supported on runtime')
   })
 
   it('requires a capability', async () => {
@@ -287,31 +293,39 @@ describe('kivo add validation', () => {
 describe('swapping providers', () => {
   it('swaps through the plan and conflicts on edited files', async () => {
     const root = await makeProject()
-    const cors = capabilities.cors
-    const hono = cors?.providers.hono
-    if (!cors || !hono) throw new Error('missing cors')
-    cors.providers.other = {
-      ...hono,
-      middleware: { ...hono.middleware, call: 'cors({ origin: "x" })' },
+    const registry: CapabilityRegistry = {
+      cors: {
+        kind: 'middleware',
+        providers: {
+          hono: honoProvider,
+          other: {
+            ...honoProvider,
+            middleware: { ...honoProvider.middleware, call: 'cors({ origin: "x" })' },
+          },
+        },
+      },
     }
-    try {
-      await kivo(root, 'add', 'cors', '--provider', 'hono')
-      const dry = await kivo(root, 'add', 'cors', '--provider', 'other', '--dry-run')
-      expect(dry.code).toBe(0)
-      expect(dry.stdout).toContain('would swap cors from hono to other')
-      expect(dry.stdout).toContain(`update ${MIDDLEWARE}`)
+    const add = (provider: string, ...flags: string[]) =>
+      runCli(['kivo', 'add', 'cors', '--provider', provider, ...flags], {
+        cwd: root,
+        capabilities: registry,
+      })
 
-      const swapped = await kivo(root, 'add', 'cors', '--provider', 'other')
-      expect(swapped.code).toBe(0)
-      expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
+    await add('hono')
+    const dry = await add('other', '--dry-run')
+    expect(dry.code).toBe(0)
+    expect(dry.stdout).toContain('would swap cors from hono to other')
+    expect(dry.stdout).toContain(`update ${MIDDLEWARE}`)
 
-      await append(join(root, MIDDLEWARE), '// mine\n')
-      const blocked = await kivo(root, 'add', 'cors', '--provider', 'hono')
-      expect(blocked.code).toBe(3)
-      expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
-    } finally {
-      delete cors.providers.other
-    }
+    const swapped = await add('other')
+    expect(swapped.code).toBe(0)
+    expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
+    expect(await readFile(join(root, MIDDLEWARE), 'utf8')).toContain('cors({ origin: "x" })')
+
+    await append(join(root, MIDDLEWARE), '// mine\n')
+    const blocked = await add('hono')
+    expect(blocked.code).toBe(3)
+    expect((await manifestOf(root)).capabilities.cors.provider).toBe('other')
   })
 })
 

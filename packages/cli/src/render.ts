@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto'
-import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
+import {
+  type CapabilityRegistry,
+  MIDDLEWARE_PATH,
+  renderMiddlewareRegistry,
+} from './capabilities.js'
 import type { Manifest } from './manifest.js'
 import {
   ownedUseCases,
@@ -287,7 +291,10 @@ function renderRegistryExpression(names: string[]): string {
   return `${head}\n${names.map((name) => renderRoute(name, '  ')).join('\n')}`
 }
 
-export function renderManifestFiles(manifest: Manifest): Record<string, string> {
+export function renderManifestFiles(
+  manifest: Manifest,
+  registry?: CapabilityRegistry,
+): Record<string, string> {
   const files: Record<string, string> = {}
   for (const [module, entry] of Object.entries(manifest.modules)) {
     const owned = entry.resource ? resourceNames(module, entry.resource) : undefined
@@ -317,7 +324,7 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
     }
   }
   files[REGISTRY_PATH] = renderRegistry(manifest)
-  files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest)
+  files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest, registry)
   return files
 }
 
