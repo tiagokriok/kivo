@@ -43,6 +43,7 @@ function manifestWith(
     runtime: 'cloudflare-workers',
     validation,
     modules: {},
+    capabilities: {},
     files: {},
   }
   const resource = addResource(base, name, { entity, validation, tests, crud })

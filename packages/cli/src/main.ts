@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
+import { addCapability, promptProvider, requireCapability } from './add.js'
 import { createMain } from './create.js'
 import {
   type EditedConflict,
@@ -36,6 +37,7 @@ Commands:
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
+  add <capability> [--provider <name>]   (capabilities: cors)
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -71,6 +73,7 @@ const options = {
   port: { type: 'string' },
   entity: { type: 'string' },
   validation: { type: 'string' },
+  provider: { type: 'string' },
   'no-tests': { type: 'boolean' },
   crud: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -127,6 +130,7 @@ const handlers: Record<string, Handler> = {
   g: (parsed, io) => runGenerator(parsed, io, 'generate'),
   remove: (parsed, io) => runGenerator(parsed, io, 'remove'),
   set: runSet,
+  add: runAdd,
 }
 
 async function run(parsed: Parsed, io: CliIo): Promise<Result> {
@@ -167,6 +171,7 @@ async function runGenerator(
   if (values.uses !== undefined && kind !== 'use-case') {
     throw new UsageError('--uses is only valid for use-case')
   }
+  if (values.provider !== undefined) throw new UsageError('--provider is only valid for add')
   if (values.port !== undefined && kind !== 'adapter') {
     throw new UsageError('--port is only valid for adapter')
   }
@@ -200,22 +205,40 @@ async function runGenerator(
             ),
           } as const)
   const { root, manifest } = await findProject(io.cwd)
-  const notes: string[] = []
-  const state = { diffsShown: false }
-  const generateOptions = {
-    dryRun: Boolean(values['dry-run']),
-    force: Boolean(values.force),
-    confirm: (edited: EditedConflict[]) =>
-      confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
-  }
+  const session = newSession(parsed, io)
   const { changes, snippet, message } = await plan(
     root,
     manifest,
     request,
     action,
-    generateOptions,
+    session.options,
     io,
   )
+  return conclude(parsed, io, root, session, changes, { snippet, message })
+}
+
+function newSession(parsed: Parsed, io: CliIo) {
+  const { values } = parsed
+  const notes: string[] = []
+  const state = { diffsShown: false }
+  const options: GenerateOptions = {
+    dryRun: Boolean(values['dry-run']),
+    force: Boolean(values.force),
+    confirm: (edited: EditedConflict[]) =>
+      confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
+  }
+  return { notes, state, options }
+}
+
+async function conclude(
+  parsed: Parsed,
+  io: CliIo,
+  root: string,
+  { notes, state }: ReturnType<typeof newSession>,
+  changes: PlannedChange[],
+  extra: { snippet?: string; message?: string },
+): Promise<Result> {
+  const { values } = parsed
   const conflicts = changes.filter((change) => change.type === 'conflict')
   const errors = [
     ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
@@ -239,7 +262,32 @@ async function runGenerator(
     const failed = await runTypecheck(root, io)
     if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
   }
-  return { code: ExitCode.ok, changes, errors, snippet, message }
+  return { code: ExitCode.ok, changes, errors, ...extra }
+}
+
+async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
+  const { values, positionals } = parsed
+  const [, name, ...extra] = positionals
+  if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
+  for (const flag of ['uses', 'port', 'entity', 'validation', 'no-tests', 'crud'] as const) {
+    if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for add`)
+  }
+  requireCapability(name)
+  const { root, manifest } = await findProject(io.cwd)
+  const capability = name as string
+  const provider =
+    values.provider ??
+    (await promptProvider(capability, manifest.runtime, !values.json && !values.yes, io))
+  const session = newSession(parsed, io)
+  const { changes, message } = await addCapability(
+    root,
+    manifest,
+    capability,
+    provider,
+    session.options,
+    io,
+  )
+  return conclude(parsed, io, root, session, changes, { message })
 }
 
 async function plan(
@@ -278,6 +326,7 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'port',
     'entity',
     'validation',
+    'provider',
     'no-tests',
     'crud',
   ] as const) {

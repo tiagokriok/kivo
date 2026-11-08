@@ -59,7 +59,11 @@ describe('create-kivo with defaults', () => {
       runtime: 'cloudflare-workers',
       validation: 'zod',
       modules: {},
+      capabilities: {},
       files: {
+        'src/middleware.generated.ts': hashContents(
+          await readFile(join(cwd, 'my-api/src/middleware.generated.ts'), 'utf8'),
+        ),
         'src/modules.generated.ts': hashContents(
           await readFile(join(cwd, 'my-api/src/modules.generated.ts'), 'utf8'),
         ),

@@ -58,11 +58,13 @@ With `--json` stdout is always one JSON object, also on failure:
       "resource": { "entity": "Products", "validation": "zod", "tests": true, "crud": true }
     }
   },
+  "capabilities": { "cors": { "provider": "hono" } },
   "files": { "src/modules/products/products.module.ts": "sha256:..." }
 }
 ```
 
 - `modules`: inputs per module (ports, use cases with their `uses`, adapters with their `port`, controllers). `resource` appears only for `g resource` modules.
+- `capabilities`: installed capabilities by name, each with its `provider` and optional `options`. Optional in old manifests (defaults to `{}`).
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -120,6 +122,7 @@ demo/
 │   ├── env.ts                             bindings type (runtime-specific)
 │   ├── app.ts                             Hono app, /health, mounts modules
 │   ├── app.test.ts
+│   ├── middleware.generated.ts            managed registry of installed middleware (kivo add)
 │   ├── modules.generated.ts               managed registry, exports AppType
 │   └── modules/
 │       ├── products/                      g resource --crud

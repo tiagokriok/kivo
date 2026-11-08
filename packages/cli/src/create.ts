@@ -109,6 +109,7 @@ export async function createMain(
       runtime: 'cloudflare-workers',
       validation,
       modules: {},
+      capabilities: {},
       files: {},
     } satisfies Manifest
 

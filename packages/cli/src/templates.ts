@@ -1,3 +1,4 @@
+import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
 import { MANIFEST_PATH, type Manifest } from './manifest.js'
 import { hashContents, REGISTRY_PATH, renderRegistry } from './render.js'
 import { compatibilityDate, versions } from './versions.js'
@@ -100,9 +101,10 @@ export default app
 
 const appTs = () => `import { Hono } from 'hono'
 import type { AppEnv } from './env'
+import { applyMiddleware } from './middleware.generated'
 import { modules } from './modules.generated'
 
-export const app = new Hono<AppEnv>()
+export const app = applyMiddleware(new Hono<AppEnv>())
   .route('/', modules)
   .get('/health', (c) => c.json({ status: 'ok' }))
 
@@ -124,9 +126,14 @@ describe('GET /health', () => {
 
 export function renderStarter(options: StarterOptions): Record<string, string> {
   const registry = renderRegistry(options.manifest)
+  const middleware = renderMiddlewareRegistry(options.manifest)
   const manifest = {
     ...options.manifest,
-    files: { ...options.manifest.files, [REGISTRY_PATH]: hashContents(registry) },
+    files: {
+      ...options.manifest.files,
+      [REGISTRY_PATH]: hashContents(registry),
+      [MIDDLEWARE_PATH]: hashContents(middleware),
+    },
   }
   return {
     [MANIFEST_PATH]: json(manifest),
@@ -142,5 +149,6 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
     'src/env.ts': envTs(),
     'src/index.ts': indexTs(),
     [REGISTRY_PATH]: registry,
+    [MIDDLEWARE_PATH]: middleware,
   }
 }

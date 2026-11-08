@@ -159,6 +159,37 @@ describe('users controller', () => {
     expect(tested.stdout).toContain('2 passed')
   })
 
+  it('adds cors and serves its headers via app.request()', { timeout: 120_000 }, async () => {
+    const added = await runCli(['kivo', 'add', 'cors', '--provider', 'hono'], { cwd: app })
+    expect(added.code).toBe(0)
+    await writeFile(
+      join(app, 'src', 'cors.test.ts'),
+      `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+
+describe('cors', () => {
+  it('sets the allow-origin header', async () => {
+    const response = await app.request('/health', { headers: { Origin: 'https://example.com' } })
+    expect(response.headers.get('access-control-allow-origin')).toBe('*')
+  })
+
+  it('answers preflight requests', async () => {
+    const response = await app.request('/health', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'GET' },
+    })
+    expect(response.status).toBe(204)
+    expect(response.headers.get('access-control-allow-methods')).toContain('GET')
+  })
+})
+`,
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).toContain('4 passed')
+  })
+
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {
     const port = await freePort()
     const inspectorPort = await freePort()

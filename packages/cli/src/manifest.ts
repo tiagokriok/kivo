@@ -22,6 +22,12 @@ export const manifestSchema = z.object({
         .optional(),
     }),
   ),
+  capabilities: z
+    .record(
+      z.string(),
+      z.object({ provider: z.string(), options: z.record(z.string(), z.unknown()).optional() }),
+    )
+    .default({}),
   files: z.record(z.string(), z.string()),
 })
 

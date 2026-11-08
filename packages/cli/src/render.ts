@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
 import type { Manifest } from './manifest.js'
 import {
   ownedUseCases,
@@ -316,6 +317,7 @@ export function renderManifestFiles(manifest: Manifest): Record<string, string> 
     }
   }
   files[REGISTRY_PATH] = renderRegistry(manifest)
+  files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest)
   return files
 }
 

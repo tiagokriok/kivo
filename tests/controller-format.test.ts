@@ -30,6 +30,7 @@ function manifestWith(name: string): Manifest {
     runtime: 'cloudflare-workers',
     validation: 'zod',
     modules: {},
+    capabilities: {},
     files: {},
   }
   return addController(addModule(base, name), name)
