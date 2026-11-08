@@ -86,8 +86,8 @@ export async function applyGenerated(
   await assertWithinRoot(root, Object.keys(prev.files))
   await assertNoDrift(root, prev.files, targets)
   const next = { ...withChange, files: { ...withChange.files } }
-  const before = renderManifestFiles(prev)
-  const after = renderManifestFiles(next)
+  const before = renderManifestFiles(prev, io.capabilities)
+  const after = renderManifestFiles(next, io.capabilities)
   const raw = Object.fromEntries(
     Object.entries(after).filter(
       ([path, contents]) => before[path] !== contents || targets.includes(path),

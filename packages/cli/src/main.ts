@@ -272,7 +272,7 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
   for (const flag of ['uses', 'port', 'entity', 'validation', 'no-tests', 'crud'] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for add`)
   }
-  requireCapability(name)
+  requireCapability(name, io.capabilities)
   const { root, manifest } = await findProject(io.cwd)
   const capability = name as string
   const provider =
