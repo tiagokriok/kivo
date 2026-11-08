@@ -3,6 +3,7 @@ import { generateModule, validateModuleName } from './generate.js'
 import { type CliIo, ExitCode, UsageError } from './io.js'
 import type { PlannedChange } from './plan.js'
 import { findProject } from './project.js'
+import { runTypecheck } from './verify.js'
 
 const usage = `kivo <command>
 
@@ -11,6 +12,7 @@ Commands:
 
 Options:
   --dry-run  Print the plan, write nothing
+  --verify   Run the project typecheck after applying (exit 5 on failure)
   --json     Print { ok, code, changes, errors } as JSON
   --help     Show this help
 `
@@ -20,6 +22,7 @@ type Result = { code: number; changes: PlannedChange[]; errors: string[]; help?:
 const options = {
   'dry-run': { type: 'boolean' },
   json: { type: 'boolean' },
+  verify: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -70,13 +73,14 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
     const moduleName = validateModuleName(name)
     const { root, manifest } = await findProject(io.cwd)
-    const changes = await generateModule(root, manifest, moduleName, Boolean(values['dry-run']))
+    const changes = await generateModule(root, manifest, moduleName, Boolean(values['dry-run']), io)
     const conflicts = changes.filter((change) => change.type === 'conflict')
-    return {
-      code: conflicts.length > 0 ? ExitCode.conflict : ExitCode.ok,
-      changes,
-      errors: conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
+    const errors = conflicts.map((change) => `conflict ${change.path}: ${change.reason}`)
+    if (conflicts.length > 0) return { code: ExitCode.conflict, changes, errors }
+    if (values.verify && !values['dry-run'] && !(await runTypecheck(root, io))) {
+      return { code: ExitCode.verify, changes, errors: ['typecheck failed'] }
     }
+    return { code: ExitCode.ok, changes, errors }
   } catch (error) {
     return failure(error)
   }

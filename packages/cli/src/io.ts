@@ -10,6 +10,12 @@ export type Exec = (
   options: { cwd: string; inherit?: boolean },
 ) => Promise<ExecResult>
 
+export type Fs = {
+  readFile(path: string): Promise<string>
+  writeFile(path: string, contents: string): Promise<void>
+  rename(from: string, to: string): Promise<void>
+}
+
 export type CliIo = {
   cwd: string
   isTTY: boolean
@@ -18,6 +24,7 @@ export type CliIo = {
   stderr: CliWriter
   env?: Record<string, string | undefined>
   exec?: Exec
+  fs?: Partial<Fs>
 }
 
 export const ExitCode = {
@@ -25,6 +32,7 @@ export const ExitCode = {
   unexpected: 1,
   usage: 2,
   conflict: 3,
+  verify: 5,
 } as const
 
 export class UsageError extends Error {}
