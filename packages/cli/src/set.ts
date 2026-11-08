@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import { readPackageJson } from './fs-utils.js'
 import { type CliIo, UsageError } from './io.js'
-import { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
+import { MANIFEST_PATH, type Manifest, manifestSchema, runtimes } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { applyPlan } from './project.js'
 import { hashContents } from './render.js'
@@ -17,6 +17,18 @@ export function parseValidation(value: string | undefined): z.infer<typeof valid
       value === undefined
         ? 'missing validation value (expected: zod, none)'
         : `invalid validation "${value}" (expected: zod, none)`,
+    )
+  }
+  return parsed.data
+}
+
+export function parseRuntime(value: string | undefined): Manifest['runtime'] {
+  const parsed = runtimes.safeParse(value)
+  if (!parsed.success) {
+    throw new UsageError(
+      value === undefined
+        ? 'missing runtime value (expected: cloudflare-workers, node)'
+        : `invalid runtime "${value}" (expected: cloudflare-workers, node)`,
     )
   }
   return parsed.data

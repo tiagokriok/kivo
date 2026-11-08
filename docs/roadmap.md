@@ -11,7 +11,7 @@
   - The project runtime, recorded in the manifest, filters which providers are available.
 - **Runtimes:** `cloudflare-workers` (shipped), `node` (shipped), `bun`, `deno`.
   - The runtime is chosen in `kivo create` with a prompt or `--runtime`.
-  - `kivo set runtime <x>` regenerates only the edge files (`index.ts`, `env.ts`, runtime configs) and warns about adapters that are incompatible with the new runtime.
+  - `kivo set runtime <x>` (shipped) regenerates only the edge files (`index.ts`, `env.ts`, runtime configs) and runtime-dependent capability files, prints hints for `package.json`, `tsconfig.json`, `biome.json` and `.gitignore`, and warns about adapters that are incompatible with the new runtime.
   - Docker, VPS and droplets are deploy targets, not runtimes: `kivo add deploy --provider docker|fly|...`.
 - **Delivery:** one tracer-bullet issue per capability with one provider. Each extra provider is its own issue. The first provider of each capability works on both Workers and Node.
 

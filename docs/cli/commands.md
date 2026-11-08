@@ -5,6 +5,7 @@ kivo create <name> [options]             see create-kivo.md
 kivo generate <kind> <name> [options]    alias: kivo g
 kivo remove module <name>
 kivo set validation <zod|none>
+kivo set runtime <cloudflare-workers|node>
 kivo add <capability> [--provider <name>]
 ```
 
@@ -16,7 +17,7 @@ kivo add <capability> [--provider <name>]
 | --- | --- |
 | `--dry-run` | Print the plan, write nothing. Output uses the same `create`/`update`/`delete`/`skip` lines. |
 | `--verify` | After applying, run `<pm> run typecheck`. Failure exits `5`, nothing is rolled back. Ignored with `--dry-run`. Not valid for `set`. |
-| `--force` | Overwrite generated files that you edited, after showing the diff and asking to confirm. Not valid for `set`. |
+| `--force` | Overwrite generated files that you edited, after showing the diff and asking to confirm. Not valid for `set validation`. |
 | `--yes` | Skip the `--force` confirmation. Required for overwrites with `--json` or without a TTY. |
 | `--json` | Machine output, see [reference](reference.md#json-envelope). |
 | `--help`, `-h` | Print usage. |
@@ -123,6 +124,29 @@ kivo set validation none
 ```
 
 Updates `validation` in the manifest. Affects future generation only, existing code is untouched. Prints an install hint (`<pm> add zod @hono/zod-validator`) when switching to `zod`, or a note that unused zod dependencies can be removed when switching to `none`. Supports `--dry-run` and `--json`.
+
+## set runtime
+
+```bash
+kivo set runtime node
+kivo set runtime cloudflare-workers
+```
+
+Switches the project runtime. Updates `runtime` in the manifest, then plans the files that depend on it:
+
+- `src/env.ts`, `src/index.ts` and `wrangler.jsonc` (created on `cloudflare-workers`, deleted on `node`). Projects created before these were tracked are adopted: they count as unedited when they still match the starter for the old runtime.
+- Every installed capability file whose output differs per runtime: `src/config.ts`, `src/shared/middleware/cors.middleware.ts`, `src/shared/middleware/rate-limit.middleware.ts`, plus the registries. Unchanged files are skipped.
+
+Edited managed files conflict (exit `3`) and nothing is written. `--force` overwrites or deletes them after confirmation (`--yes` skips it). Same runtime is a no-op. Supports `--dry-run` and `--json`. `--verify` is rejected, because the project cannot typecheck until you apply the hints.
+
+Files Kivo writes once are never touched: `package.json`, `tsconfig.json`, `biome.json`, `.gitignore`, `worker-configuration.d.ts`. Kivo prints a hint for each change you need to make (also in the `--json` `hints` array):
+
+- dependencies to install and to remove (to `node`: `@hono/node-server`, `@types/node`, `esbuild`, `tsx`, drop `wrangler` and `@cloudflare/workers-types`; to `cloudflare-workers` the reverse). Packages already present are not listed.
+- `package.json` scripts (`dev`, `build`, `start` for node; `dev`, `deploy`, `cf-typegen`, `postinstall` for workers).
+- `tsconfig.json` `compilerOptions.types` and `include`, `biome.json` `files.includes`, `.gitignore`.
+- to `node`: delete `worker-configuration.d.ts`. To `cloudflare-workers`: run `<pm> run cf-typegen` after installing.
+
+Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`) produce a `warning:` on stderr and a `warnings` array in `--json`. Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`.
 
 ## add
 

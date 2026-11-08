@@ -12,20 +12,31 @@ const validationDependencies = ({ manifest }: StarterOptions) =>
     ? { '@hono/zod-validator': versions.honoZodValidator, zod: versions.zod }
     : {}
 
+export const workersScripts = {
+  dev: 'wrangler dev',
+  deploy: 'wrangler deploy',
+  typecheck: 'tsc --noEmit',
+  test: 'vitest run',
+  'cf-typegen': 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
+  postinstall: 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
+}
+
+export const nodeScripts = {
+  dev: 'tsx watch src/index.ts',
+  build:
+    'esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js',
+  start: 'node dist/index.js',
+  typecheck: 'tsc --noEmit',
+  test: 'vitest run',
+}
+
 const workersPackageJson = (options: StarterOptions) =>
   json({
     name: options.name,
     version: '0.0.0',
     private: true,
     type: 'module',
-    scripts: {
-      dev: 'wrangler dev',
-      deploy: 'wrangler deploy',
-      typecheck: 'tsc --noEmit',
-      test: 'vitest run',
-      'cf-typegen': 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
-      postinstall: 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
-    },
+    scripts: workersScripts,
     dependencies: { hono: versions.hono, ...validationDependencies(options) },
     devDependencies: {
       '@biomejs/biome': versions.biome,
@@ -42,14 +53,7 @@ const nodePackageJson = (options: StarterOptions) =>
     version: '0.0.0',
     private: true,
     type: 'module',
-    scripts: {
-      dev: 'tsx watch src/index.ts',
-      build:
-        'esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js',
-      start: 'node dist/index.js',
-      typecheck: 'tsc --noEmit',
-      test: 'vitest run',
-    },
+    scripts: nodeScripts,
     dependencies: {
       '@hono/node-server': versions.honoNodeServer,
       hono: versions.hono,
@@ -232,4 +236,12 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
     [MIDDLEWARE_PATH]: middleware,
     ...edgeFiles(options),
   }
+}
+
+const RUNTIME_FILES = ['src/env.ts', 'src/index.ts', 'wrangler.jsonc']
+
+export function runtimeFiles(options: StarterOptions): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(edgeFiles(options)).filter(([path]) => RUNTIME_FILES.includes(path)),
+  )
 }
