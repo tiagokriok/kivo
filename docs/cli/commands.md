@@ -130,6 +130,7 @@ Updates `validation` in the manifest. Affects future generation only, existing c
 kivo add cors --provider hono
 kivo add rate-limit --provider memory
 kivo add logger --provider console
+kivo add logger --provider pino
 ```
 
 Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, rate-limit.
@@ -138,7 +139,7 @@ Installs a capability through the plan/apply engine. Records `capabilities.<name
 | --- | --- | --- |
 | `cors` | `hono` | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
 | `config` | `zod` | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
-| `logger` | `console` | Shared `Logger` port, JSON console adapter and request-logging middleware. Both runtimes. See below. |
+| `logger` | `console`, `pino` (node only) | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
 | `rate-limit` | `memory` | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 
 ### logger
@@ -150,6 +151,8 @@ Installs a capability through the plan/apply engine. Records `capabilities.<name
 - `src/shared/middleware/logger.middleware.ts`: `requestLogger(logger)` logs `info` `request` with `method`, `path`, `status` and `durationMs` after the handler. It is registered first in `src/middleware.generated.ts`.
 
 Uses web standards only (`console`, `performance.now`, `Date`), so it runs on `cloudflare-workers` and `node`. Swapping providers removes the old adapter and keeps the port.
+
+`kivo add logger --provider pino` (node only, exit `2` on `cloudflare-workers`) generates the same port and middleware plus `src/shared/adapters/pino-logger.adapter.ts`: `createPinoLogger()` writes pino JSON lines to stdout with the same shape as the console adapter (`level` as a label, `message`, ISO `time`). `Error` values under `err` or `error` use pino standard serializers (`type`, `message`, `stack`). Level comes from `LOG_LEVEL` (default `info`). Prints the hint `install: <pm> add pino` until `pino` is in `package.json`.
 
 Common behavior:
 

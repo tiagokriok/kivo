@@ -240,6 +240,68 @@ describe('logger', () => {
       expect(tested.stdout).not.toContain('failed')
     })
 
+    it('swaps logger to pino and logs structured request and error lines', {
+      timeout: 180_000,
+    }, async () => {
+      await run('npm', ['install', '--no-audit', '--no-fund', 'pino@10.4.0'], { cwd: app, env })
+      const swapped = await runCli(['kivo', 'add', 'logger', '--provider', 'pino'], { cwd: app })
+      expect(swapped.code, swapped.stderr).toBe(0)
+      expect(existsSync(join(app, 'src/shared/adapters/console-logger.adapter.ts'))).toBe(false)
+      expect(existsSync(join(app, 'src/shared/ports/logger.port.ts'))).toBe(true)
+      await rm(join(app, 'src', 'logger.test.ts'))
+      await writeFile(
+        join(app, 'src', 'pino-logger.test.ts'),
+        `import { describe, expect, it, vi } from 'vitest'
+import { app } from './app'
+import { createPinoLogger } from './shared/adapters/pino-logger.adapter'
+
+const capture = () => {
+  const lines: Record<string, unknown>[] = []
+  const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    for (const line of String(chunk).split('\\n')) {
+      if (line.startsWith('{')) lines.push(JSON.parse(line))
+    }
+    return true
+  })
+  return { lines, restore: () => spy.mockRestore() }
+}
+
+describe('pino logger', () => {
+  it('logs one JSON line per request', async () => {
+    const out = capture()
+    await app.request('/health')
+    out.restore()
+    expect(out.lines).toHaveLength(1)
+    expect(out.lines[0]).toMatchObject({
+      level: 'info',
+      message: 'request',
+      method: 'GET',
+      path: '/health',
+      status: 200,
+    })
+    expect(typeof out.lines[0]?.time).toBe('string')
+    expect(Number.isNaN(Date.parse(out.lines[0]?.time as string))).toBe(false)
+  })
+
+  it('serializes errors with pino std serializers', () => {
+    const out = capture()
+    createPinoLogger().error('boom', { err: new TypeError('bad') })
+    out.restore()
+    expect(out.lines[0]).toMatchObject({
+      level: 'error',
+      message: 'boom',
+      err: { type: 'TypeError', message: 'bad', stack: expect.any(String) },
+    })
+  })
+})
+`,
+      )
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+    })
+
     it('adds rate-limit with cors, config and logger installed and answers 429 past the limit', {
       timeout: 180_000,
     }, async () => {

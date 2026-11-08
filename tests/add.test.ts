@@ -709,3 +709,100 @@ describe('console logger adapter behavior', () => {
     expect(typeof entry.time).toBe('string')
   })
 })
+
+const PINO_ADAPTER = 'src/shared/adapters/pino-logger.adapter.ts'
+const nodeProject = async () => {
+  const cwd = await makeTempDir()
+  await runCli(
+    ['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git', '--runtime', 'node'],
+    { cwd },
+  )
+  return join(cwd, 'my-api')
+}
+
+describe('kivo add logger --provider pino', () => {
+  it('is node only and depends on pino', () => {
+    const pino = capabilities.logger?.providers.pino
+    expect(pino?.runtimes).toEqual(['node'])
+    expect(pino?.dependencies).toEqual(['pino'])
+  })
+
+  it('exits 2 on cloudflare-workers and writes nothing', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'pino')
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('provider "pino" for logger is not supported on runtime')
+    expect(existsSync(join(root, PINO_ADAPTER))).toBe(false)
+    expect((await manifestOf(root)).capabilities).toEqual({})
+  })
+
+  it('generates the adapter on node, wires the registry and hints the install', async () => {
+    const root = await nodeProject()
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'pino', '--json')
+
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.json).toMatchObject({ hints: expect.arrayContaining(['install: npm add pino']) })
+    for (const path of [LOGGER_FILES[0], PINO_ADAPTER, LOGGER_FILES[2]]) {
+      expect(existsSync(join(root, path as string))).toBe(true)
+    }
+    const registry = await readFile(join(root, MIDDLEWARE), 'utf8')
+    expect(registry).toContain('app.use(requestLogger(createPinoLogger()))')
+    expect(registry).toContain("from './shared/adapters/pino-logger.adapter'")
+    expect((await manifestOf(root)).capabilities.logger).toEqual({ provider: 'pino' })
+  })
+
+  it('prints the install hint in text mode', async () => {
+    const root = await nodeProject()
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'pino')
+
+    expect(result.stdout).toContain('install: npm add pino')
+  })
+
+  it('swaps console to pino and back through the plan, keeping the port', async () => {
+    const root = await nodeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'console')
+
+    const toPino = await kivo(root, 'add', 'logger', '--provider', 'pino')
+    expect(toPino.code, toPino.stderr).toBe(0)
+    expect(toPino.stdout).toContain(`delete ${LOGGER_FILES[1]}`)
+    expect(existsSync(join(root, LOGGER_FILES[1] as string))).toBe(false)
+    expect(existsSync(join(root, LOGGER_FILES[0] as string))).toBe(true)
+
+    const toConsole = await kivo(root, 'add', 'logger', '--provider', 'console')
+    expect(toConsole.code, toConsole.stderr).toBe(0)
+    expect(toConsole.stdout).toContain(`delete ${PINO_ADAPTER}`)
+    expect(existsSync(join(root, LOGGER_FILES[1] as string))).toBe(true)
+  })
+
+  it('an edited pino adapter conflicts on swap with exit 3', async () => {
+    const root = await nodeProject()
+    await kivo(root, 'add', 'logger', '--provider', 'pino')
+    await append(join(root, PINO_ADAPTER), '// mine\n')
+
+    const result = await kivo(root, 'add', 'logger', '--provider', 'console')
+
+    expect(result.code).toBe(3)
+  })
+
+  it('adapter template is byte-identical to biome format', async () => {
+    const files =
+      capabilities.logger?.providers.pino?.files?.({ ...baseManifest, runtime: 'node' }) ?? {}
+    const dir = await makeTempDir()
+    await writeFile(
+      join(dir, 'biome.json'),
+      JSON.stringify({
+        formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+        javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+      }),
+    )
+    const file = join(dir, 'file.ts')
+    await writeFile(file, files[PINO_ADAPTER] ?? '')
+
+    await expect(run(biome, ['format', '--config-path', dir, file])).resolves.toBeDefined()
+    expect(files[PINO_ADAPTER]).toContain('createPinoLogger')
+  })
+})

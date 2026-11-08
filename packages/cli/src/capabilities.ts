@@ -6,6 +6,8 @@ import {
   LOGGER_PORT_PATH,
   loggerMiddlewareFile,
   loggerPortFile,
+  PINO_LOGGER_ADAPTER_PATH,
+  pinoLoggerAdapterFile,
 } from './logger-templates.js'
 import type { Manifest } from './manifest.js'
 import {
@@ -186,6 +188,22 @@ export const capabilities: CapabilityRegistry = {
         files: () => ({
           [LOGGER_PORT_PATH]: loggerPortFile(),
           [LOGGER_ADAPTER_PATH]: consoleLoggerAdapterFile(),
+          [LOGGER_MIDDLEWARE_PATH]: loggerMiddlewareFile(),
+        }),
+      },
+      pino: {
+        runtimes: ['node'],
+        dependencies: ['pino'],
+        middleware: {
+          imports: [
+            "import { createPinoLogger } from './shared/adapters/pino-logger.adapter'",
+            "import { requestLogger } from './shared/middleware/logger.middleware'",
+          ],
+          call: 'requestLogger(createPinoLogger())',
+        },
+        files: () => ({
+          [LOGGER_PORT_PATH]: loggerPortFile(),
+          [PINO_LOGGER_ADAPTER_PATH]: pinoLoggerAdapterFile(),
           [LOGGER_MIDDLEWARE_PATH]: loggerMiddlewareFile(),
         }),
       },

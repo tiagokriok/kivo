@@ -1,5 +1,6 @@
 export const LOGGER_PORT_PATH = 'src/shared/ports/logger.port.ts'
 export const LOGGER_ADAPTER_PATH = 'src/shared/adapters/console-logger.adapter.ts'
+export const PINO_LOGGER_ADAPTER_PATH = 'src/shared/adapters/pino-logger.adapter.ts'
 export const LOGGER_MIDDLEWARE_PATH = 'src/shared/middleware/logger.middleware.ts'
 
 export const loggerPortFile =
@@ -51,6 +52,27 @@ function serialize(level: LogLevel, message: string, fields?: LogFields): string
 export function createConsoleLogger(): Logger {
   const write = (level: LogLevel) => (message: string, fields?: LogFields) => {
     console[level](serialize(level, message, fields))
+  }
+  return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') }
+}
+`
+
+export const pinoLoggerAdapterFile = (): string => `import pino from 'pino'
+import type { LogFields, Logger, LogLevel } from '../ports/logger.port'
+
+export function createPinoLogger(): Logger {
+  const instance = pino(
+    {
+      level: process.env.LOG_LEVEL ?? 'info',
+      messageKey: 'message',
+      timestamp: pino.stdTimeFunctions.isoTime,
+      formatters: { level: (label) => ({ level: label }) },
+      serializers: { err: pino.stdSerializers.err, error: pino.stdSerializers.err },
+    },
+    process.stdout,
+  )
+  const write = (level: LogLevel) => (message: string, fields?: LogFields) => {
+    instance[level](fields ?? {}, message)
   }
   return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') }
 }
