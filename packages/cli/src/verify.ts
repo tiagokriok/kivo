@@ -10,7 +10,7 @@ const lockfiles = [
   ['bun.lockb', 'bun'],
 ] as const
 
-async function detectPackageManager(root: string): Promise<string> {
+export async function detectPackageManager(root: string): Promise<string> {
   const declared = (await readPackageJson(root))?.packageManager?.split('@')[0]
   if (declared && managers.includes(declared)) return declared
   for (const [file, manager] of lockfiles) {

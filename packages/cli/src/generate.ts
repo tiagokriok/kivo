@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
-import { forceEdited, type PlannedChange, planChanges } from './plan.js'
+import { forceEdited, type PlannedChange, planChanges, planDeletes } from './plan.js'
 import { applyPlan, readIfExists } from './project.js'
 import {
   adapterFilePath,
@@ -91,19 +91,32 @@ async function applyGenerated(
     ),
   )
   const paths = Object.keys(raw)
-  await assertWithinRoot(root, paths)
-  const rendered = await formatRendered(await detectFormatter(root), root, raw, io)
-  const reads = await Promise.all(paths.map((path) => readIfExists(join(root, path))))
-  const disk = Object.fromEntries(paths.map((path, index) => [path, reads[index] ?? null]))
+  const goneRaw = Object.fromEntries(Object.entries(before).filter(([path]) => !(path in after)))
+  const removed = [
+    ...new Set([
+      ...Object.keys(goneRaw),
+      ...Object.keys(prev.files).filter((path) => !(path in next.files)),
+    ]),
+  ]
+  await assertWithinRoot(root, [...paths, ...removed])
+  const formatter = await detectFormatter(root)
+  const rendered = await formatRendered(formatter, root, raw, io)
+  const goneRendered = await formatRendered(formatter, root, goneRaw, io)
+  const readPaths = [...paths, ...removed]
+  const reads = await Promise.all(readPaths.map((path) => readIfExists(join(root, path))))
+  const disk = Object.fromEntries(readPaths.map((path, index) => [path, reads[index] ?? null]))
   const soft = options.force ? [] : softPaths
   const softSkipped: string[] = []
-  let changes = planChanges(rendered, prev.files, disk).map((change): PlannedChange => {
-    if (change.type === 'conflict' && change.edited && soft.includes(change.path)) {
-      softSkipped.push(change.path)
-      return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
-    }
-    return change
-  })
+  let changes = [
+    ...planChanges(rendered, prev.files, disk).map((change): PlannedChange => {
+      if (change.type === 'conflict' && change.edited && soft.includes(change.path)) {
+        softSkipped.push(change.path)
+        return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
+      }
+      return change
+    }),
+    ...planDeletes(removed, prev.files, disk, goneRendered),
+  ]
   for (const change of changes) {
     if (change.type === 'skip' && !next.files[change.path]) {
       next.files[change.path] = hashContents(rendered[change.path] ?? '')
@@ -135,6 +148,33 @@ export async function generateModule(
     manifest,
     addModule(manifest, name),
     targets,
+    options,
+    io,
+  )
+  return changes
+}
+
+export async function removeModule(
+  root: string,
+  manifest: Manifest,
+  name: string,
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<PlannedChange[]> {
+  if (!Object.hasOwn(manifest.modules, name)) {
+    throw new UsageError(`module "${name}" not found`)
+  }
+  const prefix = `src/modules/${name}/`
+  const owned = Object.keys(manifest.files).filter((path) => path.startsWith(prefix))
+  const { [name]: _removed, ...modules } = manifest.modules
+  const files = Object.fromEntries(
+    Object.entries(manifest.files).filter(([path]) => !owned.includes(path)),
+  )
+  const { changes } = await applyGenerated(
+    root,
+    manifest,
+    { ...manifest, modules, files },
+    [REGISTRY_PATH, ...owned],
     options,
     io,
   )
