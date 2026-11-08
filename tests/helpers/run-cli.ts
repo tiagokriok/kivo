@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream'
+import type { Exec, ExecResult } from '../../packages/cli/src/io.js'
 import { main as kivoMain } from '../../packages/cli/src/main.js'
 import { main as createKivoMain } from '../../packages/create-kivo/src/main.js'
 
@@ -6,13 +7,18 @@ export type RunCliOptions = {
   cwd: string
   isTTY?: boolean
   stdin?: Readable
+  env?: Record<string, string | undefined>
+  exec?: (cmd: string, args: string[], cwd: string) => ExecResult | undefined
 }
+
+export type ExecCall = { cmd: string; args: string[]; cwd: string }
 
 export type RunCliResult = {
   code: number
   stdout: string
   stderr: string
   json?: unknown
+  calls: ExecCall[]
 }
 
 const mains = { kivo: kivoMain, 'create-kivo': createKivoMain }
@@ -26,15 +32,22 @@ export async function runCli(argv: string[], options: RunCliOptions): Promise<Ru
   const append = (stream: keyof typeof output, chunk: string) => {
     output[stream] += chunk
   }
+  const calls: ExecCall[] = []
+  const exec: Exec = async (cmd, args, { cwd }) => {
+    calls.push({ cmd, args, cwd })
+    return options.exec?.(cmd, args, cwd) ?? { code: 0, stdout: '' }
+  }
   const code = await main(args, {
     cwd: options.cwd,
     isTTY: options.isTTY ?? false,
     stdin: options.stdin,
+    env: options.env ?? {},
+    exec,
     stdout: { write: (chunk) => append('stdout', chunk) },
     stderr: { write: (chunk) => append('stderr', chunk) },
   })
 
-  return { code, ...output, json: tryParse(output.stdout) }
+  return { code, ...output, calls, json: tryParse(output.stdout) }
 }
 
 function tryParse(text: string): unknown {
