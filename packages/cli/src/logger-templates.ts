@@ -57,10 +57,11 @@ export function createConsoleLogger(): Logger {
 }
 `
 
-export const pinoLoggerAdapterFile = (): string => `import pino from 'pino'
+export const pinoLoggerAdapterFile =
+  (): string => `import pino, { type DestinationStream } from 'pino'
 import type { LogFields, Logger, LogLevel } from '../ports/logger.port'
 
-export function createPinoLogger(): Logger {
+export function createPinoLogger(destination?: DestinationStream): Logger {
   const instance = pino(
     {
       level: process.env.LOG_LEVEL ?? 'info',
@@ -69,7 +70,7 @@ export function createPinoLogger(): Logger {
       formatters: { level: (label) => ({ level: label }) },
       serializers: { err: pino.stdSerializers.err, error: pino.stdSerializers.err },
     },
-    process.stdout,
+    destination,
   )
   const write = (level: LogLevel) => (message: string, fields?: LogFields) => {
     instance[level](fields ?? {}, message)

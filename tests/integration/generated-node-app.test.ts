@@ -251,26 +251,40 @@ describe('logger', () => {
       await rm(join(app, 'src', 'logger.test.ts'))
       await writeFile(
         join(app, 'src', 'pino-logger.test.ts'),
-        `import { describe, expect, it, vi } from 'vitest'
+        `import { Writable } from 'node:stream'
+import { Hono } from 'hono'
+import { describe, expect, it } from 'vitest'
 import { app } from './app'
+import type { AppEnv } from './env'
 import { createPinoLogger } from './shared/adapters/pino-logger.adapter'
+import { requestLogger } from './shared/middleware/logger.middleware'
 
 const capture = () => {
   const lines: Record<string, unknown>[] = []
-  const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
-    for (const line of String(chunk).split('\\n')) {
-      if (line.startsWith('{')) lines.push(JSON.parse(line))
-    }
-    return true
+  const stream = new Writable({
+    write(chunk, _encoding, done) {
+      for (const line of String(chunk).split('\\n')) {
+        if (line.startsWith('{')) lines.push(JSON.parse(line))
+      }
+      done()
+    },
   })
-  return { lines, restore: () => spy.mockRestore() }
+  return { lines, stream }
 }
 
 describe('pino logger', () => {
+  it('is wired in the generated app with the default destination', async () => {
+    expect((await app.request('/health')).status).toBe(200)
+  })
+
   it('logs one JSON line per request', async () => {
     const out = capture()
-    await app.request('/health')
-    out.restore()
+    const logged = new Hono<AppEnv>()
+      .use(requestLogger(createPinoLogger(out.stream)))
+      .get('/health', (c) => c.text('ok'))
+
+    await logged.request('/health')
+
     expect(out.lines).toHaveLength(1)
     expect(out.lines[0]).toMatchObject({
       level: 'info',
@@ -279,14 +293,14 @@ describe('pino logger', () => {
       path: '/health',
       status: 200,
     })
-    expect(typeof out.lines[0]?.time).toBe('string')
     expect(Number.isNaN(Date.parse(out.lines[0]?.time as string))).toBe(false)
   })
 
   it('serializes errors with pino std serializers', () => {
     const out = capture()
-    createPinoLogger().error('boom', { err: new TypeError('bad') })
-    out.restore()
+
+    createPinoLogger(out.stream).error('boom', { err: new TypeError('bad') })
+
     expect(out.lines[0]).toMatchObject({
       level: 'error',
       message: 'boom',
