@@ -14,6 +14,7 @@ import {
   controllerImportLine,
   controllerRouteExpression,
   hashContents,
+  type ModuleEntry,
   moduleFilePath,
   moduleNamePattern,
   portFilePath,
@@ -26,7 +27,7 @@ import {
 } from './render.js'
 import { assertNoDrift, assertWithinRoot } from './safety.js'
 
-export const WIRE_MANUALLY_REASON = 'edited, wire manually'
+const WIRE_MANUALLY_REASON = 'edited, wire manually'
 
 export type EditedConflict = Extract<PlannedChange, { type: 'conflict' }>
 
@@ -55,12 +56,20 @@ export function validateName(kind: string, name: string | undefined): string {
 
 export const validateModuleName = (name: string | undefined) => validateName('module', name)
 
+function requireModule(manifest: Manifest, name: string): ModuleEntry {
+  const entry = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
+  if (!entry) throw new UsageError(`module "${name}" not found. Run: kivo g module ${name}`)
+  return entry
+}
+
 function assertNoFactoryCollision(manifest: Manifest, name: string): void {
   if (Object.hasOwn(manifest.modules, name)) return
   const pascal = toPascalCase(name)
   const clash = Object.keys(manifest.modules).find((existing) => toPascalCase(existing) === pascal)
   if (clash) throw new UsageError(`module "${name}" collides with "${clash}" (same factory name)`)
 }
+
+type Applied = { changes: PlannedChange[]; softSkipped: string[] }
 
 async function applyGenerated(
   root: string,
@@ -69,8 +78,8 @@ async function applyGenerated(
   targets: string[],
   options: GenerateOptions,
   io: CliIo,
-  wireManually: string[] = [],
-): Promise<PlannedChange[]> {
+  softPaths: string[] = [],
+): Promise<Applied> {
   await assertWithinRoot(root, Object.keys(prev.files))
   await assertNoDrift(root, prev.files, targets)
   const next = { ...withChange, files: { ...withChange.files } }
@@ -86,8 +95,11 @@ async function applyGenerated(
   const rendered = await formatRendered(await detectFormatter(root), root, raw, io)
   const reads = await Promise.all(paths.map((path) => readIfExists(join(root, path))))
   const disk = Object.fromEntries(paths.map((path, index) => [path, reads[index] ?? null]))
+  const soft = options.force ? [] : softPaths
+  const softSkipped: string[] = []
   let changes = planChanges(rendered, prev.files, disk).map((change): PlannedChange => {
-    if (change.type === 'conflict' && change.edited && wireManually.includes(change.path)) {
+    if (change.type === 'conflict' && change.edited && soft.includes(change.path)) {
+      softSkipped.push(change.path)
       return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
     }
     return change
@@ -106,7 +118,7 @@ async function applyGenerated(
   if (!options.dryRun && !blocked && changes.length > 0) {
     changes = await applyPlan(root, next, changes, io)
   }
-  return changes
+  return { changes, softSkipped }
 }
 
 export async function generateModule(
@@ -118,7 +130,15 @@ export async function generateModule(
 ): Promise<PlannedChange[]> {
   assertNoFactoryCollision(manifest, name)
   const targets = [moduleFilePath(name), REGISTRY_PATH]
-  return applyGenerated(root, manifest, addModule(manifest, name), targets, options, io)
+  const { changes } = await applyGenerated(
+    root,
+    manifest,
+    addModule(manifest, name),
+    targets,
+    options,
+    io,
+  )
+  return changes
 }
 
 export function parseTarget(
@@ -207,10 +227,7 @@ export async function generateBuildingBlock(
   options: GenerateOptions,
   io: CliIo,
 ): Promise<PlannedChange[]> {
-  const entry = manifest.modules[block.module]
-  if (!entry) {
-    throw new UsageError(`module "${block.module}" not found. Run: kivo g module ${block.module}`)
-  }
+  const entry = requireModule(manifest, block.module)
   for (const port of referencedPorts(block)) {
     if (!entry.ports.includes(port)) {
       throw new UsageError(
@@ -225,16 +242,10 @@ export async function generateBuildingBlock(
     )
   }
   const targets = [filePathOf(block)]
-  if (same === true) return applyGenerated(root, manifest, manifest, targets, options, io)
-  assertNoNameCollision(entry, block)
-  return applyGenerated(
-    root,
-    manifest,
-    addBuildingBlock(manifest, entry, block),
-    targets,
-    options,
-    io,
-  )
+  if (same !== true) assertNoNameCollision(entry, block)
+  const next = same === true ? manifest : addBuildingBlock(manifest, entry, block)
+  const { changes } = await applyGenerated(root, manifest, next, targets, options, io)
+  return changes
 }
 
 export type ControllerResult = { changes: PlannedChange[]; snippet?: string }
@@ -246,25 +257,20 @@ export async function generateController(
   options: GenerateOptions,
   io: CliIo,
 ): Promise<ControllerResult> {
-  if (!Object.hasOwn(manifest.modules, module)) {
-    throw new UsageError(`module "${module}" not found. Run: kivo g module ${module}`)
-  }
-  const changes = await applyGenerated(
+  requireModule(manifest, module)
+  const modulePath = moduleFilePath(module)
+  const { changes, softSkipped } = await applyGenerated(
     root,
     manifest,
     addController(manifest, module),
-    [controllerFilePath(module)],
+    [controllerFilePath(module), modulePath],
     options,
     io,
-    [moduleFilePath(module)],
+    [modulePath],
   )
-  const unwired = changes.some(
-    (change) =>
-      change.path === moduleFilePath(module) &&
-      change.type === 'skip' &&
-      change.reason === WIRE_MANUALLY_REASON,
-  )
-  if (!unwired) return { changes }
-  const snippet = `${controllerImportLine(module)}\n\nreturn new Hono<AppEnv>()${controllerRouteExpression(module)}`
-  return { changes, snippet }
+  if (!softSkipped.includes(modulePath)) return { changes }
+  return {
+    changes,
+    snippet: `${controllerImportLine(module)}\n${controllerRouteExpression(module)}`,
+  }
 }

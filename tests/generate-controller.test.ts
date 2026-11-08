@@ -65,10 +65,45 @@ describe('kivo g controller', () => {
       "import { createUsersController } from './adapters/inbound/users.controller'",
     )
     expect(result.stdout).toContain(".route('/', createUsersController(() => ({})))")
+    expect(result.stdout).not.toContain('return new Hono')
     expect(await read(root, modulePath)).toBe(edited)
     const manifest = await readManifest(root)
     expect(manifest.files[modulePath]).toBe(before)
     expect(manifest.modules.users.controllers).toEqual(['users'])
+  })
+
+  it('prints the snippet on every run while the module stays edited', async () => {
+    const root = await makeProject()
+    await editModule(root)
+    await g(root, 'controller', 'users')
+
+    const again = await g(root, 'controller', 'users')
+
+    expect(again.code).toBe(0)
+    expect(lines(again)).toContain(`skip ${modulePath}`)
+    expect(again.stdout).toContain('createUsersController')
+  })
+
+  it('overwrites an edited module with --force --yes', async () => {
+    const root = await makeProject()
+    await editModule(root)
+
+    const result = await g(root, 'controller', 'users', '--force', '--yes')
+
+    expect(result.code).toBe(0)
+    expect(lines(result)).toContain(`update ${modulePath}`)
+    expect(result.stdout).not.toContain('Wire the controller')
+    expect(await read(root, modulePath)).toContain('createUsersController')
+    expect(await read(root, modulePath)).not.toContain('extra')
+  })
+
+  it('conflicts on an edited module with --force and no confirmation', async () => {
+    const root = await makeProject()
+    await editModule(root)
+
+    const result = await g(root, 'controller', 'users', '--force')
+
+    expect(result.code).toBe(3)
   })
 
   it('reports the snippet in JSON for an edited module', async () => {

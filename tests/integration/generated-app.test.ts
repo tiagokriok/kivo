@@ -128,18 +128,32 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integ
       expect(generated.code).toBe(0)
     }
     await writeFile(
+      join(app, 'src', 'modules', 'users', 'adapters', 'inbound', 'users.controller.ts'),
+      `import { Hono } from 'hono'
+import type { AppEnv } from '../../../../env'
+
+export type UsersServices = Record<string, never>
+
+export function createUsersController(_resolve: (env: AppEnv['Bindings']) => UsersServices) {
+  return new Hono<AppEnv>().get('/', (c) => c.json([{ id: 1 }]))
+}
+`,
+    )
+    await writeFile(
       join(app, 'src', 'users.test.ts'),
       `import { describe, expect, it } from 'vitest'
 import { app } from './app'
 
 describe('users controller', () => {
-  it('is mounted and has no routes yet', async () => {
-    expect((await app.request('/users')).status).toBe(404)
-    expect((await app.request('/health')).status).toBe(200)
+  it('is mounted under /users', async () => {
+    const response = await app.request('/users')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([{ id: 1 }])
   })
 })
 `,
     )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
     expect(tested.stdout).toContain('2 passed')
