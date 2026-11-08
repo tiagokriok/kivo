@@ -1,0 +1,206 @@
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { describe, expect, it } from 'vitest'
+import { runCli } from './helpers/run-cli.js'
+import { useTempDirs } from './helpers/temp-dir.js'
+
+const makeTempDir = useTempDirs()
+
+async function makeProject() {
+  const cwd = await makeTempDir()
+  await runCli(['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'], { cwd })
+  return join(cwd, 'my-api')
+}
+
+async function snapshotDir(dir: string, prefix = ''): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const rel = `${prefix}${entry.name}`
+    if (entry.isDirectory()) Object.assign(out, await snapshotDir(dir, `${rel}/`))
+    else out[rel] = await readFile(join(dir, rel), 'utf8')
+  }
+  return out
+}
+
+const registry = 'src/modules.generated.ts'
+
+async function projectWithEditedRegistry() {
+  const root = await makeProject()
+  await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+  await writeFile(join(root, registry), '// edited\n')
+  return root
+}
+
+describe('conflict matrix', () => {
+  it('never touches a hand-written file, with or without --force', async () => {
+    const root = await makeProject()
+    await mkdir(join(root, 'src/modules/users'), { recursive: true })
+    await writeFile(join(root, 'src/modules/users/users.module.ts'), 'export const mine = 1\n')
+    const before = await snapshotDir(root)
+
+    for (const flags of [[], ['--force'], ['--force', '--yes']]) {
+      const result = await runCli(['kivo', 'g', 'module', 'users', ...flags], { cwd: root })
+      expect(result.code).toBe(3)
+      expect(await snapshotDir(root)).toEqual(before)
+    }
+  })
+
+  it('shows a diff for an edited generated file and exits 3', async () => {
+    const root = await projectWithEditedRegistry()
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.stdout).toContain(`conflict ${registry}`)
+    expect(result.stdout).toContain('-// edited')
+    expect(result.stdout).toContain('+export const modules = new Hono<AppEnv>()')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--json carries reason and diff', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--json'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.json).toMatchObject({
+      ok: false,
+      code: 3,
+      changes: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'conflict',
+          path: registry,
+          reason: expect.stringContaining('edited'),
+          diff: expect.stringContaining('-// edited'),
+        }),
+      ]),
+    })
+  })
+
+  it('--force with y overwrites and updates the hash', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['y\n']),
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Overwrite 1 file(s)? [y/N]')
+    expect(await readFile(join(root, registry), 'utf8')).toContain('createPostsModule')
+    const again = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+    expect(again.code).toBe(0)
+    expect(again.stdout).not.toContain('conflict')
+  })
+
+  it('--force with n leaves the disk unchanged', async () => {
+    const root = await projectWithEditedRegistry()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['n\n']),
+    })
+
+    expect(result.code).toBe(3)
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--force without TTY and without --yes fails with 3', async () => {
+    const root = await projectWithEditedRegistry()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.stderr).toContain('--yes')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--force --yes overwrites without prompting', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--yes'], {
+      cwd: root,
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).not.toContain('[y/N]')
+    expect(await readFile(join(root, registry), 'utf8')).toContain('createPostsModule')
+  })
+
+  it('--force --dry-run writes nothing', async () => {
+    const root = await projectWithEditedRegistry()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--yes', '--dry-run'], {
+      cwd: root,
+    })
+
+    expect(result.code).toBe(3)
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+})
+
+describe('drift', () => {
+  it('exits 4 when a generated file was deleted, writing nothing', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    await rm(join(root, 'src/modules/users/users.module.ts'))
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+
+    expect(result.code).toBe(4)
+    expect(result.stderr).toContain('kivo remove module')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('--json reports code 4', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    await rm(join(root, 'src/modules/users/users.module.ts'))
+    const result = await runCli(['kivo', 'g', 'module', 'users', '--json'], { cwd: root })
+
+    expect(result.json).toMatchObject({ ok: false, code: 4 })
+  })
+})
+
+describe('name and path safety', () => {
+  it.each(['../x', 'a/b', '/abs', '..', 'Users', 'health', 'class'])('rejects %s', async (name) => {
+    const root = await makeProject()
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', name], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('rejects a module dir symlinked outside the project', async () => {
+    const root = await makeProject()
+    const outside = await makeTempDir()
+    await mkdir(join(root, 'src/modules'), { recursive: true })
+    await symlink(outside, join(root, 'src/modules/users'))
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(await readdir(outside)).toEqual([])
+  })
+
+  it('rejects src symlinked outside the project', async () => {
+    const root = await makeProject()
+    const outside = await makeTempDir()
+    await rm(join(root, 'src'), { recursive: true })
+    await symlink(outside, join(root, 'src'))
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(await readdir(outside)).toEqual([])
+  })
+
+  it('rejects duplicate canonical names', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'a1'], { cwd: root })
+    expect((await runCli(['kivo', 'g', 'module', 'a-1'], { cwd: root })).code).toBe(2)
+  })
+})

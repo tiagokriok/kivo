@@ -33,6 +33,11 @@ export const ExitCode = {
   usage: 2,
   conflict: 3,
   verify: 5,
+  drift: 4,
 } as const
 
 export class UsageError extends Error {}
+
+export class ConflictError extends Error {}
+
+export class DriftError extends Error {}
