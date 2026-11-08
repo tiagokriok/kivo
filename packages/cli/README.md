@@ -6,7 +6,7 @@ The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases,
 npx @tiagokriok/kivo g resource products --crud
 ```
 
-Commands: `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`, `add <capability> --provider <name>` (`cors`, `config`, `logger`, `rate-limit`). Flags: `--dry-run --verify --force --yes --json --help`.
+Commands: `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`, `add <capability> --provider <name>` (`cors`, `config`, `logger` with `console` or `pino` on node, `rate-limit`). Flags: `--dry-run --verify --force --yes --json --help`.
 
 Requires Node >= 22 and a `.kivo/manifest.json` in the project.
 
