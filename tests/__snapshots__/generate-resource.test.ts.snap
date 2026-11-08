@@ -1,5 +1,245 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 1`] = `
+"import { zValidator } from '@hono/zod-validator'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import type { AppEnv } from '../../../../env'
+import type { CreateProduct } from '../../application/use-cases/create-product.use-case'
+import type { DeleteProduct } from '../../application/use-cases/delete-product.use-case'
+import type { GetProduct } from '../../application/use-cases/get-product.use-case'
+import type { ListProducts } from '../../application/use-cases/list-products.use-case'
+import type { UpdateProduct } from '../../application/use-cases/update-product.use-case'
+
+const idParam = z.object({ id: z.string().min(1) })
+const createBody = z.object({ name: z.string().min(1) })
+const updateBody = createBody.partial()
+
+export type ProductsServices = {
+  listProducts: ListProducts
+  getProduct: GetProduct
+  createProduct: CreateProduct
+  updateProduct: UpdateProduct
+  deleteProduct: DeleteProduct
+}
+
+export function createProductsController(resolve: (env: AppEnv['Bindings']) => ProductsServices) {
+  return new Hono<AppEnv>()
+    .get('/', async (c) => {
+      const { listProducts } = resolve(c.env)
+      return c.json(await listProducts.execute())
+    })
+    .get('/:id', zValidator('param', idParam), async (c) => {
+      const { id } = c.req.valid('param')
+      const { getProduct } = resolve(c.env)
+      const item = await getProduct.execute(id)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+    .post('/', zValidator('json', createBody), async (c) => {
+      const body = c.req.valid('json')
+      const { createProduct } = resolve(c.env)
+      return c.json(await createProduct.execute(body), 201)
+    })
+    .patch('/:id', zValidator('param', idParam), zValidator('json', updateBody), async (c) => {
+      const { id } = c.req.valid('param')
+      const body = c.req.valid('json')
+      const { updateProduct } = resolve(c.env)
+      const item = await updateProduct.execute(id, body)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+    .delete('/:id', zValidator('param', idParam), async (c) => {
+      const { id } = c.req.valid('param')
+      const { deleteProduct } = resolve(c.env)
+      const removed = await deleteProduct.execute(id)
+      return removed ? c.body(null, 204) : c.json({ error: 'Not found' }, 404)
+    })
+}
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 2`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../../../env'
+import type { CreateProduct } from '../../application/use-cases/create-product.use-case'
+import type { DeleteProduct } from '../../application/use-cases/delete-product.use-case'
+import type { GetProduct } from '../../application/use-cases/get-product.use-case'
+import type { ListProducts } from '../../application/use-cases/list-products.use-case'
+import type { UpdateProduct } from '../../application/use-cases/update-product.use-case'
+import type { Draft } from '../../domain/ports/product-repository.port'
+
+export type ProductsServices = {
+  listProducts: ListProducts
+  getProduct: GetProduct
+  createProduct: CreateProduct
+  updateProduct: UpdateProduct
+  deleteProduct: DeleteProduct
+}
+
+export function createProductsController(resolve: (env: AppEnv['Bindings']) => ProductsServices) {
+  return new Hono<AppEnv>()
+    .get('/', async (c) => {
+      const { listProducts } = resolve(c.env)
+      return c.json(await listProducts.execute())
+    })
+    .get('/:id', async (c) => {
+      const id = c.req.param('id')
+      const { getProduct } = resolve(c.env)
+      const item = await getProduct.execute(id)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+    .post('/', async (c) => {
+      const body = await c.req.json<Draft>()
+      const { createProduct } = resolve(c.env)
+      return c.json(await createProduct.execute(body), 201)
+    })
+    .patch('/:id', async (c) => {
+      const id = c.req.param('id')
+      const body = await c.req.json<Partial<Draft>>()
+      const { updateProduct } = resolve(c.env)
+      const item = await updateProduct.execute(id, body)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+    .delete('/:id', async (c) => {
+      const id = c.req.param('id')
+      const { deleteProduct } = resolve(c.env)
+      const removed = await deleteProduct.execute(id)
+      return removed ? c.body(null, 204) : c.json({ error: 'Not found' }, 404)
+    })
+}
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 3`] = `
+"import type { Product } from '../entities/product.entity'
+
+export type Draft = Omit<Product, 'id'>
+
+export type ProductRepository = {
+  list(): Promise<Product[]>
+  getById(id: string): Promise<Product | undefined>
+  create(input: Draft): Promise<Product>
+  update(id: string, input: Partial<Draft>): Promise<Product | undefined>
+  remove(id: string): Promise<boolean>
+}
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 4`] = `
+"import type { Product } from '../../domain/entities/product.entity'
+import type { ProductRepository } from '../../domain/ports/product-repository.port'
+
+export function createInMemoryProductRepository(seed: Product[] = []): ProductRepository {
+  const items = [...seed]
+  let sequence = items.length
+  return {
+    list: async () => [...items],
+    getById: async (id) => items.find((item) => item.id === id),
+    create: async (input) => {
+      sequence += 1
+      const item = { id: String(sequence), ...input }
+      items.push(item)
+      return item
+    },
+    update: async (id, input) => {
+      const index = items.findIndex((item) => item.id === id)
+      const current = items[index]
+      if (!current) return undefined
+      const updated = { ...current, ...input }
+      items[index] = updated
+      return updated
+    },
+    remove: async (id) => {
+      const index = items.findIndex((item) => item.id === id)
+      if (index === -1) return false
+      items.splice(index, 1)
+      return true
+    },
+  }
+}
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 5`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../env'
+import { createProductsController } from './adapters/inbound/products.controller'
+import { createInMemoryProductRepository } from './adapters/outbound/in-memory-product-repository.adapter'
+import { createCreateProduct } from './application/use-cases/create-product.use-case'
+import { createDeleteProduct } from './application/use-cases/delete-product.use-case'
+import { createGetProduct } from './application/use-cases/get-product.use-case'
+import { createListProducts } from './application/use-cases/list-products.use-case'
+import { createUpdateProduct } from './application/use-cases/update-product.use-case'
+
+export function createProductsModule() {
+  const productRepository = createInMemoryProductRepository()
+  const services = {
+    listProducts: createListProducts({ productRepository }),
+    getProduct: createGetProduct({ productRepository }),
+    createProduct: createCreateProduct({ productRepository }),
+    updateProduct: createUpdateProduct({ productRepository }),
+    deleteProduct: createDeleteProduct({ productRepository }),
+  }
+  return new Hono<AppEnv>().route(
+    '/',
+    createProductsController(() => services),
+  )
+}
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 6`] = `
+"import type { Draft, ProductRepository } from '../../domain/ports/product-repository.port'
+
+export type UpdateProductDeps = {
+  productRepository: ProductRepository
+}
+
+export function createUpdateProduct(deps: UpdateProductDeps) {
+  return {
+    execute: (id: string, input: Partial<Draft>) => deps.productRepository.update(id, input),
+  }
+}
+
+export type UpdateProduct = ReturnType<typeof createUpdateProduct>
+"
+`;
+
+exports[`kivo g resource > --crud > renders the zod controller, the none controller, the port, the adapter and the module 7`] = `
+"import { describe, expect, it } from 'vitest'
+import { createCreateProduct } from './create-product.use-case'
+
+describe('createProduct', () => {
+  it('creates the item through the repository', async () => {
+    const productRepository = {
+      list: async () => [],
+      getById: async () => undefined,
+      create: async (input: { name: string }) => ({ id: '2', ...input }),
+      update: async () => undefined,
+      remove: async () => false,
+    }
+    const useCase = createCreateProduct({ productRepository })
+
+    expect(await useCase.execute({ name: 'new' })).toEqual({ id: '2', name: 'new' })
+  })
+})
+"
+`;
+
+exports[`kivo g resource > --crud > rewrites stub adapters for the crud port 1`] = `
+"import type { TodosRepository } from '../../domain/ports/todos-repository.port'
+
+export function createD1TodosRepository(): TodosRepository {
+  return {
+    list: async () => [],
+    getById: async () => undefined,
+    create: async (input) => ({ id: '', ...input }),
+    update: async () => undefined,
+    remove: async () => false,
+  }
+}
+"
+`;
+
 exports[`kivo g resource > renders the none controller without zod 1`] = `
 "import { Hono } from 'hono'
 import type { AppEnv } from '../../../../env'

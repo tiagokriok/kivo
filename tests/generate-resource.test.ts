@@ -355,4 +355,137 @@ export function createD1TodosRepository(): TodosRepository {
       'createTodosController(() => services)',
     )
   })
+  describe('--crud', () => {
+    const crudFiles = [
+      'src/modules/products/application/use-cases/create-product.use-case.test.ts',
+      'src/modules/products/application/use-cases/create-product.use-case.ts',
+      'src/modules/products/application/use-cases/delete-product.use-case.test.ts',
+      'src/modules/products/application/use-cases/delete-product.use-case.ts',
+      'src/modules/products/application/use-cases/update-product.use-case.test.ts',
+      'src/modules/products/application/use-cases/update-product.use-case.ts',
+    ]
+
+    it('adds create, update and delete use cases, routes and tests', async () => {
+      const root = await makeProject()
+      const result = await g(root, 'resource', 'products', '--entity', 'product', '--crud')
+
+      expect(result.code).toBe(0)
+      expect(await modules(root)).toEqual(
+        [...withTests, ...crudFiles].map((path) => path.replace('src/modules/', '')).sort(),
+      )
+      const manifest = await readManifest(root)
+      expect(manifest.modules.products.resource.crud).toBe(true)
+      expect(manifest.modules.products.useCases.map((item: { name: string }) => item.name)).toEqual(
+        ['list-products', 'get-product', 'create-product', 'update-product', 'delete-product'],
+      )
+    })
+
+    it('renders the zod controller, the none controller, the port, the adapter and the module', async () => {
+      const zod = await makeProject()
+      await g(zod, 'resource', 'products', '--entity', 'product', '--crud')
+      const none = await makeProject()
+      await g(none, 'resource', 'products', '--entity', 'product', '--crud', '--validation', 'none')
+
+      expect(await read(zod, withTests[1] as string)).toMatchSnapshot()
+      expect(await read(none, withTests[1] as string)).toMatchSnapshot()
+      expect(await read(none, withTests[1] as string)).not.toContain('zod')
+      expect(await read(zod, withTests[7] as string)).toBe(
+        'export type Product = { id: string; name: string }\n',
+      )
+      expect(await read(zod, withTests[8] as string)).toMatchSnapshot()
+      expect(await read(zod, withTests[2] as string)).toMatchSnapshot()
+      expect(await read(zod, 'src/modules/products/products.module.ts')).toMatchSnapshot()
+      expect(await read(zod, crudFiles[5] as string)).toMatchSnapshot()
+      expect(await read(zod, crudFiles[0] as string)).toMatchSnapshot()
+    })
+
+    it('skips crud tests with --no-tests', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--entity', 'product', '--crud', '--no-tests')
+
+      expect((await modules(root)).some((path) => path.endsWith('.test.ts'))).toBe(false)
+      expect((await modules(root)).filter((path) => path.includes('use-cases/'))).toHaveLength(5)
+    })
+
+    it('keeps crud on a plain rerun', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--entity', 'product', '--crud')
+      const before = await readManifest(root)
+      const again = await g(root, 'resource', 'products', '--entity', 'product')
+
+      expect(again.code).toBe(0)
+      expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+      expect(await readManifest(root)).toEqual(before)
+    })
+
+    it('is idempotent with --crud', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--crud')
+      const again = await g(root, 'resource', 'products', '--crud')
+
+      expect(again.code).toBe(0)
+      expect(lines(again).every((line) => line.startsWith('skip '))).toBe(true)
+    })
+
+    it('upgrades a list+get resource through the normal plan', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--entity', 'product')
+      const upgraded = await g(root, 'resource', 'products', '--entity', 'product', '--crud')
+
+      expect(upgraded.code).toBe(0)
+      const out = lines(upgraded)
+      for (const path of crudFiles) expect(out).toContain(`create ${path}`)
+      for (const path of [withTests[1], withTests[2], withTests[8], withTests[9]]) {
+        expect(out).toContain(`update ${path}`)
+      }
+      expect(out).toContain('skip src/modules/products/domain/entities/product.entity.ts')
+      expect((await readManifest(root)).modules.products.resource.crud).toBe(true)
+      const fresh = await makeProject()
+      await g(fresh, 'resource', 'products', '--entity', 'product', '--crud')
+      expect(await read(root, withTests[1] as string)).toBe(
+        await read(fresh, withTests[1] as string),
+      )
+    })
+
+    it('conflicts on an edited file when upgrading and writes nothing', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--entity', 'product')
+      const path = withTests[1] as string
+      await writeFile(join(root, path), `${await read(root, path)}export const x = 1\n`)
+      const before = await readManifest(root)
+      const result = await g(root, 'resource', 'products', '--entity', 'product', '--crud')
+
+      expect(result.code).toBe(3)
+      expect(await readManifest(root)).toEqual(before)
+      expect(await modules(root)).toEqual(withTests.map((p) => p.replace('src/modules/', '')))
+    })
+
+    it('rewrites stub adapters for the crud port', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'todos', '--crud')
+      await g(root, 'adapter', 'todos/d1-todos-repository', '--port', 'todos-repository')
+
+      expect(
+        await read(root, 'src/modules/todos/adapters/outbound/d1-todos-repository.adapter.ts'),
+      ).toMatchSnapshot()
+    })
+
+    it('rejects --crud on other generators and set', async () => {
+      const root = await makeProject()
+
+      expect((await g(root, 'module', 'users', '--crud')).code).toBe(2)
+      expect(
+        (await runCli(['kivo', 'set', 'validation', 'none', '--crud'], { cwd: root })).code,
+      ).toBe(2)
+    })
+
+    it('is fully removed by remove module', async () => {
+      const root = await makeProject()
+      await g(root, 'resource', 'products', '--entity', 'product', '--crud')
+      const result = await runCli(['kivo', 'remove', 'module', 'products'], { cwd: root })
+
+      expect(result.code).toBe(0)
+      expect(await modules(root)).toEqual([])
+    })
+  })
 })

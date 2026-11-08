@@ -31,7 +31,13 @@ const cases: [string, string][] = [
   [`p${long('r', 39)}`, 'Item'],
 ]
 
-function manifestWith(name: string, entity: string, validation: 'zod' | 'none', tests: boolean) {
+function manifestWith(
+  name: string,
+  entity: string,
+  validation: 'zod' | 'none',
+  tests: boolean,
+  crud = false,
+) {
   const base: Manifest = {
     version: 1,
     runtime: 'cloudflare-workers',
@@ -39,7 +45,7 @@ function manifestWith(name: string, entity: string, validation: 'zod' | 'none', 
     modules: {},
     files: {},
   }
-  const resource = addResource(base, name, { entity, validation, tests, crud: false })
+  const resource = addResource(base, name, { entity, validation, tests, crud })
   const entry = resource.modules[name] as Manifest['modules'][string]
   const port = entry.ports[0] as string
   return {
@@ -52,23 +58,34 @@ function manifestWith(name: string, entity: string, validation: 'zod' | 'none', 
 }
 
 describe('resource templates', () => {
-  for (const validation of ['zod', 'none'] as const) {
-    it.each(cases)(`pass biome check (${validation}): %s / %s`, async (name, entity) => {
-      const dir = await makeTempDir()
-      await writeFile(join(dir, 'biome.json'), JSON.stringify(biomeConfig))
-      const files = renderManifestFiles(manifestWith(name, entity, validation, true))
-      for (const [path, contents] of Object.entries(files)) {
-        if (!path.startsWith(`src/modules/${name}/`)) continue
-        const file = join(dir, path)
-        await mkdir(dirname(file), { recursive: true })
-        await writeFile(file, contents)
-        await expect(run(biome, ['check', '--config-path', dir, file]), path).resolves.toBeDefined()
-      }
-    })
+  for (const [validation, crud] of [
+    ['zod', false],
+    ['none', false],
+    ['zod', true],
+    ['none', true],
+  ] as const) {
+    it.each(cases)(
+      `pass biome check (${validation}, crud ${crud}): %s / %s`,
+      async (name, entity) => {
+        const dir = await makeTempDir()
+        await writeFile(join(dir, 'biome.json'), JSON.stringify(biomeConfig))
+        const files = renderManifestFiles(manifestWith(name, entity, validation, true, crud))
+        for (const [path, contents] of Object.entries(files)) {
+          if (!path.startsWith(`src/modules/${name}/`)) continue
+          const file = join(dir, path)
+          await mkdir(dirname(file), { recursive: true })
+          await writeFile(file, contents)
+          await expect(
+            run(biome, ['check', '--config-path', dir, file]),
+            path,
+          ).resolves.toBeDefined()
+        }
+      },
+    )
   }
 
   it('contain no comments, node:, process or Buffer', () => {
-    const files = renderManifestFiles(manifestWith('products', 'Product', 'zod', true))
+    const files = renderManifestFiles(manifestWith('products', 'Product', 'zod', true, true))
     for (const [path, contents] of Object.entries(files)) {
       expect(contents, path).not.toMatch(/node:|\bprocess\b|\bBuffer\b|\/\/|\/\*/)
     }
