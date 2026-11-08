@@ -8,9 +8,11 @@ import { describe, expect, it } from 'vitest'
 import {
   type CapabilityRegistry,
   capabilities,
+  MIDDLEWARE_ORDER,
   type Provider,
   renderMiddlewareRegistry,
 } from '../packages/cli/src/capabilities.js'
+import { UsageError } from '../packages/cli/src/io.js'
 import { type Manifest, manifestSchema } from '../packages/cli/src/manifest.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
@@ -74,6 +76,72 @@ describe('middleware registry template', () => {
       await expect(run(biome, ['format', '--config-path', dir, file])).resolves.toBeDefined()
     },
   )
+
+  it('sorts imports and passes biome check with two middleware installed', async () => {
+    const logger: Provider = {
+      ...honoProvider,
+      middleware: { imports: ["import { logger } from 'hono/logger'"], call: 'logger()' },
+    }
+    const limiter: Provider = {
+      ...honoProvider,
+      middleware: { imports: ["import { limit } from 'aaa-limit'"], call: 'limit()' },
+    }
+    const registry: CapabilityRegistry = {
+      'rate-limit': { kind: 'middleware', providers: { hono: limiter } },
+      cors: { kind: 'middleware', providers: { hono: honoProvider } },
+      'request-logging': { kind: 'middleware', providers: { hono: logger } },
+    }
+    const manifest: Manifest = {
+      ...baseManifest,
+      capabilities: {
+        cors: { provider: 'hono' },
+        'request-logging': { provider: 'hono' },
+        'rate-limit': { provider: 'hono' },
+      },
+    }
+    const dir = await makeTempDir()
+    await writeFile(
+      join(dir, 'biome.json'),
+      JSON.stringify({
+        formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+        javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+        linter: { enabled: false },
+        assist: { actions: { source: { organizeImports: 'on' } } },
+      }),
+    )
+    const file = join(dir, 'middleware.ts')
+    const rendered = renderMiddlewareRegistry(manifest, registry)
+    await writeFile(file, rendered)
+
+    await expect(run(biome, ['check', '--config-path', dir, file])).resolves.toBeDefined()
+    expect(rendered.indexOf('logger()')).toBeLessThan(rendered.indexOf('cors()'))
+  })
+
+  it('lists every registry capability in the middleware order', () => {
+    expect(Object.keys(capabilities).every((name) => MIDDLEWARE_ORDER.includes(name))).toBe(true)
+  })
+
+  it.each([
+    ['not in the registry', { nope: { provider: 'hono' } }],
+    ['with an unknown provider', { cors: { provider: 'nope' } }],
+  ])('rejects an installed capability %s', (_label, installed) => {
+    expect(() => renderMiddlewareRegistry({ ...baseManifest, capabilities: installed })).toThrow(
+      UsageError,
+    )
+  })
+
+  it('rejects an installed capability missing from the order', () => {
+    const registry: CapabilityRegistry = {
+      extra: { kind: 'middleware', providers: { hono: honoProvider } },
+    }
+
+    expect(() =>
+      renderMiddlewareRegistry(
+        { ...baseManifest, capabilities: { extra: { provider: 'hono' } } },
+        registry,
+      ),
+    ).toThrow(UsageError)
+  })
 
   it('declares cors for the cloudflare-workers runtime', () => {
     expect(capabilities.cors?.providers.hono?.runtimes).toContain('cloudflare-workers')
@@ -179,6 +247,44 @@ describe('kivo add cors --provider hono', () => {
     expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
   })
 
+  it('regenerates a deleted middleware registry on rerun', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+    await rm(join(root, MIDDLEWARE))
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`create ${MIDDLEWARE}`)
+    expect(await readFile(join(root, MIDDLEWARE), 'utf8')).toContain('app.use(cors())')
+  })
+
+  it('rerun plans the unchanged registry as a skip', async () => {
+    const root = await makeProject()
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--json')
+
+    expect(result.json).toMatchObject({ changes: [{ type: 'skip', path: MIDDLEWARE }] })
+  })
+
+  it('--json carries the install hint', async () => {
+    const root = await makeProject()
+    await writeFile(join(root, 'package.json'), JSON.stringify({ dependencies: {} }))
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--json')
+
+    expect(result.json).toMatchObject({ hints: ['install: npm add hono'] })
+  })
+
+  it('--json omits hints when there are none', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--provider', 'hono', '--json')
+
+    expect(result.json).not.toHaveProperty('hints')
+  })
+
   it('prints no install hint when hono is installed', async () => {
     const root = await makeProject()
 
@@ -259,6 +365,27 @@ describe('kivo add validation', () => {
     })
 
     expect(result.code).toBe(2)
+  })
+
+  it('--yes without --provider picks the first supported provider', async () => {
+    const root = await makeProject()
+
+    const result = await kivo(root, 'add', 'cors', '--yes')
+
+    expect(result.code).toBe(0)
+    expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+
+  it('--json --yes without --provider picks the first supported provider', async () => {
+    const root = await makeProject()
+
+    expect((await kivo(root, 'add', 'cors', '--json', '--yes')).code).toBe(0)
+  })
+
+  it('--json without --provider and no TTY exits 2', async () => {
+    const root = await makeProject()
+
+    expect((await kivo(root, 'add', 'cors', '--json')).code).toBe(2)
   })
 
   it('prompts with the supported providers in a TTY', async () => {
@@ -349,6 +476,8 @@ describe('v0.1 projects without the middleware registry', () => {
     expect(result.code).toBe(0)
     expect(result.stdout).toContain(`create ${MIDDLEWARE}`)
     expect(result.stdout).toContain('applyMiddleware')
+    const rerun = await kivo(root, 'add', 'cors', '--provider', 'hono', '--json')
+    expect(JSON.stringify((rerun.json as { hints: string[] }).hints)).toContain('applyMiddleware')
     expect(existsSync(join(root, MIDDLEWARE))).toBe(true)
     expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
   })

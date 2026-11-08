@@ -4,7 +4,7 @@ import { type CapabilityRegistry, capabilities, MIDDLEWARE_PATH } from './capabi
 import { readIfExists } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
 import { type CliIo, UsageError } from './io.js'
-import { MANIFEST_PATH, type Manifest } from './manifest.js'
+import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { installHint } from './set.js'
 
@@ -34,17 +34,18 @@ export function supportedProviders(
 export async function promptProvider(
   name: string,
   runtime: Manifest['runtime'],
-  interactive: boolean,
+  flags: { json: boolean; yes: boolean },
   io: CliIo,
 ): Promise<string> {
   const choices = supportedProviders(name, runtime, io.capabilities)
-  if (choices.length === 0) {
+  const fallback = choices[0]
+  if (fallback === undefined) {
     throw new UsageError(`no provider for ${name} supports runtime ${runtime}`)
   }
-  if (!interactive || !io.isTTY || !io.stdin) {
+  if (flags.yes) return fallback
+  if (flags.json || !io.isTTY || !io.stdin) {
     throw new UsageError(`missing --provider for ${name} (expected: ${choices.join(', ')})`)
   }
-  const fallback = choices[0] as string
   const rl = createInterface({ input: io.stdin })
   const lines = rl[Symbol.asyncIterator]()
   try {
@@ -75,7 +76,7 @@ export async function addCapability(
   providerName: string,
   options: GenerateOptions,
   io: CliIo,
-): Promise<{ changes: PlannedChange[]; message: string }> {
+): Promise<{ changes: PlannedChange[]; message: string; hints: string[] }> {
   const capability = requireCapability(name, io.capabilities)
   const provider = Object.hasOwn(capability.providers, providerName)
     ? capability.providers[providerName]
@@ -90,28 +91,26 @@ export async function addCapability(
       `provider "${providerName}" for ${name} is not supported on runtime ${manifest.runtime}`,
     )
   }
-  const hints = [await installHint(root, provider.dependencies), await wiringHint(root)]
-  const withHints = (message: string) => [message, ...hints.filter(Boolean)].join('\n')
+  const hints = [await installHint(root, provider.dependencies), await wiringHint(root)].filter(
+    (hint): hint is string => hint !== null,
+  )
   const current = manifest.capabilities[name]?.provider
-  if (current === providerName) {
-    return {
-      changes: [
-        { type: 'skip', path: MANIFEST_PATH, reason: `${name} already uses ${providerName}` },
-      ],
-      message: withHints(`${name} is already installed with ${providerName}`),
-    }
-  }
   const next: Manifest = {
     ...manifest,
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
   }
   const { changes } = await applyGenerated(root, manifest, next, [MIDDLEWARE_PATH], options, io)
-  const what = current ? `${name} from ${current} to ${providerName}` : `${name} (${providerName})`
-  const verbs = current ? ['swap', 'swapped'] : ['add', 'added']
-  const blocked = changes.some((change) => change.type === 'conflict')
-  if (blocked) return { changes, message: '' }
-  return {
-    changes,
-    message: withHints(`${options.dryRun ? `would ${verbs[0]}` : verbs[1]} ${what}`),
+  if (changes.some((change) => change.type === 'conflict')) return { changes, message: '', hints }
+  const written = changes.some((change) => change.type !== 'skip')
+  if (current === providerName && !written) {
+    return { changes, message: `${name} is already installed with ${providerName}`, hints }
   }
+  const what = current ? `${name} from ${current} to ${providerName}` : `${name} (${providerName})`
+  const verbs = !current
+    ? ['add', 'added']
+    : current === providerName
+      ? ['restore', 'restored']
+      : ['swap', 'swapped']
+  const verb = options.dryRun ? `would ${verbs[0]}` : verbs[1]
+  return { changes, message: `${verb} ${what}`, hints }
 }

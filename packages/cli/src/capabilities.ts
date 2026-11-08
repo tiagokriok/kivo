@@ -1,3 +1,4 @@
+import { UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 
 export type Runtime = Manifest['runtime']
@@ -32,12 +33,24 @@ export const capabilities: CapabilityRegistry = {
   },
 }
 
-const MIDDLEWARE_ORDER = ['request-logging', 'cors', 'rate-limit']
+export const MIDDLEWARE_ORDER = ['request-logging', 'cors', 'rate-limit']
+
+const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
 
 export function installedMiddleware(
   manifest: Manifest,
   registry: CapabilityRegistry = capabilities,
 ): MiddlewareSnippet[] {
+  for (const [name, installed] of Object.entries(manifest.capabilities)) {
+    const provider = Object.hasOwn(registry, name)
+      ? registry[name]?.providers[installed.provider]
+      : undefined
+    if (!MIDDLEWARE_ORDER.includes(name) || !provider) {
+      throw new UsageError(
+        `installed capability "${name}" with provider "${installed.provider}" is not available`,
+      )
+    }
+  }
   return MIDDLEWARE_ORDER.flatMap((name) => {
     const installed = manifest.capabilities[name]
     const snippet = installed && registry[name]?.providers[installed.provider]?.middleware
@@ -53,7 +66,10 @@ export function renderMiddlewareRegistry(
   const imports = [
     "import type { Hono } from 'hono'",
     ...snippets.flatMap((snippet) => snippet.imports),
-  ].sort()
+  ].sort((a, b) => {
+    const [left, right] = [importPath(a), importPath(b)]
+    return left < right ? -1 : left > right ? 1 : 0
+  })
   const calls = snippets.map((snippet) => `  app.use(${snippet.call})\n`).join('')
   return `${imports.join('\n')}
 import type { AppEnv } from './env'
