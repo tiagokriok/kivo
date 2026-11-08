@@ -1,4 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -130,12 +131,35 @@ describe('products', () => {
       expect(tested.stdout).not.toContain('failed')
     })
 
+    it('adds cors and serves its headers', { timeout: 120_000 }, async () => {
+      const added = await runCli(['kivo', 'add', 'cors', '--provider', 'hono'], { cwd: app })
+      expect(added.code, added.stderr).toBe(0)
+      await writeFile(
+        join(app, 'src', 'cors.test.ts'),
+        `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+
+describe('cors', () => {
+  it('sets the allow-origin header', async () => {
+    const response = await app.request('/health', { headers: { Origin: 'https://example.com' } })
+    expect(response.headers.get('access-control-allow-origin')).toBe('*')
+  })
+})
+`,
+      )
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+    })
+
     it('serves /health under tsx dev', { timeout: 120_000 }, async () => {
       expect(await boot(app, 'dev')).toEqual({ status: 'ok' })
     })
 
-    it('builds with tsc and serves /health from dist', { timeout: 120_000 }, async () => {
+    it('bundles with esbuild and serves /health from dist', { timeout: 120_000 }, async () => {
       await run('npm', ['run', 'build'], { cwd: app, env })
+      expect(existsSync(join(app, 'dist', 'index.js'))).toBe(true)
       expect(await boot(app, 'start')).toEqual({ status: 'ok' })
     })
   },

@@ -41,9 +41,11 @@ const nodePackageJson = (options: StarterOptions) =>
     name: options.name,
     version: '0.0.0',
     private: true,
+    type: 'module',
     scripts: {
       dev: 'tsx watch src/index.ts',
-      build: 'tsc -p tsconfig.build.json',
+      build:
+        'esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js',
       start: 'node dist/index.js',
       typecheck: 'tsc --noEmit',
       test: 'vitest run',
@@ -56,6 +58,7 @@ const nodePackageJson = (options: StarterOptions) =>
     devDependencies: {
       '@biomejs/biome': versions.biome,
       '@types/node': versions.nodeTypes,
+      esbuild: versions.esbuild,
       tsx: versions.tsx,
       typescript: versions.typescript,
       vitest: versions.vitest,
@@ -91,23 +94,17 @@ const nodeTsconfig = () =>
   json({
     compilerOptions: {
       target: 'ES2022',
-      module: 'NodeNext',
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
       lib: ['ES2022'],
       types: ['node'],
       strict: true,
       noEmit: true,
       skipLibCheck: true,
       isolatedModules: true,
+      verbatimModuleSyntax: true,
     },
     include: ['src', 'vitest.config.ts'],
-  })
-
-const nodeBuildTsconfig = () =>
-  json({
-    extends: './tsconfig.json',
-    compilerOptions: { noEmit: false, outDir: 'dist', rootDir: 'src' },
-    include: ['src'],
-    exclude: ['src/**/*.test.ts'],
   })
 
 const biomeJson = (runtime: Manifest['runtime']) =>
@@ -201,7 +198,6 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         '.gitignore': nodeGitignore(),
         'package.json': nodePackageJson(options),
         'tsconfig.json': nodeTsconfig(),
-        'tsconfig.build.json': nodeBuildTsconfig(),
         'src/env.ts': nodeEnvTs(),
         'src/index.ts': nodeIndexTs(),
       }
