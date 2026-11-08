@@ -1,0 +1,80 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`kivo g resource > renders the none controller without zod 1`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../../../env'
+import type { GetProduct } from '../../application/use-cases/get-product.use-case'
+import type { ListProducts } from '../../application/use-cases/list-products.use-case'
+
+export type ProductsServices = {
+  listProducts: ListProducts
+  getProduct: GetProduct
+}
+
+export function createProductsController(resolve: (env: AppEnv['Bindings']) => ProductsServices) {
+  return new Hono<AppEnv>()
+    .get('/', async (c) => {
+      const { listProducts } = resolve(c.env)
+      return c.json(await listProducts.execute())
+    })
+    .get('/:id', async (c) => {
+      const id = c.req.param('id')
+      const { getProduct } = resolve(c.env)
+      const item = await getProduct.execute(id)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+}
+"
+`;
+
+exports[`kivo g resource > renders the zod controller and the module 1`] = `
+"import { zValidator } from '@hono/zod-validator'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import type { AppEnv } from '../../../../env'
+import type { GetProduct } from '../../application/use-cases/get-product.use-case'
+import type { ListProducts } from '../../application/use-cases/list-products.use-case'
+
+const idParam = z.object({ id: z.string().min(1) })
+
+export type ProductsServices = {
+  listProducts: ListProducts
+  getProduct: GetProduct
+}
+
+export function createProductsController(resolve: (env: AppEnv['Bindings']) => ProductsServices) {
+  return new Hono<AppEnv>()
+    .get('/', async (c) => {
+      const { listProducts } = resolve(c.env)
+      return c.json(await listProducts.execute())
+    })
+    .get('/:id', zValidator('param', idParam), async (c) => {
+      const { id } = c.req.valid('param')
+      const { getProduct } = resolve(c.env)
+      const item = await getProduct.execute(id)
+      return item ? c.json(item) : c.json({ error: 'Not found' }, 404)
+    })
+}
+"
+`;
+
+exports[`kivo g resource > renders the zod controller and the module 2`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../env'
+import { createProductsController } from './adapters/inbound/products.controller'
+import { createInMemoryProductRepository } from './adapters/outbound/in-memory-product-repository.adapter'
+import { createGetProduct } from './application/use-cases/get-product.use-case'
+import { createListProducts } from './application/use-cases/list-products.use-case'
+
+export function createProductsModule() {
+  const productRepository = createInMemoryProductRepository()
+  return new Hono<AppEnv>().route(
+    '/',
+    createProductsController(() => ({
+      listProducts: createListProducts({ productRepository }),
+      getProduct: createGetProduct({ productRepository }),
+    })),
+  )
+}
+"
+`;

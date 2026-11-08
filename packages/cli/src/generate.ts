@@ -9,6 +9,7 @@ import {
   addBuildingBlock,
   addController,
   addModule,
+  addResource,
   type BuildingBlock,
   controllerFilePath,
   controllerImportLine,
@@ -25,6 +26,7 @@ import {
   toPascalCase,
   useCaseFilePath,
 } from './render.js'
+import { type ResourceConfig, renderResourceFiles } from './render-resource.js'
 import { assertNoDrift, assertWithinRoot } from './safety.js'
 
 const WIRE_MANUALLY_REASON = 'edited, wire manually'
@@ -313,4 +315,60 @@ export async function generateController(
     changes,
     snippet: `${controllerImportLine(module)}\n${controllerRouteExpression(module)}`,
   }
+}
+
+export type ResourceInput = { entity?: string; validation?: Manifest['validation']; tests: boolean }
+
+const MAX_RESOURCE_NAME = 40
+
+function resolveResource(manifest: Manifest, name: string, input: ResourceInput): ResourceConfig {
+  const existing = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
+  if (existing && !existing.resource) {
+    throw new UsageError(`module "${name}" already exists and is not a resource`)
+  }
+  const stored = existing?.resource
+  const resolved: ResourceConfig = {
+    entity: input.entity ? toPascalCase(input.entity) : (stored?.entity ?? toPascalCase(name)),
+    validation: input.validation ?? stored?.validation ?? manifest.validation,
+    tests: input.tests && (stored?.tests ?? true),
+    crud: false,
+  }
+  if (stored && JSON.stringify(stored) !== JSON.stringify(resolved)) {
+    throw new UsageError(
+      `resource "${name}" already exists with different options (entity ${stored.entity}, validation ${stored.validation}, tests ${stored.tests})`,
+    )
+  }
+  return resolved
+}
+
+export function validateEntityName(name: string): string {
+  if (name.length > MAX_RESOURCE_NAME) {
+    throw new UsageError(`entity name "${name}" is longer than ${MAX_RESOURCE_NAME} characters`)
+  }
+  return validateName('entity', name)
+}
+
+export async function generateResource(
+  root: string,
+  manifest: Manifest,
+  name: string,
+  input: ResourceInput,
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<PlannedChange[]> {
+  if (name.length > MAX_RESOURCE_NAME) {
+    throw new UsageError(`resource name "${name}" is longer than ${MAX_RESOURCE_NAME} characters`)
+  }
+  assertNoFactoryCollision(manifest, name)
+  const resource = resolveResource(manifest, name, input)
+  const targets = [...Object.keys(renderResourceFiles(name, resource)), REGISTRY_PATH]
+  const { changes } = await applyGenerated(
+    root,
+    manifest,
+    addResource(manifest, name, resource),
+    targets,
+    options,
+    io,
+  )
+  return changes
 }

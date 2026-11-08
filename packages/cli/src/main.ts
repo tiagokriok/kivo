@@ -6,9 +6,12 @@ import {
   generateBuildingBlock,
   generateController,
   generateModule,
+  generateResource,
   parseList,
   parseTarget,
+  type ResourceInput,
   removeModule,
+  validateEntityName,
   validateModuleName,
   validateName,
 } from './generate.js'
@@ -28,6 +31,7 @@ Commands:
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
+  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
 
@@ -52,6 +56,7 @@ type Result = {
 
 type Request =
   | { kind: 'module' | 'controller'; name: string }
+  | { kind: 'resource'; name: string; input: ResourceInput }
   | { kind: 'port' | 'use-case' | 'adapter'; block: BuildingBlock }
 
 const options = {
@@ -62,6 +67,9 @@ const options = {
   verify: { type: 'boolean' },
   uses: { type: 'string' },
   port: { type: 'string' },
+  entity: { type: 'string' },
+  validation: { type: 'string' },
+  'no-tests': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -142,12 +150,13 @@ async function runGenerator(
   if (
     kind !== 'module' &&
     kind !== 'controller' &&
+    kind !== 'resource' &&
     kind !== 'port' &&
     kind !== 'use-case' &&
     kind !== 'adapter'
   ) {
     throw new UsageError(
-      'unknown or missing generator (expected: module, controller, port, use-case, adapter)',
+      'unknown or missing generator (expected: module, controller, resource, port, use-case, adapter)',
     )
   }
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
@@ -157,18 +166,34 @@ async function runGenerator(
   if (values.port !== undefined && kind !== 'adapter') {
     throw new UsageError('--port is only valid for adapter')
   }
+  if (kind !== 'resource') {
+    for (const flag of ['entity', 'validation', 'no-tests'] as const) {
+      if (values[flag] !== undefined) throw new UsageError(`--${flag} is only valid for resource`)
+    }
+  }
   const request: Request =
-    kind === 'module' || kind === 'controller'
-      ? ({ kind, name: validateModuleName(name) } as const)
-      : ({
+    kind === 'resource'
+      ? {
           kind,
-          block: buildBlock(
+          name: validateModuleName(name),
+          input: {
+            entity: values.entity === undefined ? undefined : validateEntityName(values.entity),
+            validation:
+              values.validation === undefined ? undefined : parseValidation(values.validation),
+            tests: !values['no-tests'],
+          },
+        }
+      : kind === 'module' || kind === 'controller'
+        ? ({ kind, name: validateModuleName(name) } as const)
+        : ({
             kind,
-            parseTarget(kind, name),
-            parseList('port', values.uses),
-            values.port === undefined ? null : validateName('port', values.port),
-          ),
-        } as const)
+            block: buildBlock(
+              kind,
+              parseTarget(kind, name),
+              parseList('port', values.uses),
+              values.port === undefined ? null : validateName('port', values.port),
+            ),
+          } as const)
   const { root, manifest } = await findProject(io.cwd)
   const notes: string[] = []
   const state = { diffsShown: false }
@@ -216,6 +241,11 @@ async function plan(
   if ('block' in request) {
     return { changes: await generateBuildingBlock(root, manifest, request.block, options, io) }
   }
+  if (request.kind === 'resource') {
+    return {
+      changes: await generateResource(root, manifest, request.name, request.input, options, io),
+    }
+  }
   if (request.kind === 'controller') {
     return generateController(root, manifest, request.name, options, io)
   }
@@ -231,7 +261,15 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
   if (kind !== 'validation')
     throw new UsageError('unknown or missing setting (expected: validation)')
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
-  for (const flag of ['verify', 'force', 'uses', 'port'] as const) {
+  for (const flag of [
+    'verify',
+    'force',
+    'uses',
+    'port',
+    'entity',
+    'validation',
+    'no-tests',
+  ] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for set`)
   }
   const validation = parseValidation(value)
