@@ -14,3 +14,7 @@ Options: `--package-manager <npm|pnpm|yarn|bun>`, `--validation <zod|none>`, `--
 Requires Node >= 22.
 
 Docs: [create-kivo](../../docs/cli/create-kivo.md), [Getting started](../../docs/cli/getting-started.md), [repository README](../../README.md).
+
+## License
+
+[MIT](../../LICENSE)
