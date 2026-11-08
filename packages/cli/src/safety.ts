@@ -6,7 +6,12 @@ export async function assertWithinRoot(root: string, paths: string[]): Promise<v
   const realRoot = await realpath(root)
   for (const path of paths) {
     const segments = path.split('/')
-    if (path.startsWith('/') || segments.includes('..') || segments.includes('')) {
+    if (
+      path.startsWith('/') ||
+      segments.includes('..') ||
+      segments.includes('') ||
+      path.includes('\\')
+    ) {
       throw new UsageError(`unsafe path "${path}"`)
     }
     let current = root
@@ -15,7 +20,10 @@ export async function assertWithinRoot(root: string, paths: string[]): Promise<v
       try {
         await lstat(current)
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') break
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'ENOENT') break
+        if (code === 'ENOTDIR')
+          throw new UsageError(`unsafe path "${path}": parent is not a directory`)
         throw error
       }
       let real: string
