@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
+import { unifiedDiff } from '../packages/cli/src/diff.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -202,5 +203,114 @@ describe('name and path safety', () => {
     const root = await makeProject()
     await runCli(['kivo', 'g', 'module', 'a1'], { cwd: root })
     expect((await runCli(['kivo', 'g', 'module', 'a-1'], { cwd: root })).code).toBe(2)
+  })
+})
+
+describe('review fixes', () => {
+  it('--force --yes --json keeps stdout pure JSON', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--yes', '--json'], {
+      cwd: root,
+    })
+
+    expect(result.code).toBe(0)
+    expect(() => JSON.parse(result.stdout)).not.toThrow()
+  })
+
+  it('--json prompts on stderr and keeps stdout pure JSON', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--json'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['n\n']),
+    })
+
+    expect(result.code).toBe(3)
+    expect(result.stderr).toContain('[y/N]')
+    expect(() => JSON.parse(result.stdout)).not.toThrow()
+  })
+
+  it('prints each diff once when declined', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force'], {
+      cwd: root,
+      isTTY: true,
+      stdin: Readable.from(['n\n']),
+    })
+
+    expect(result.stdout.split('-// edited').length - 1).toBe(1)
+  })
+
+  it('keeps conflict changes when confirmation is impossible', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--json'], {
+      cwd: root,
+    })
+
+    expect(result.code).toBe(3)
+    expect(result.json).toMatchObject({
+      changes: expect.arrayContaining([expect.objectContaining({ type: 'conflict' })]),
+      errors: expect.arrayContaining([expect.stringContaining('--yes')]),
+    })
+  })
+
+  it('explains that --force cannot override unmanaged files', async () => {
+    const root = await projectWithEditedRegistry()
+    await mkdir(join(root, 'src/modules/posts'), { recursive: true })
+    await writeFile(join(root, 'src/modules/posts/posts.module.ts'), 'mine\n')
+    const before = await snapshotDir(root)
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--force', '--yes'], {
+      cwd: root,
+    })
+
+    expect(result.code).toBe(3)
+    expect(result.stderr).toContain('only applies to kivo-generated')
+    expect(await snapshotDir(root)).toEqual(before)
+  })
+
+  it('hints --force --yes when --yes is used alone', async () => {
+    const root = await projectWithEditedRegistry()
+    const result = await runCli(['kivo', 'g', 'module', 'posts', '--yes'], { cwd: root })
+
+    expect(result.code).toBe(3)
+    expect(result.stderr).toContain('use --force --yes to overwrite edited generated files')
+  })
+
+  it('omits the diff for huge files', () => {
+    const big = Array.from({ length: 2001 }, (_, i) => `l${i}`).join('\n')
+    expect(unifiedDiff('a.ts', big, 'x')).toBe(
+      'a.ts: 2001 lines on disk vs 1 generated, diff omitted',
+    )
+  })
+
+  it('outputs hunks with 3 lines of context', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `l${i}`)
+    const changed = [...lines]
+    changed[15] = 'CHANGED'
+    const diff = unifiedDiff('a.ts', lines.join('\n'), changed.join('\n'))
+
+    expect(diff).toContain('@@ -13,7 +13,7 @@')
+    expect(diff).toContain('-l15\n+CHANGED')
+    expect(diff).toContain(' l12')
+    expect(diff).not.toContain('l11')
+    expect(diff).not.toContain('l19')
+  })
+
+  it('rejects manifest keys with backslashes', async () => {
+    const root = await makeProject()
+    const manifestPath = join(root, '.kivo/manifest.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    manifest.files['src\\evil.ts'] = 'sha256:x'
+    await writeFile(manifestPath, JSON.stringify(manifest))
+
+    expect((await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })).code).toBe(2)
+  })
+
+  it('exits 2 when a parent of a target is a file', async () => {
+    const root = await makeProject()
+    await mkdir(join(root, 'src/modules'), { recursive: true })
+    await writeFile(join(root, 'src/modules/users'), 'file\n')
+
+    expect((await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })).code).toBe(2)
   })
 })
