@@ -217,9 +217,20 @@ describe('config', () => {
     expect(denied.headers.get('access-control-allow-origin')).not.toBe('https://evil.com')
   })
 
+  it('falls back to * for blank origins', () => {
+    expect(getConfig({ CORS_ORIGINS: ' , ' }).corsOrigins).toEqual(['*'])
+    expect(getConfig({ CORS_ORIGINS: '' }).corsOrigins).toEqual(['*'])
+  })
+
+  it('caches the parsed config per env object', () => {
+    const env = { CORS_ORIGINS: 'https://a.com' }
+
+    expect(getConfig(env)).toBe(getConfig(env))
+  })
+
   it('fails with a clear message on invalid env', async () => {
-    expect(() => getConfig({ CORS_ORIGINS: '' })).toThrow(/Invalid environment[\\s\\S]*CORS_ORIGINS/)
-    const response = await app.request('/health', {}, { CORS_ORIGINS: '' })
+    expect(() => getConfig({ APP_ENV: 'nope' })).toThrow(/Invalid environment[\\s\\S]*APP_ENV/)
+    const response = await app.request('/health', {}, { APP_ENV: 'nope' })
     expect(response.status).toBe(500)
   })
 })

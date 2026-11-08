@@ -161,20 +161,29 @@ describe('cors', () => {
       await writeFile(
         join(app, 'src', 'config.test.ts'),
         `import { afterEach, describe, expect, it, vi } from 'vitest'
-import { app } from './app'
 import { getConfig } from './config'
 
 const origin = 'https://example.com'
 
 describe('config', () => {
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
 
   it('defaults cors origins to *', () => {
     expect(getConfig({}).corsOrigins).toEqual(['*'])
   })
 
-  it('reads cors origins from the bindings', async () => {
+  it('falls back to * for blank origins', () => {
+    expect(getConfig({ CORS_ORIGINS: ' , ' }).corsOrigins).toEqual(['*'])
+    expect(getConfig({ CORS_ORIGINS: '' }).corsOrigins).toEqual(['*'])
+  })
+
+  it('reads cors origins from process.env', async () => {
     vi.stubEnv('CORS_ORIGINS', 'https://a.com, https://example.com')
+    vi.resetModules()
+    const { app } = await import('./app')
     const allowed = await app.request('/health', { headers: { Origin: origin } })
     const denied = await app.request('/health', { headers: { Origin: 'https://evil.com' } })
 
@@ -182,11 +191,11 @@ describe('config', () => {
     expect(denied.headers.get('access-control-allow-origin')).not.toBe('https://evil.com')
   })
 
-  it('fails with a clear message on invalid env', async () => {
-    expect(() => getConfig({ CORS_ORIGINS: '' })).toThrow(/Invalid environment[\\s\\S]*CORS_ORIGINS/)
-    vi.stubEnv('CORS_ORIGINS', '')
-    const response = await app.request('/health')
-    expect(response.status).toBe(500)
+  it('fails at boot with a clear message on invalid env', async () => {
+    expect(() => getConfig({ APP_ENV: 'nope' })).toThrow(/Invalid environment[\\s\\S]*APP_ENV/)
+    vi.stubEnv('APP_ENV', 'nope')
+    vi.resetModules()
+    await expect(import('./app')).rejects.toThrow(/Invalid environment[\\s\\S]*APP_ENV/)
   })
 })
 `,
