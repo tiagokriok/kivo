@@ -40,7 +40,31 @@ export type CapabilityRegistry = Record<string, Capability>
 export const CONFIG_PATH = 'src/config.ts'
 export const CORS_MIDDLEWARE_PATH = 'src/shared/middleware/cors.middleware.ts'
 
-const zodConfigHead = `import { z } from 'zod'
+const rateLimitSchema = (node: boolean) => `
+    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),${
+      node
+        ? `
+    TRUST_PROXY: z
+      .enum(['true', 'false', '1', '0'])
+      .default('false')
+      .transform((value) => value === 'true' || value === '1'),`
+        : ''
+    }`
+
+const rateLimitMapping = (node: boolean) => `
+    rateLimitMax: env.RATE_LIMIT_MAX,
+    rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,${node ? '\n    trustProxy: env.TRUST_PROXY,' : ''}`
+
+const configTransform = (manifest: Manifest) =>
+  manifest.capabilities['rate-limit']
+    ? `({
+    appEnv: env.APP_ENV,
+    corsOrigins: env.CORS_ORIGINS,${rateLimitMapping(manifest.runtime === 'node')}
+  })`
+    : '({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS })'
+
+const zodConfigHead = (manifest: Manifest) => `import { z } from 'zod'
 
 const envSchema = z
   .object({
@@ -54,9 +78,11 @@ const envSchema = z
           .map((origin) => origin.trim())
           .filter((origin) => origin !== ''),
       )
-      .transform((origins) => (origins.length === 0 ? ['*'] : origins)),
+      .transform((origins) => (origins.length === 0 ? ['*'] : origins)),${
+        manifest.capabilities['rate-limit'] ? rateLimitSchema(manifest.runtime === 'node') : ''
+      }
   })
-  .transform((env) => ({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS }))
+  .transform((env) => ${configTransform(manifest)})
 
 export type Config = z.infer<typeof envSchema>
 
@@ -72,7 +98,7 @@ function parseConfig(env: object): Config {
 }
 `
 
-const zodConfigWorkers = () => `${zodConfigHead}
+const zodConfigWorkers = (manifest: Manifest) => `${zodConfigHead(manifest)}
 const cache = new WeakMap<object, Config>()
 
 export function getConfig(env: object = {}): Config {
@@ -84,7 +110,7 @@ export function getConfig(env: object = {}): Config {
 }
 `
 
-const zodConfigNode = () => `${zodConfigHead}
+const zodConfigNode = (manifest: Manifest) => `${zodConfigHead(manifest)}
 export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return parseConfig(env)
 }
@@ -126,7 +152,8 @@ export const capabilities: CapabilityRegistry = {
         dependencies: ['zod'],
         requiresValidation: 'zod',
         files: (manifest) => ({
-          [CONFIG_PATH]: manifest.runtime === 'node' ? zodConfigNode() : zodConfigWorkers(),
+          [CONFIG_PATH]:
+            manifest.runtime === 'node' ? zodConfigNode(manifest) : zodConfigWorkers(manifest),
         }),
       },
     },
@@ -179,7 +206,7 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [RATE_LIMIT_PORT_PATH]: rateLimitPort(),
           [MEMORY_RATE_LIMIT_ADAPTER_PATH]: memoryRateLimitAdapter(),
-          [RATE_LIMIT_MIDDLEWARE_PATH]: rateLimitMiddleware(manifest.runtime),
+          [RATE_LIMIT_MIDDLEWARE_PATH]: rateLimitMiddleware(manifest),
         }),
       },
     },
