@@ -648,12 +648,6 @@ describe('rate limit config', () => {
       await rm(join(app, 'src', 'products.test.ts'))
       const database = `file:${join(root as string, 'products.db')}`
       const withDb = { ...env, DATABASE_URL: database }
-      await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env: withDb })
-      await run('npx', ['drizzle-kit', 'migrate'], { cwd: app, env: withDb })
-      const biomePath = join(app, 'biome.json')
-      const biomeConfig = JSON.parse(await readFile(biomePath, 'utf8'))
-      biomeConfig.files.includes.push('!drizzle')
-      await writeFile(biomePath, `${JSON.stringify(biomeConfig, null, 2)}\n`)
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
@@ -666,6 +660,9 @@ describe('rate limit config', () => {
           ),
         ),
       ).toBe(true)
+
+      await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env: withDb })
+      await run('npx', ['drizzle-kit', 'migrate'], { cwd: app, env: withDb })
 
       const port = await freePort()
       const child = spawn('npm', ['run', 'dev'], {

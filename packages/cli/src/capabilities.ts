@@ -1,10 +1,12 @@
 import {
   DB_CLIENT_PATH,
+  DB_TEST_PATH,
   DRIZZLE_CONFIG_PATH,
   dbClientFile,
   dbConfigMapping,
   dbConfigSchema,
-  dbMigrationHints,
+  dbProviderHints,
+  dbTestFile,
   drizzleConfigFile,
 } from './drizzle-templates.js'
 import { UsageError } from './io.js'
@@ -39,7 +41,7 @@ export type Provider = {
   runtimes: Runtime[]
   dependencies: string[]
   devDependencies?: string[]
-  hints?: string[]
+  hints?: (packageManager: string) => string[]
   requires?: { capabilities?: string[]; validation?: Manifest['validation'] }
   middleware?: MiddlewareSnippet
   files?: (manifest: Manifest) => Record<string, string>
@@ -268,11 +270,12 @@ export const capabilities: CapabilityRegistry = {
           `drizzle-kit@${versions.drizzleKit}`,
           `@types/better-sqlite3@${versions.typesBetterSqlite3}`,
         ],
-        hints: dbMigrationHints,
+        hints: dbProviderHints,
         requires: { capabilities: ['config'] },
         files: () => ({
           [DB_CLIENT_PATH]: dbClientFile(),
           [DRIZZLE_CONFIG_PATH]: drizzleConfigFile(),
+          [DB_TEST_PATH]: dbTestFile(),
         }),
       },
     },

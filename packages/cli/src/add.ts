@@ -13,6 +13,7 @@ import { type CliIo, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { installHint } from './set.js'
+import { detectPackageManager } from './verify.js'
 
 const MAX_ATTEMPTS = 3
 
@@ -125,7 +126,7 @@ export async function addCapability(
     ...(provider.devDependencies ? [await installHint(root, provider.devDependencies, true)] : []),
     await wiringHint(root),
   ].filter((hint): hint is string => hint !== null)
-  hints.push(...(provider.hints ?? []))
+  hints.push(...(provider.hints?.(await detectPackageManager(root)) ?? []))
   const current = manifest.capabilities[name]?.provider
   const next: Manifest = {
     ...manifest,

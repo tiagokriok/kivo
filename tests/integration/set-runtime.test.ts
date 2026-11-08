@@ -113,11 +113,15 @@ async function applyHints(app: string, to: 'node' | 'cloudflare-workers') {
       : ['src', 'worker-configuration.d.ts', 'vitest.config.ts']
   })
   await editJson(join(app, 'biome.json'), (config) => {
-    ;(config.files as Json).includes = node ? ['**', '!dist'] : ['**', '!worker-configuration.d.ts']
+    ;(config.files as Json).includes = node
+      ? ['**', '!dist', '!drizzle']
+      : ['**', '!worker-configuration.d.ts', '!drizzle']
   })
   await writeFile(
     join(app, '.gitignore'),
-    node ? 'node_modules\n.env\ndist\n' : 'node_modules\n.wrangler\n.dev.vars\ndist\n',
+    node
+      ? 'node_modules\n.env\ndist\n*.db\n*.db-journal\n*.db-wal\n*.db-shm\n'
+      : 'node_modules\n.wrangler\n.dev.vars\ndist\n',
   )
   if (node) await rm(join(app, 'worker-configuration.d.ts'), { force: true })
 }
