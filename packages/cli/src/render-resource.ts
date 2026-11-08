@@ -1,17 +1,10 @@
 import type { Manifest } from './manifest.js'
-import { toPascalCase } from './render.js'
-
-const LINE_WIDTH = 100
+import { LINE_WIDTH, toCamelCase, toPascalCase } from './render.js'
 
 export type ResourceConfig = NonNullable<Manifest['modules'][string]['resource']>
 
 export const toKebabCase = (pascal: string) =>
   pascal.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
-
-const toCamelCase = (name: string) => {
-  const pascal = toPascalCase(name)
-  return pascal.charAt(0).toLowerCase() + pascal.slice(1)
-}
 
 export function resourceNames(module: string, resource: Pick<ResourceConfig, 'entity'>) {
   const entityKebab = toKebabCase(resource.entity)
@@ -167,12 +160,13 @@ import { create${list} } from './application/use-cases/${n.listUseCase}.use-case
 
 export function create${pascal}Module() {
 ${assignment('  ', repo, `${factory}()`)}
+  const services = {
+${objectCall('    ', `${toCamelCase(n.listUseCase)}: `, `create${list}`, repo, ',')}
+${objectCall('    ', `${toCamelCase(n.getUseCase)}: `, `create${get}`, repo, ',')}
+  }
   return new Hono<AppEnv>().route(
     '/',
-    create${pascal}Controller(() => ({
-${objectCall('      ', `${toCamelCase(n.listUseCase)}: `, `create${list}`, repo, ',')}
-${objectCall('      ', `${toCamelCase(n.getUseCase)}: `, `create${get}`, repo, ',')}
-    })),
+    create${pascal}Controller(() => services),
   )
 }
 `
@@ -270,33 +264,48 @@ describe('${n.module} controller', () => {
 `
 }
 
+function resourcePaths(module: string, resource: ResourceConfig) {
+  const n = resourceNames(module, resource)
+  const root = base(module)
+  return {
+    n,
+    module: `${root}/${module}.module.ts`,
+    entity: `${root}/domain/entities/${n.entityKebab}.entity.ts`,
+    port: `${root}/domain/ports/${n.port}.port.ts`,
+    list: `${root}/application/use-cases/${n.listUseCase}.use-case.ts`,
+    get: `${root}/application/use-cases/${n.getUseCase}.use-case.ts`,
+    adapter: `${root}/adapters/outbound/${n.adapter}.adapter.ts`,
+    controller: `${root}/adapters/inbound/${module}.controller.ts`,
+    listTest: `${root}/application/use-cases/${n.listUseCase}.use-case.test.ts`,
+    getTest: `${root}/application/use-cases/${n.getUseCase}.use-case.test.ts`,
+    controllerTest: `${root}/adapters/inbound/${module}.controller.test.ts`,
+  }
+}
+
+export function resourceFilePaths(module: string, resource: ResourceConfig): string[] {
+  const { n: _names, ...paths } = resourcePaths(module, resource)
+  const tests = [paths.listTest, paths.getTest, paths.controllerTest]
+  return Object.values(paths).filter((path) => resource.tests || !tests.includes(path))
+}
+
 export function renderResourceFiles(
   module: string,
   resource: ResourceConfig,
 ): Record<string, string> {
-  const n = resourceNames(module, resource)
-  const root = base(module)
+  const { n, ...paths } = resourcePaths(module, resource)
   const files: Record<string, string> = {
-    [`${root}/${module}.module.ts`]: renderModule(n),
-    [`${root}/domain/entities/${n.entityKebab}.entity.ts`]: renderEntity(n),
-    [`${root}/domain/ports/${n.port}.port.ts`]: renderPort(n),
-    [`${root}/application/use-cases/${n.listUseCase}.use-case.ts`]: renderUseCase(
-      n,
-      n.listUseCase,
-      '() => REPO.list()',
-    ),
-    [`${root}/application/use-cases/${n.getUseCase}.use-case.ts`]: renderUseCase(
-      n,
-      n.getUseCase,
-      '(id: string) => REPO.getById(id)',
-    ),
-    [`${root}/adapters/outbound/${n.adapter}.adapter.ts`]: renderAdapter(n),
-    [`${root}/adapters/inbound/${module}.controller.ts`]: renderController(n, resource.validation),
+    [paths.module]: renderModule(n),
+    [paths.entity]: renderEntity(n),
+    [paths.port]: renderPort(n),
+    [paths.list]: renderUseCase(n, n.listUseCase, '() => REPO.list()'),
+    [paths.get]: renderUseCase(n, n.getUseCase, '(id: string) => REPO.getById(id)'),
+    [paths.adapter]: renderAdapter(n),
+    [paths.controller]: renderController(n, resource.validation),
   }
   if (resource.tests) {
-    files[`${root}/application/use-cases/${n.listUseCase}.use-case.test.ts`] = renderListTest(n)
-    files[`${root}/application/use-cases/${n.getUseCase}.use-case.test.ts`] = renderGetTest(n)
-    files[`${root}/adapters/inbound/${module}.controller.test.ts`] = renderControllerTest(n)
+    files[paths.listTest] = renderListTest(n)
+    files[paths.getTest] = renderGetTest(n)
+    files[paths.controllerTest] = renderControllerTest(n)
   }
   return files
 }

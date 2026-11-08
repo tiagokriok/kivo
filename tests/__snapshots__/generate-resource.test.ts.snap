@@ -68,12 +68,13 @@ import { createListProducts } from './application/use-cases/list-products.use-ca
 
 export function createProductsModule() {
   const productRepository = createInMemoryProductRepository()
+  const services = {
+    listProducts: createListProducts({ productRepository }),
+    getProduct: createGetProduct({ productRepository }),
+  }
   return new Hono<AppEnv>().route(
     '/',
-    createProductsController(() => ({
-      listProducts: createListProducts({ productRepository }),
-      getProduct: createGetProduct({ productRepository }),
-    })),
+    createProductsController(() => services),
   )
 }
 "

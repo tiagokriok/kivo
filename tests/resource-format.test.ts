@@ -39,7 +39,16 @@ function manifestWith(name: string, entity: string, validation: 'zod' | 'none', 
     modules: {},
     files: {},
   }
-  return addResource(base, name, { entity, validation, tests, crud: false })
+  const resource = addResource(base, name, { entity, validation, tests, crud: false })
+  const entry = resource.modules[name] as Manifest['modules'][string]
+  const port = entry.ports[0] as string
+  return {
+    ...resource,
+    modules: {
+      ...resource.modules,
+      [name]: { ...entry, adapters: [...entry.adapters, { name: 'd1-extra', port }] },
+    },
+  }
 }
 
 describe('resource templates', () => {

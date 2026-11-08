@@ -90,6 +90,11 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('g resource (integrat
         cwd: app,
       })
       expect(generated.code).toBe(0)
+      const adapter = await runCli(
+        ['kivo', 'g', 'adapter', 'products/d1-product-repository', '--port', 'product-repository'],
+        { cwd: app },
+      )
+      expect(adapter.code).toBe(0)
       await writeFile(join(app, 'src', 'rpc-types.ts'), rpcTypes)
       await writeFile(join(app, 'src', 'products-http.test.ts'), httpTest)
       await writeFile(join(app, 'tsconfig.no-cloudflare.json'), noCloudflareTsconfig)

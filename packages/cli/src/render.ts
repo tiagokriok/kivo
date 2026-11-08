@@ -103,7 +103,7 @@ export function toPascalCase(name: string): string {
     .join('')
 }
 
-const LINE_WIDTH = 100
+export const LINE_WIDTH = 100
 
 export const moduleFilePath = (name: string) => `src/modules/${name}/${name}.module.ts`
 
@@ -170,7 +170,7 @@ export const useCaseFilePath = (module: string, name: string) =>
 export const adapterFilePath = (module: string, name: string) =>
   `src/modules/${module}/adapters/outbound/${name}.adapter.ts`
 
-const toCamelCase = (name: string) => {
+export const toCamelCase = (name: string) => {
   const pascal = toPascalCase(name)
   return pascal.charAt(0).toLowerCase() + pascal.slice(1)
 }
@@ -210,8 +210,19 @@ export type ${pascal} = ReturnType<typeof create${pascal}>
 `
 }
 
-function renderAdapterFile(name: string, port: string | null): string {
+function renderAdapterFile(name: string, port: string | null, stubbed: boolean): string {
   const pascal = toPascalCase(name)
+  if (stubbed) {
+    return `import type { ${toPascalCase(port as string)} } from '../../domain/ports/${port}.port'
+
+export function create${pascal}(): ${toPascalCase(port as string)} {
+  return {
+    list: async () => [],
+    getById: async () => undefined,
+  }
+}
+`
+  }
   if (port === null) {
     return `export function create${pascal}() {
   return {}
@@ -261,47 +272,60 @@ function renderRegistryExpression(names: string[]): string {
 
 export function renderManifestFiles(manifest: Manifest): Record<string, string> {
   const files: Record<string, string> = {}
-  for (const [name, entry] of Object.entries(manifest.modules)) {
-    files[moduleFilePath(name)] = renderModuleFile(name, hasController(entry, name))
-  }
   for (const [module, entry] of Object.entries(manifest.modules)) {
-    if (hasController(entry, module)) {
+    const owned = entry.resource ? resourceNames(module, entry.resource) : undefined
+    if (entry.resource) Object.assign(files, renderResourceFiles(module, entry.resource))
+    else files[moduleFilePath(module)] = renderModuleFile(module, hasController(entry, module))
+    if (hasController(entry, module) && !entry.resource) {
       files[controllerFilePath(module)] = renderControllerFile(module)
     }
-    for (const port of entry.ports) files[portFilePath(module, port)] = renderPortFile(port)
+    for (const port of entry.ports) {
+      if (port !== owned?.port) files[portFilePath(module, port)] = renderPortFile(port)
+    }
     for (const useCase of entry.useCases) {
+      if (useCase.name === owned?.listUseCase || useCase.name === owned?.getUseCase) continue
       files[useCaseFilePath(module, useCase.name)] = renderUseCaseFile(useCase.name, useCase.uses)
     }
     for (const adapter of entry.adapters) {
-      files[adapterFilePath(module, adapter.name)] = renderAdapterFile(adapter.name, adapter.port)
+      if (adapter.name === owned?.adapter) continue
+      const stubbed = owned !== undefined && adapter.port === owned.port
+      files[adapterFilePath(module, adapter.name)] = renderAdapterFile(
+        adapter.name,
+        adapter.port,
+        stubbed,
+      )
     }
-  }
-  for (const [name, entry] of Object.entries(manifest.modules)) {
-    if (entry.resource) Object.assign(files, renderResourceFiles(name, entry.resource))
   }
   files[REGISTRY_PATH] = renderRegistry(manifest)
   return files
 }
 
+const union = <T>(base: T[], extra: T[], key: (item: T) => string) => [
+  ...base,
+  ...extra.filter((item) => !base.some((existing) => key(existing) === key(item))),
+]
+
 export function addResource(manifest: Manifest, name: string, resource: ResourceConfig): Manifest {
   const n = resourceNames(name, resource)
-  return {
-    ...manifest,
-    modules: {
-      ...manifest.modules,
-      [name]: {
-        entity: resource.entity,
-        controllers: [name],
-        useCases: [
-          { name: n.listUseCase, uses: [n.port] },
-          { name: n.getUseCase, uses: [n.port] },
-        ],
-        ports: [n.port],
-        adapters: [{ name: n.adapter, port: n.port }],
-        resource,
-      },
-    },
+  const existing = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
+  const own = {
+    controllers: [name],
+    useCases: [
+      { name: n.listUseCase, uses: [n.port] },
+      { name: n.getUseCase, uses: [n.port] },
+    ],
+    ports: [n.port],
+    adapters: [{ name: n.adapter, port: n.port }],
   }
+  const entry = {
+    entity: resource.entity,
+    controllers: union(own.controllers, existing?.controllers ?? [], (item) => item),
+    useCases: union(own.useCases, existing?.useCases ?? [], (item) => item.name),
+    ports: union(own.ports, existing?.ports ?? [], (item) => item),
+    adapters: union(own.adapters, existing?.adapters ?? [], (item) => item.name),
+    resource,
+  }
+  return { ...manifest, modules: { ...manifest.modules, [name]: entry } }
 }
 
 export function addModule(manifest: Manifest, name: string): Manifest {
