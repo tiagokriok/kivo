@@ -144,7 +144,7 @@ Installs a capability through the plan/apply engine. Records `capabilities.<name
 `kivo add logger --provider console` generates managed files, edited ones conflict like the registry:
 
 - `src/shared/ports/logger.port.ts`: `Logger` with `debug`, `info`, `warn`, `error` methods `(message, fields?)`. Import it from any module. Other providers implement the same port.
-- `src/shared/adapters/console-logger.adapter.ts`: `createConsoleLogger()` writes one JSON line per entry via `console.<level>`: `{ ...fields, level, message, time }` (`time` is ISO 8601).
+- `src/shared/adapters/console-logger.adapter.ts`: `createConsoleLogger()` writes one JSON line per entry via `console.<level>`: `{ ...fields, level, message, time }` (`time` is ISO 8601). Never throws: `Error` values become `{ name, message, stack }`, bigints become strings, and unserializable (circular) fields are dropped with `fieldsError: "unserializable"`. `debug` may be filtered by the host (Workers, Node log levels, log collectors).
 - `src/shared/middleware/logger.middleware.ts`: `requestLogger(logger)` logs `info` `request` with `method`, `path`, `status` and `durationMs` after the handler. It is registered first in `src/middleware.generated.ts`.
 
 Uses web standards only (`console`, `performance.now`, `Date`), so it runs on `cloudflare-workers` and `node`. Swapping providers removes the old adapter and keeps the port.
