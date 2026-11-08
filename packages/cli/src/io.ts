@@ -39,3 +39,5 @@ export const ExitCode = {
 export class UsageError extends Error {}
 
 export class DriftError extends Error {}
+
+export class DependencyConflictError extends Error {}

@@ -1,15 +1,27 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
-import { type EditedConflict, generateModule, validateModuleName } from './generate.js'
-import { type CliIo, DriftError, ExitCode, UsageError } from './io.js'
+import {
+  type EditedConflict,
+  generateBuildingBlock,
+  generateModule,
+  parseList,
+  parseTarget,
+  validateModuleName,
+  validateName,
+} from './generate.js'
+import { type CliIo, DependencyConflictError, DriftError, ExitCode, UsageError } from './io.js'
 import type { PlannedChange } from './plan.js'
 import { findProject } from './project.js'
+import type { BuildingBlock } from './render.js'
 import { runTypecheck } from './verify.js'
 
 const usage = `kivo <command>
 
 Commands:
   generate module <name>   Generate a module (alias: g)
+  generate port <module>/<name>
+  generate use-case <module>/<name> [--uses <port>[,<port>]]
+  generate adapter <module>/<name> [--port <port>]
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -34,6 +46,8 @@ const options = {
   yes: { type: 'boolean' },
   json: { type: 'boolean' },
   verify: { type: 'boolean' },
+  uses: { type: 'string' },
+  port: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -80,24 +94,43 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     if (command !== 'generate' && command !== 'g') {
       throw new UsageError('unknown or missing command')
     }
-    if (kind !== 'module') throw new UsageError('unknown or missing generator (expected: module)')
+    if (kind !== 'module' && kind !== 'port' && kind !== 'use-case' && kind !== 'adapter') {
+      throw new UsageError(
+        'unknown or missing generator (expected: module, port, use-case, adapter)',
+      )
+    }
     if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
-    const moduleName = validateModuleName(name)
+    if (values.uses !== undefined && kind !== 'use-case') {
+      throw new UsageError('--uses is only valid for use-case')
+    }
+    if (values.port !== undefined && kind !== 'adapter') {
+      throw new UsageError('--port is only valid for adapter')
+    }
+    const request =
+      kind === 'module'
+        ? ({ kind, name: validateModuleName(name) } as const)
+        : ({
+            kind,
+            block: buildBlock(
+              kind,
+              parseTarget(kind, name),
+              parseList('port', values.uses),
+              values.port === undefined ? null : validateName('port', values.port),
+            ),
+          } as const)
     const { root, manifest } = await findProject(io.cwd)
     const notes: string[] = []
     const state = { diffsShown: false }
-    const changes = await generateModule(
-      root,
-      manifest,
-      moduleName,
-      {
-        dryRun: Boolean(values['dry-run']),
-        force: Boolean(values.force),
-        confirm: (edited) =>
-          confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
-      },
-      io,
-    )
+    const generateOptions = {
+      dryRun: Boolean(values['dry-run']),
+      force: Boolean(values.force),
+      confirm: (edited: EditedConflict[]) =>
+        confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
+    }
+    const changes =
+      request.kind === 'module'
+        ? await generateModule(root, manifest, request.name, generateOptions, io)
+        : await generateBuildingBlock(root, manifest, request.block, generateOptions, io)
     const conflicts = changes.filter((change) => change.type === 'conflict')
     const errors = [
       ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
@@ -155,6 +188,9 @@ async function confirmOverwrite(
 function failure(error: unknown): Result {
   const message = error instanceof Error ? error.message : String(error)
   if (error instanceof DriftError) return { code: ExitCode.drift, changes: [], errors: [message] }
+  if (error instanceof DependencyConflictError) {
+    return { code: ExitCode.conflict, changes: [], errors: [message] }
+  }
   const isUsage = error instanceof UsageError || isParseArgsError(error)
   return { code: isUsage ? ExitCode.usage : ExitCode.unexpected, changes: [], errors: [message] }
 }
@@ -164,4 +200,15 @@ function isParseArgsError(error: unknown): boolean {
     error instanceof TypeError &&
     String((error as { code?: string }).code).startsWith('ERR_PARSE_ARGS')
   )
+}
+
+function buildBlock(
+  kind: 'port' | 'use-case' | 'adapter',
+  target: { module: string; name: string },
+  uses: string[],
+  port: string | null,
+): BuildingBlock {
+  if (kind === 'port') return { kind, ...target }
+  if (kind === 'use-case') return { kind, ...target, uses }
+  return { kind, ...target, port }
 }
