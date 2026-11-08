@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   type CapabilityRegistry,
+  installedFiles,
   MIDDLEWARE_PATH,
   renderMiddlewareRegistry,
 } from './capabilities.js'
@@ -325,6 +326,7 @@ export function renderManifestFiles(
   }
   files[REGISTRY_PATH] = renderRegistry(manifest)
   files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest, registry)
+  Object.assign(files, installedFiles(manifest, registry))
   return files
 }
 

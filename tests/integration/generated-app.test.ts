@@ -190,6 +190,47 @@ describe('cors', () => {
     expect(tested.stdout).toContain('4 passed')
   })
 
+  it('adds config, reads cors origins from it and rejects invalid env', {
+    timeout: 120_000,
+  }, async () => {
+    const added = await runCli(['kivo', 'add', 'config', '--provider', 'zod'], { cwd: app })
+    expect(added.code, added.stderr).toBe(0)
+    await writeFile(
+      join(app, 'src', 'config.test.ts'),
+      `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+import { getConfig } from './config'
+
+const origin = 'https://example.com'
+
+describe('config', () => {
+  it('defaults cors origins to *', () => {
+    expect(getConfig({}).corsOrigins).toEqual(['*'])
+  })
+
+  it('reads cors origins from the bindings', async () => {
+    const env = { CORS_ORIGINS: 'https://a.com, https://example.com' }
+    const allowed = await app.request('/health', { headers: { Origin: origin } }, env)
+    const denied = await app.request('/health', { headers: { Origin: 'https://evil.com' } }, env)
+
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(denied.headers.get('access-control-allow-origin')).not.toBe('https://evil.com')
+  })
+
+  it('fails with a clear message on invalid env', async () => {
+    expect(() => getConfig({ CORS_ORIGINS: '' })).toThrow(/Invalid environment[\\s\\S]*CORS_ORIGINS/)
+    const response = await app.request('/health', {}, { CORS_ORIGINS: '' })
+    expect(response.status).toBe(500)
+  })
+})
+`,
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).not.toContain('failed')
+  })
+
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {
     const port = await freePort()
     const inspectorPort = await freePort()
