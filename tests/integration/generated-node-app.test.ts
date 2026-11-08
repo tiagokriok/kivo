@@ -160,6 +160,7 @@ describe('cors', () => {
     it('bundles with esbuild and serves /health from dist', { timeout: 120_000 }, async () => {
       await run('npm', ['run', 'build'], { cwd: app, env })
       expect(existsSync(join(app, 'dist', 'index.js'))).toBe(true)
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       expect(await boot(app, 'start')).toEqual({ status: 'ok' })
     })
   },

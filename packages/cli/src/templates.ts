@@ -112,7 +112,7 @@ const biomeJson = (runtime: Manifest['runtime']) =>
     $schema: `https://biomejs.dev/schemas/${versions.biome}/schema.json`,
     vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true },
     files: {
-      includes: runtime === 'node' ? ['**'] : ['**', '!worker-configuration.d.ts'],
+      includes: runtime === 'node' ? ['**', '!dist'] : ['**', '!worker-configuration.d.ts'],
     },
     formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
     javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
