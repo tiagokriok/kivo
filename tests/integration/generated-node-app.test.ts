@@ -305,6 +305,67 @@ describe('rate limit', () => {
 })
 `,
       )
+      await writeFile(
+        join(app, 'src', 'rate-limit-config.test.ts'),
+        `import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getConfig } from './config'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
+describe('rate limit config', () => {
+  it('defaults to 100 per 60s without trusting the proxy', () => {
+    expect(getConfig({})).toMatchObject({
+      rateLimitMax: 100,
+      rateLimitWindowMs: 60000,
+      trustProxy: false,
+    })
+  })
+
+  it('parses env values and TRUST_PROXY spellings', () => {
+    expect(
+      getConfig({ RATE_LIMIT_MAX: '5', RATE_LIMIT_WINDOW_MS: '1000', TRUST_PROXY: '1' }),
+    ).toMatchObject({ rateLimitMax: 5, rateLimitWindowMs: 1000, trustProxy: true })
+    expect(getConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true)
+    expect(getConfig({ TRUST_PROXY: '0' }).trustProxy).toBe(false)
+    expect(getConfig({ TRUST_PROXY: 'false' }).trustProxy).toBe(false)
+  })
+
+  it.each([
+    ['RATE_LIMIT_MAX', 'abc'],
+    ['RATE_LIMIT_MAX', '0'],
+    ['RATE_LIMIT_MAX', '-1'],
+    ['RATE_LIMIT_WINDOW_MS', 'abc'],
+    ['RATE_LIMIT_WINDOW_MS', '0'],
+    ['TRUST_PROXY', 'yes'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => getConfig({ [name]: value })).toThrow(
+      new RegExp(\`Invalid environment[\\\\s\\\\S]*\${name}\`),
+    )
+  })
+
+  it('limits by RATE_LIMIT_MAX and honours TRUST_PROXY', async () => {
+    vi.stubEnv('RATE_LIMIT_MAX', '2')
+    vi.stubEnv('TRUST_PROXY', 'true')
+    vi.resetModules()
+    const { app } = await import('./app')
+    const get = () => app.request('/health', { headers: { 'x-forwarded-for': '9.9.9.9' } })
+
+    expect((await get()).status).toBe(200)
+    expect((await get()).status).toBe(200)
+    expect((await get()).status).toBe(429)
+  })
+
+  it('fails at boot on an invalid RATE_LIMIT_MAX', async () => {
+    vi.stubEnv('RATE_LIMIT_MAX', '0')
+    vi.resetModules()
+    await expect(import('./app')).rejects.toThrow(/Invalid environment[\\s\\S]*RATE_LIMIT_MAX/)
+  })
+})
+`,
+      )
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })

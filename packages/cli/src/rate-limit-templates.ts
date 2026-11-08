@@ -58,15 +58,23 @@ export function createMemoryRateLimitStore(
 }
 `
 
-const middlewareHead = (
-  runtime: Manifest['runtime'],
-) => `import ${runtime === 'node' ? "{ getConnInfo } from '@hono/node-server/conninfo'\nimport type { Context, MiddlewareHandler } from 'hono'" : "type { Context, MiddlewareHandler } from 'hono'"}
-import type { AppEnv } from '../../env'
-import type { RateLimitStore } from '../ports/rate-limit.port'
-
-export const LIMIT = 100
-export const WINDOW_MS = 60_000
-${runtime === 'node' ? 'export const TRUST_PROXY = false\n' : ''}`
+const middlewareHead = (manifest: Manifest) => {
+  const node = manifest.runtime === 'node'
+  const config = Boolean(manifest.capabilities.config)
+  const imports = [
+    node ? "import { getConnInfo } from '@hono/node-server/conninfo'" : '',
+    `import type { Context, MiddlewareHandler } from 'hono'`,
+    config ? "import { getConfig } from '../../config'" : '',
+    "import type { AppEnv } from '../../env'",
+    "import type { RateLimitStore } from '../ports/rate-limit.port'",
+  ].filter(Boolean)
+  const settings = config
+    ? node
+      ? '\nconst config = getConfig()\n'
+      : ''
+    : `\nexport const LIMIT = 100\nexport const WINDOW_MS = 60_000\n${node ? 'export const TRUST_PROXY = false\n' : ''}`
+  return `${imports.join('\n')}\n${settings}`
+}
 
 const workersClientKey = () => `
 const clientKey = (c: Context<AppEnv>) => c.req.header('cf-connecting-ip')
@@ -87,31 +95,51 @@ function clientKey(c: Context<AppEnv>, trustProxy: boolean): string | undefined 
 `
 
 const workersOptionsType = '{ limit?: number; windowMs?: number; now?: () => number }'
-const workersOptions =
-  'const { limit = LIMIT, windowMs = WINDOW_MS, now = () => Date.now() } = options'
 const nodeOptionsType = `{
     limit?: number
     windowMs?: number
     now?: () => number
     trustProxy?: boolean
   }`
-const nodeOptions = `const {
+
+const optionDefaults = (manifest: Manifest) => {
+  const node = manifest.runtime === 'node'
+  if (manifest.capabilities.config) {
+    return node
+      ? `const {
+    limit = config.rateLimitMax,
+    windowMs = config.rateLimitWindowMs,
+    now = () => Date.now(),
+    trustProxy = config.trustProxy,
+  } = options`
+      : 'const { now = () => Date.now() } = options'
+  }
+  return node
+    ? `const {
     limit = LIMIT,
     windowMs = WINDOW_MS,
     now = () => Date.now(),
     trustProxy = TRUST_PROXY,
   } = options`
+    : 'const { limit = LIMIT, windowMs = WINDOW_MS, now = () => Date.now() } = options'
+}
 
-export const rateLimitMiddleware = (runtime: Manifest['runtime']) => {
-  const node = runtime === 'node'
-  return `${middlewareHead(runtime)}${node ? nodeClientKey() : workersClientKey()}
+const workersConfigLimits = `    const config = getConfig(c.env)
+    const limit = options.limit ?? config.rateLimitMax
+    const windowMs = options.windowMs ?? config.rateLimitWindowMs
+`
+
+export const rateLimitMiddleware = (manifest: Manifest) => {
+  const node = manifest.runtime === 'node'
+  const workersConfig = !node && Boolean(manifest.capabilities.config)
+  return `${middlewareHead(manifest)}${node ? nodeClientKey() : workersClientKey()}
 export function rateLimit(
   store: RateLimitStore,
   options: ${node ? nodeOptionsType : workersOptionsType} = {},
 ): MiddlewareHandler<AppEnv> {
-  ${node ? nodeOptions : workersOptions}
+  ${optionDefaults(manifest)}
   return async (c, next) => {
-    const key = clientKey(c${node ? ', trustProxy' : ''})
+${workersConfig ? workersConfigLimits : ''}    const key = clientKey(c${node ? ', trustProxy' : ''})
     if (!key) {
       await next()
       return

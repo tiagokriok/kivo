@@ -118,6 +118,116 @@ describe('rate-limit client key per runtime', () => {
   })
 })
 
+const CONFIG = 'src/config.ts'
+
+const withCapabilities = (
+  runtime: Manifest['runtime'],
+  names: ('config' | 'rate-limit')[],
+): Manifest => ({
+  ...manifestFor(runtime),
+  capabilities: Object.fromEntries(
+    names.map((name) => [name, { provider: name === 'config' ? 'zod' : 'memory' }]),
+  ),
+})
+
+describe('rate-limit with config', () => {
+  it.each(['cloudflare-workers', 'node'] as const)(
+    'config schema has rate-limit fields only when rate-limit is installed (%s)',
+    (runtime) => {
+      const bare = renderManifestFiles(withCapabilities(runtime, ['config']))[CONFIG] as string
+      const both = renderManifestFiles(withCapabilities(runtime, ['config', 'rate-limit']))[
+        CONFIG
+      ] as string
+
+      expect(bare).not.toContain('RATE_LIMIT_MAX')
+      expect(bare).not.toContain('TRUST_PROXY')
+      expect(both).toContain('RATE_LIMIT_MAX')
+      expect(both).toContain('RATE_LIMIT_WINDOW_MS')
+      expect(both).toContain('rateLimitMax: env.RATE_LIMIT_MAX')
+      expect(both.includes('TRUST_PROXY')).toBe(runtime === 'node')
+    },
+  )
+
+  it.each(['cloudflare-workers', 'node'] as const)(
+    'middleware keeps constants without config (%s)',
+    (runtime) => {
+      const middleware = renderManifestFiles(withCapabilities(runtime, ['rate-limit']))[
+        MIDDLEWARE
+      ] as string
+
+      expect(middleware).not.toContain('getConfig')
+      expect(middleware).toContain('LIMIT = 100')
+    },
+  )
+
+  it('node reads limits and trust proxy from config at module scope', () => {
+    const middleware = renderManifestFiles(withCapabilities('node', ['config', 'rate-limit']))[
+      MIDDLEWARE
+    ] as string
+
+    expect(middleware).toContain("import { getConfig } from '../../config'")
+    expect(middleware).toContain('const config = getConfig()')
+    expect(middleware).toContain('config.rateLimitMax')
+    expect(middleware).toContain('config.rateLimitWindowMs')
+    expect(middleware).toContain('config.trustProxy')
+    expect(middleware).not.toContain('LIMIT = 100')
+  })
+
+  it('workers reads limits from config per request env', () => {
+    const middleware = renderManifestFiles(
+      withCapabilities('cloudflare-workers', ['config', 'rate-limit']),
+    )[MIDDLEWARE] as string
+
+    expect(middleware).toContain('getConfig(c.env)')
+    expect(middleware).toContain('config.rateLimitMax')
+    expect(middleware).not.toContain('trustProxy')
+    expect(middleware).not.toContain('LIMIT = 100')
+  })
+
+  it.each(['cloudflare-workers', 'node'] as const)(
+    'rendered files pass biome check (%s)',
+    async (runtime) => {
+      const dir = await makeTempDir()
+      await writeFile(
+        join(dir, 'biome.json'),
+        JSON.stringify({
+          formatter: { indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
+          javascript: { formatter: { quoteStyle: 'single', semicolons: 'asNeeded' } },
+          linter: { enabled: false },
+          assist: { actions: { source: { organizeImports: 'on' } } },
+        }),
+      )
+      const files = renderManifestFiles(withCapabilities(runtime, ['config', 'rate-limit']))
+      const paths = [CONFIG, MIDDLEWARE].map((path) => join(dir, path.replaceAll('/', '_')))
+      await writeFile(paths[0] as string, files[CONFIG] as string)
+      await writeFile(paths[1] as string, files[MIDDLEWARE] as string)
+
+      await expect(run(biome, ['check', '--config-path', dir, ...paths])).resolves.toBeDefined()
+    },
+  )
+
+  it.each(['cloudflare-workers', 'node'] as const)(
+    'both install orders give identical files (%s)',
+    async (runtime) => {
+      const first = await makeProject(...(runtime === 'node' ? ['--runtime', 'node'] : []))
+      await kivo(first, 'add', 'config', '--provider', 'zod')
+      await kivo(first, 'add', 'rate-limit', '--provider', 'memory')
+      const second = await makeProject(...(runtime === 'node' ? ['--runtime', 'node'] : []))
+      await kivo(second, 'add', 'rate-limit', '--provider', 'memory')
+      const result = await kivo(second, 'add', 'config', '--provider', 'zod')
+
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain(`update ${MIDDLEWARE}`)
+      for (const file of [CONFIG, MIDDLEWARE, REGISTRY]) {
+        expect(await readFile(join(second, file), 'utf8')).toBe(
+          await readFile(join(first, file), 'utf8'),
+        )
+      }
+      expect(await readFile(join(first, MIDDLEWARE), 'utf8')).toContain('getConfig')
+    },
+  )
+})
+
 describe.each(['cloudflare-workers', 'node'] as const)(
   'registry with cors, config, logger and rate-limit: %s',
   (runtime) => {

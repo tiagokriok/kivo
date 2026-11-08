@@ -345,6 +345,50 @@ describe('rate limit', () => {
 })
 `,
     )
+    await writeFile(
+      join(app, 'src', 'rate-limit-config.test.ts'),
+      `import { Hono } from 'hono'
+import { describe, expect, it } from 'vitest'
+import { getConfig } from './config'
+import type { AppEnv } from './env'
+import { createMemoryRateLimitStore } from './shared/adapters/memory-rate-limit.adapter'
+import { rateLimit } from './shared/middleware/rate-limit.middleware'
+
+const build = () =>
+  new Hono<AppEnv>().use(rateLimit(createMemoryRateLimitStore())).get('/x', (c) => c.text('ok'))
+const get = (target: ReturnType<typeof build>, env: object) =>
+  target.request('/x', { headers: { 'cf-connecting-ip': '5.5.5.5' } }, env)
+
+describe('rate limit config', () => {
+  it('defaults to 100 per 60s and has no TRUST_PROXY', () => {
+    const config = getConfig({})
+    expect(config).toMatchObject({ rateLimitMax: 100, rateLimitWindowMs: 60000 })
+    expect(config).not.toHaveProperty('trustProxy')
+  })
+
+  it('limits by RATE_LIMIT_MAX from the bindings', async () => {
+    const limited = build()
+    const env = { RATE_LIMIT_MAX: '2' }
+
+    expect((await get(limited, env)).status).toBe(200)
+    expect((await get(limited, env)).status).toBe(200)
+    expect((await get(limited, env)).status).toBe(429)
+  })
+
+  it.each([
+    ['RATE_LIMIT_MAX', 'abc'],
+    ['RATE_LIMIT_MAX', '0'],
+    ['RATE_LIMIT_MAX', '-1'],
+    ['RATE_LIMIT_WINDOW_MS', 'abc'],
+    ['RATE_LIMIT_WINDOW_MS', '0'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(() => getConfig({ [name]: value })).toThrow(
+      new RegExp(\`Invalid environment[\\\\s\\\\S]*\${name}\`),
+    )
+  })
+})
+`,
+    )
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
