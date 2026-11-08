@@ -5,8 +5,7 @@ export const REGISTRY_PATH = 'src/modules.generated.ts'
 
 export const moduleNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
-export const reservedModuleNames: ReadonlySet<string> = new Set([
-  'health',
+export const reservedIdentifiers: ReadonlySet<string> = new Set([
   'constructor',
   'prototype',
   'break',
@@ -80,6 +79,71 @@ export function create${toPascalCase(name)}Module() {
 `
 }
 
+export const portFilePath = (module: string, name: string) =>
+  `src/modules/${module}/domain/ports/${name}.port.ts`
+
+export const useCaseFilePath = (module: string, name: string) =>
+  `src/modules/${module}/application/use-cases/${name}.use-case.ts`
+
+export const adapterFilePath = (module: string, name: string) =>
+  `src/modules/${module}/adapters/outbound/${name}.adapter.ts`
+
+const toCamelCase = (name: string) => {
+  const pascal = toPascalCase(name)
+  return pascal.charAt(0).toLowerCase() + pascal.slice(1)
+}
+
+function renderPortFile(name: string): string {
+  return `export type ${toPascalCase(name)} = Record<string, never>
+`
+}
+
+function renderUseCaseFile(name: string, uses: string[]): string {
+  const pascal = toPascalCase(name)
+  if (uses.length === 0) {
+    return `export function create${pascal}() {
+  return {
+    execute: async () => {},
+  }
+}
+
+export type ${pascal} = ReturnType<typeof create${pascal}>
+`
+  }
+  const imports = [...uses]
+    .sort()
+    .map((port) => `import type { ${toPascalCase(port)} } from '../../domain/ports/${port}.port'\n`)
+  const fields = uses.map((port) => `  ${toCamelCase(port)}: ${toPascalCase(port)}\n`)
+  return `${imports.join('')}
+export type ${pascal}Deps = {
+${fields.join('')}}
+
+export function create${pascal}(_deps: ${pascal}Deps) {
+  return {
+    execute: async () => {},
+  }
+}
+
+export type ${pascal} = ReturnType<typeof create${pascal}>
+`
+}
+
+function renderAdapterFile(name: string, port: string | null): string {
+  const pascal = toPascalCase(name)
+  if (port === null) {
+    return `export function create${pascal}() {
+  return {}
+}
+`
+  }
+  return `import type { ${toPascalCase(port)} } from '../../domain/ports/${port}.port'
+
+export function create${pascal}(): ${toPascalCase(port)} {
+  return {}
+}
+`
+}
+
 export function renderRegistry(manifest: Manifest): string {
   const names = Object.keys(manifest.modules)
   const imports = [...names]
@@ -88,18 +152,46 @@ export function renderRegistry(manifest: Manifest): string {
       (name) =>
         `import { create${toPascalCase(name)}Module } from './modules/${name}/${name}.module'\n`,
     )
-  const routes = names.map((name) => `\n  .route('/${name}', create${toPascalCase(name)}Module())`)
   return `import { Hono } from 'hono'
 import type { AppEnv } from './env'
 ${imports.join('')}
-export const modules = new Hono<AppEnv>()${routes.join('')}
+${renderRegistryExpression(names)}
 `
+}
+
+const LINE_WIDTH = 100
+
+function renderRoute(name: string, indent: string): string {
+  const pascal = toPascalCase(name)
+  const line = `${indent}.route('/${name}', create${pascal}Module())`
+  if (line.length <= LINE_WIDTH) return line
+  return `${indent}.route(\n${indent}  '/${name}',\n${indent}  create${pascal}Module(),\n${indent})`
+}
+
+function renderRegistryExpression(names: string[]): string {
+  const head = 'export const modules = new Hono<AppEnv>()'
+  if (names.length === 0) return head
+  if (names.length <= 2) {
+    const inline = `${head}${names.map((name) => renderRoute(name, '')).join('')}`
+    if (!inline.includes('\n') && inline.length <= LINE_WIDTH) return inline
+  }
+  if (names.length === 1) return `${head}${renderRoute(names[0] as string, '')}`
+  return `${head}\n${names.map((name) => renderRoute(name, '  ')).join('\n')}`
 }
 
 export function renderManifestFiles(manifest: Manifest): Record<string, string> {
   const files: Record<string, string> = {}
   for (const name of Object.keys(manifest.modules)) {
     files[moduleFilePath(name)] = renderModuleFile(name)
+  }
+  for (const [module, entry] of Object.entries(manifest.modules)) {
+    for (const port of entry.ports) files[portFilePath(module, port)] = renderPortFile(port)
+    for (const useCase of entry.useCases) {
+      files[useCaseFilePath(module, useCase.name)] = renderUseCaseFile(useCase.name, useCase.uses)
+    }
+    for (const adapter of entry.adapters) {
+      files[adapterFilePath(module, adapter.name)] = renderAdapterFile(adapter.name, adapter.port)
+    }
   }
   files[REGISTRY_PATH] = renderRegistry(manifest)
   return files
@@ -119,5 +211,32 @@ export function addModule(manifest: Manifest, name: string): Manifest {
         adapters: [],
       },
     },
+  }
+}
+
+export type ModuleEntry = Manifest['modules'][string]
+
+export type BuildingBlock =
+  | { kind: 'port'; module: string; name: string }
+  | { kind: 'use-case'; module: string; name: string; uses: string[] }
+  | { kind: 'adapter'; module: string; name: string; port: string | null }
+
+export function addBuildingBlock(
+  manifest: Manifest,
+  entry: ModuleEntry,
+  block: BuildingBlock,
+): Manifest {
+  const next = appendBlock(entry, block)
+  return { ...manifest, modules: { ...manifest.modules, [block.module]: next } }
+}
+
+function appendBlock(entry: ModuleEntry, block: BuildingBlock): ModuleEntry {
+  switch (block.kind) {
+    case 'port':
+      return { ...entry, ports: [...entry.ports, block.name] }
+    case 'use-case':
+      return { ...entry, useCases: [...entry.useCases, { name: block.name, uses: block.uses }] }
+    case 'adapter':
+      return { ...entry, adapters: [...entry.adapters, { name: block.name, port: block.port }] }
   }
 }

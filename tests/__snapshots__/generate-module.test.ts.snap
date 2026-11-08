@@ -15,8 +15,7 @@ exports[`kivo g module > creates the module, registers the route and updates the
 import type { AppEnv } from './env'
 import { createUsersModule } from './modules/users/users.module'
 
-export const modules = new Hono<AppEnv>()
-  .route('/users', createUsersModule())
+export const modules = new Hono<AppEnv>().route('/users', createUsersModule())
 "
 `;
 

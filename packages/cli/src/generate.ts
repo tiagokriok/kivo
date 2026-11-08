@@ -1,16 +1,23 @@
 import { join } from 'node:path'
 import { detectFormatter, formatRendered } from './format.js'
-import { type CliIo, UsageError } from './io.js'
+import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import { forceEdited, type PlannedChange, planChanges } from './plan.js'
 import { applyPlan, readIfExists } from './project.js'
 import {
+  adapterFilePath,
+  addBuildingBlock,
   addModule,
+  type BuildingBlock,
   hashContents,
+  moduleFilePath,
   moduleNamePattern,
+  portFilePath,
+  REGISTRY_PATH,
   renderManifestFiles,
-  reservedModuleNames,
+  reservedIdentifiers,
   toPascalCase,
+  useCaseFilePath,
 } from './render.js'
 import { assertNoDrift, assertWithinRoot } from './safety.js'
 
@@ -22,16 +29,20 @@ export type GenerateOptions = {
   confirm: (edited: EditedConflict[]) => Promise<boolean>
 }
 
-export function validateModuleName(name: string | undefined): string {
-  if (!name) throw new UsageError('missing module name')
+export function validateName(kind: string, name: string | undefined): string {
+  if (!name) throw new UsageError(`missing ${kind} name`)
   if (!moduleNamePattern.test(name)) {
     throw new UsageError(
-      `invalid module name "${name}": lowercase letters, digits and -, starting with a letter`,
+      `invalid ${kind} name "${name}": lowercase letters, digits and -, starting with a letter`,
     )
   }
-  if (reservedModuleNames.has(name)) throw new UsageError(`reserved module name "${name}"`)
+  if (reservedIdentifiers.has(name) || (kind === 'module' && name === 'health')) {
+    throw new UsageError(`reserved ${kind} name "${name}"`)
+  }
   return name
 }
+
+export const validateModuleName = (name: string | undefined) => validateName('module', name)
 
 function assertNoFactoryCollision(manifest: Manifest, name: string): void {
   if (Object.hasOwn(manifest.modules, name)) return
@@ -40,24 +51,31 @@ function assertNoFactoryCollision(manifest: Manifest, name: string): void {
   if (clash) throw new UsageError(`module "${name}" collides with "${clash}" (same factory name)`)
 }
 
-export async function generateModule(
+async function applyGenerated(
   root: string,
-  manifest: Manifest,
-  name: string,
+  prev: Manifest,
+  withChange: Manifest,
+  targets: string[],
   options: GenerateOptions,
   io: CliIo,
 ): Promise<PlannedChange[]> {
-  assertNoFactoryCollision(manifest, name)
-  await assertWithinRoot(root, Object.keys(manifest.files))
-  await assertNoDrift(root, manifest.files)
-  const withModule = addModule(manifest, name)
-  const next = { ...withModule, files: { ...withModule.files } }
-  const raw = renderManifestFiles(next)
-  await assertWithinRoot(root, Object.keys(raw))
+  await assertWithinRoot(root, Object.keys(prev.files))
+  await assertNoDrift(root, prev.files)
+  const next = { ...withChange, files: { ...withChange.files } }
+  const before = renderManifestFiles(prev)
+  const after = renderManifestFiles(next)
+  const raw = Object.fromEntries(
+    Object.entries(after).filter(
+      ([path, contents]) =>
+        before[path] !== contents || (targets.includes(path) && !prev.files[path]),
+    ),
+  )
+  const paths = Object.keys(raw)
+  await assertWithinRoot(root, paths)
   const rendered = await formatRendered(await detectFormatter(root), root, raw, io)
-  const disk: Record<string, string | null> = {}
-  for (const path of Object.keys(rendered)) disk[path] = await readIfExists(join(root, path))
-  let changes = planChanges(rendered, manifest.files, disk)
+  const reads = await Promise.all(paths.map((path) => readIfExists(join(root, path))))
+  const disk = Object.fromEntries(paths.map((path, index) => [path, reads[index] ?? null]))
+  let changes = planChanges(rendered, prev.files, disk)
   for (const change of changes) {
     if (change.type === 'skip' && !next.files[change.path]) {
       next.files[change.path] = hashContents(rendered[change.path] ?? '')
@@ -69,6 +87,136 @@ export async function generateModule(
     changes = forceEdited(changes, rendered, disk)
   }
   const blocked = changes.some((change) => change.type === 'conflict')
-  if (!options.dryRun && !blocked) return applyPlan(root, next, changes, io)
-  return changes
+  if (!options.dryRun && !blocked && changes.length > 0) {
+    changes = await applyPlan(root, next, changes, io)
+  }
+  const untouched = targets
+    .filter((path) => !raw[path])
+    .map((path): PlannedChange => ({ type: 'skip', path, reason: 'up to date' }))
+  return [...changes, ...untouched]
+}
+
+export async function generateModule(
+  root: string,
+  manifest: Manifest,
+  name: string,
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<PlannedChange[]> {
+  assertNoFactoryCollision(manifest, name)
+  const targets = [moduleFilePath(name), REGISTRY_PATH]
+  return applyGenerated(root, manifest, addModule(manifest, name), targets, options, io)
+}
+
+export function parseTarget(
+  kind: string,
+  target: string | undefined,
+): { module: string; name: string } {
+  if (!target) throw new UsageError('missing <module>/<name>')
+  const parts = target.split('/')
+  if (parts.length !== 2) throw new UsageError(`expected <module>/<name>, got "${target}"`)
+  const [module, name] = parts as [string, string]
+  return { module: validateName('module', module), name: validateName(kind, name) }
+}
+
+export function parseList(kind: string, value: string | undefined): string[] {
+  if (value === undefined) return []
+  const items = value.split(',').map((item) => validateName(kind, item))
+  return [...new Set(items)]
+}
+
+function referencedPorts(block: BuildingBlock): string[] {
+  switch (block.kind) {
+    case 'port':
+      return []
+    case 'use-case':
+      return block.uses
+    case 'adapter':
+      return block.port ? [block.port] : []
+  }
+}
+
+function sameDependencies(
+  entry: Manifest['modules'][string],
+  block: BuildingBlock,
+): boolean | undefined {
+  switch (block.kind) {
+    case 'port':
+      return entry.ports.includes(block.name) ? true : undefined
+    case 'use-case': {
+      const existing = entry.useCases.find((item) => item.name === block.name)
+      if (!existing) return undefined
+      return existing.uses.join() === block.uses.join()
+    }
+    case 'adapter': {
+      const existing = entry.adapters.find((item) => item.name === block.name)
+      if (!existing) return undefined
+      return existing.port === block.port
+    }
+  }
+}
+
+function assertNoNameCollision(entry: Manifest['modules'][string], block: BuildingBlock): void {
+  const pascal = toPascalCase(block.name)
+  const names =
+    block.kind === 'port'
+      ? entry.ports
+      : block.kind === 'use-case'
+        ? entry.useCases.map((item) => item.name)
+        : entry.adapters.map((item) => item.name)
+  const clash = names.find((name) => name !== block.name && toPascalCase(name) === pascal)
+  if (clash) {
+    throw new UsageError(`${block.kind} "${block.name}" collides with "${clash}" (same type name)`)
+  }
+  if (block.kind === 'use-case') {
+    const taken = new Set([pascal, `${pascal}Deps`])
+    const port = block.uses.find((name) => taken.has(toPascalCase(name)))
+    if (port) {
+      throw new UsageError(`use-case "${block.name}" collides with port "${port}" (same type name)`)
+    }
+  }
+}
+
+const filePathOf = (block: BuildingBlock) =>
+  block.kind === 'port'
+    ? portFilePath(block.module, block.name)
+    : block.kind === 'use-case'
+      ? useCaseFilePath(block.module, block.name)
+      : adapterFilePath(block.module, block.name)
+
+export async function generateBuildingBlock(
+  root: string,
+  manifest: Manifest,
+  block: BuildingBlock,
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<PlannedChange[]> {
+  const entry = manifest.modules[block.module]
+  if (!entry) {
+    throw new UsageError(`module "${block.module}" not found. Run: kivo g module ${block.module}`)
+  }
+  for (const port of referencedPorts(block)) {
+    if (!entry.ports.includes(port)) {
+      throw new UsageError(
+        `port "${port}" not found in module "${block.module}". Run: kivo g port ${block.module}/${port}`,
+      )
+    }
+  }
+  const same = sameDependencies(entry, block)
+  if (same === false) {
+    throw new DependencyConflictError(
+      `${block.kind} ${block.name} already exists with different dependencies`,
+    )
+  }
+  const targets = [filePathOf(block)]
+  if (same === true) return applyGenerated(root, manifest, manifest, targets, options, io)
+  assertNoNameCollision(entry, block)
+  return applyGenerated(
+    root,
+    manifest,
+    addBuildingBlock(manifest, entry, block),
+    targets,
+    options,
+    io,
+  )
 }

@@ -1,0 +1,52 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`kivo g adapter > creates a factory satisfying the port 1`] = `
+"import type { UserRepository } from '../../domain/ports/user-repository.port'
+
+export function createD1UserRepository(): UserRepository {
+  return {}
+}
+"
+`;
+
+exports[`kivo g adapter > creates a plain factory without --port 1`] = `
+"export function createD1UserRepository() {
+  return {}
+}
+"
+`;
+
+exports[`kivo g port > creates the port and records it 1`] = `
+"export type UserRepository = Record<string, never>
+"
+`;
+
+exports[`kivo g use-case > creates a dependency-free use case 1`] = `
+"export function createCreateUser() {
+  return {
+    execute: async () => {},
+  }
+}
+
+export type CreateUser = ReturnType<typeof createCreateUser>
+"
+`;
+
+exports[`kivo g use-case > wires explicit ports 1`] = `
+"import type { Clock } from '../../domain/ports/clock.port'
+import type { UserRepository } from '../../domain/ports/user-repository.port'
+
+export type CreateUserDeps = {
+  userRepository: UserRepository
+  clock: Clock
+}
+
+export function createCreateUser(_deps: CreateUserDeps) {
+  return {
+    execute: async () => {},
+  }
+}
+
+export type CreateUser = ReturnType<typeof createCreateUser>
+"
+`;
