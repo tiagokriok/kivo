@@ -16,6 +16,7 @@ import {
   REGISTRY_PATH,
   renderManifestFiles,
   reservedIdentifiers,
+  reservedTypeNames,
   toPascalCase,
   useCaseFilePath,
 } from './render.js'
@@ -36,7 +37,11 @@ export function validateName(kind: string, name: string | undefined): string {
       `invalid ${kind} name "${name}": lowercase letters, digits and -, starting with a letter`,
     )
   }
-  if (reservedIdentifiers.has(name) || (kind === 'module' && name === 'health')) {
+  if (
+    reservedIdentifiers.has(name) ||
+    reservedTypeNames.has(toPascalCase(name).toLowerCase()) ||
+    (kind === 'module' && name === 'health')
+  ) {
     throw new UsageError(`reserved ${kind} name "${name}"`)
   }
   return name
@@ -60,14 +65,13 @@ async function applyGenerated(
   io: CliIo,
 ): Promise<PlannedChange[]> {
   await assertWithinRoot(root, Object.keys(prev.files))
-  await assertNoDrift(root, prev.files)
+  await assertNoDrift(root, prev.files, targets)
   const next = { ...withChange, files: { ...withChange.files } }
   const before = renderManifestFiles(prev)
   const after = renderManifestFiles(next)
   const raw = Object.fromEntries(
     Object.entries(after).filter(
-      ([path, contents]) =>
-        before[path] !== contents || (targets.includes(path) && !prev.files[path]),
+      ([path, contents]) => before[path] !== contents || targets.includes(path),
     ),
   )
   const paths = Object.keys(raw)
@@ -90,10 +94,7 @@ async function applyGenerated(
   if (!options.dryRun && !blocked && changes.length > 0) {
     changes = await applyPlan(root, next, changes, io)
   }
-  const untouched = targets
-    .filter((path) => !raw[path])
-    .map((path): PlannedChange => ({ type: 'skip', path, reason: 'up to date' }))
-  return [...changes, ...untouched]
+  return changes
 }
 
 export async function generateModule(
@@ -136,6 +137,9 @@ function referencedPorts(block: BuildingBlock): string[] {
   }
 }
 
+const sameSet = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((item) => b.includes(item))
+
 function sameDependencies(
   entry: Manifest['modules'][string],
   block: BuildingBlock,
@@ -146,7 +150,7 @@ function sameDependencies(
     case 'use-case': {
       const existing = entry.useCases.find((item) => item.name === block.name)
       if (!existing) return undefined
-      return existing.uses.join() === block.uses.join()
+      return sameSet(existing.uses, block.uses)
     }
     case 'adapter': {
       const existing = entry.adapters.find((item) => item.name === block.name)

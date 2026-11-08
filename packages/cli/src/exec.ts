@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { Exec } from './io.js'
 
-const quoteForShell = (arg: string) => (/[\s"]/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg)
+export const quoteForShell = (arg: string) => `"${arg.replaceAll('"', '""')}"`
 
 export const realExec: Exec = (cmd, args, { cwd, inherit, input }) =>
   new Promise((resolve) => {
@@ -19,6 +19,8 @@ export const realExec: Exec = (cmd, args, { cwd, inherit, input }) =>
         ],
       },
     )
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
     let stdout = ''
     child.stdout?.on('data', (chunk) => {
       stdout += chunk
