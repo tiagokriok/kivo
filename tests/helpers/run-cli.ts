@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream'
-import type { Exec, ExecResult } from '../../packages/cli/src/io.js'
+import type { Exec, ExecResult, Fs } from '../../packages/cli/src/io.js'
 import { main as kivoMain } from '../../packages/cli/src/main.js'
 import { main as createKivoMain } from '../../packages/create-kivo/src/main.js'
 
@@ -8,6 +8,7 @@ export type RunCliOptions = {
   isTTY?: boolean
   stdin?: Readable
   env?: Record<string, string | undefined>
+  fs?: Partial<Fs>
   exec?: (cmd: string, args: string[], cwd: string) => ExecResult | undefined
 }
 
@@ -45,6 +46,7 @@ export async function runCli(argv: string[], options: RunCliOptions): Promise<Ru
     stdin: options.stdin,
     env: options.env ?? {},
     exec,
+    fs: options.fs,
     stdout: { write: (chunk) => append('stdout', chunk) },
     stderr: { write: (chunk) => append('stderr', chunk) },
   })

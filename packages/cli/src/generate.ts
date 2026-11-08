@@ -1,8 +1,9 @@
 import { join } from 'node:path'
-import { UsageError } from './io.js'
+import { formatRendered } from './format.js'
+import { type CliIo, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import { type PlannedChange, planChanges } from './plan.js'
-import { applyChanges, readIfExists } from './project.js'
+import { applyPlan, readIfExists } from './project.js'
 import {
   addModule,
   hashContents,
@@ -35,11 +36,12 @@ export async function generateModule(
   manifest: Manifest,
   name: string,
   dryRun: boolean,
+  io: CliIo,
 ): Promise<PlannedChange[]> {
   assertNoFactoryCollision(manifest, name)
   const withModule = addModule(manifest, name)
   const next = { ...withModule, files: { ...withModule.files } }
-  const rendered = renderManifestFiles(next)
+  const rendered = await formatRendered(root, renderManifestFiles(next), io)
   const disk: Record<string, string | null> = {}
   for (const path of Object.keys(rendered)) disk[path] = await readIfExists(join(root, path))
   const changes = planChanges(rendered, manifest.files, disk)
@@ -49,6 +51,6 @@ export async function generateModule(
     }
   }
   const blocked = changes.some((change) => change.type === 'conflict')
-  if (!dryRun && !blocked) await applyChanges(root, next, changes)
+  if (!dryRun && !blocked) return applyPlan(root, next, changes, io)
   return changes
 }
