@@ -366,6 +366,13 @@ describe('rate limit config', () => {
     expect(config).not.toHaveProperty('trustProxy')
   })
 
+  it('treats empty values as unset', () => {
+    expect(getConfig({ RATE_LIMIT_MAX: '', RATE_LIMIT_WINDOW_MS: ' ' })).toMatchObject({
+      rateLimitMax: 100,
+      rateLimitWindowMs: 60000,
+    })
+  })
+
   it('limits by RATE_LIMIT_MAX from the bindings', async () => {
     const limited = build()
     const env = { RATE_LIMIT_MAX: '2' }
