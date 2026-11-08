@@ -128,6 +128,7 @@ Updates `validation` in the manifest. Affects future generation only, existing c
 
 ```bash
 kivo add cors --provider hono
+kivo add rate-limit --provider memory
 kivo add logger --provider console
 ```
 
@@ -138,6 +139,7 @@ Installs a capability through the plan/apply engine. Records `capabilities.<name
 | `cors` | `hono` | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
 | `config` | `zod` | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
 | `logger` | `console` | Shared `Logger` port, JSON console adapter and request-logging middleware. Both runtimes. See below. |
+| `rate-limit` | `memory` | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 
 ### logger
 
@@ -155,6 +157,8 @@ Common behavior:
 - Unknown capability or provider, or a provider that does not support the manifest runtime: exit `2`.
 - Same provider again: re-renders the registry, so an unchanged project changes nothing and a deleted registry is restored. A different provider swaps through the plan. An edited `src/middleware.generated.ts` is a conflict (exit `3`), `--force` overwrites after confirmation.
 - Prints hints (also in the `--json` envelope as `hints`, omitted when empty): an install hint (`<pm> add <packages>`) when the provider dependencies are missing from `package.json`.
+- `rate-limit` generates `src/shared/ports/rate-limit.port.ts` (`RateLimitStore`: `hit(key, windowMs) => Promise<{ count, resetAt }>`), `src/shared/adapters/memory-rate-limit.adapter.ts` and `src/shared/middleware/rate-limit.middleware.ts`. Edit `LIMIT` (100), `WINDOW_MS` (60000) and, on node, `TRUST_PROXY` (false) in the middleware file. The memory store holds at most 10000 keys and evicts the oldest first. Edits are kept, but rerunning `kivo add rate-limit` then reports a conflict (exit `3`). Swap storage by implementing `RateLimitStore` and using it in place of the memory adapter.
+- The memory store lives in one process. On Cloudflare Workers every isolate has its own counters, so the effective limit is per isolate and resets when the isolate is recycled. Use a shared store (KV, Durable Objects, Redis) behind the port for a global limit.
 - `config`: `getConfig(env)` validates the environment and returns a typed `Config` (`corsOrigins` from `CORS_ORIGINS`, comma-separated, blank or unset means `*`; `appEnv` from `APP_ENV`: `development`, `production` or `test`). Add new variables by editing the schema in `src/config.ts` (it is managed, so edits need `--force` on the next `kivo add`). On `cloudflare-workers` pass the Workers bindings (`c.env`, or the `env` given to a module's `resolve(env)`); on `node` call `getConfig()` and it reads `process.env`. Invalid env throws `Invalid environment:` with the failing variables: on `cloudflare-workers` on the first request (parsed once per env object), on `node` at boot, since cors parses config at module load. Domain code never reads env directly. Rejected with exit `2` and the hint `kivo set validation zod` when the manifest has `validation: none`.
 - Installing `config` after `cors` (or `cors` after `config`) re-renders `cors.middleware.ts` to read its origins from config, so both orders give the same files. A hand-edited `cors.middleware.ts` is a conflict (exit `3`).
 - Projects created before `kivo add` have no `src/middleware.generated.ts`. `kivo add` creates it and prints how to wire it into `src/app.ts`.

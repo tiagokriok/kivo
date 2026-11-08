@@ -8,6 +8,14 @@ import {
   loggerPortFile,
 } from './logger-templates.js'
 import type { Manifest } from './manifest.js'
+import {
+  MEMORY_RATE_LIMIT_ADAPTER_PATH,
+  memoryRateLimitAdapter,
+  RATE_LIMIT_MIDDLEWARE_PATH,
+  RATE_LIMIT_PORT_PATH,
+  rateLimitMiddleware,
+  rateLimitPort,
+} from './rate-limit-templates.js'
 
 export type Runtime = Manifest['runtime']
 
@@ -153,6 +161,26 @@ export const capabilities: CapabilityRegistry = {
           call: 'corsMiddleware',
         },
         files: (manifest) => ({ [CORS_MIDDLEWARE_PATH]: renderCorsMiddleware(manifest) }),
+      },
+    },
+  },
+  'rate-limit': {
+    providers: {
+      memory: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [],
+        middleware: {
+          imports: [
+            "import { createMemoryRateLimitStore } from './shared/adapters/memory-rate-limit.adapter'",
+            "import { rateLimit } from './shared/middleware/rate-limit.middleware'",
+          ],
+          call: 'rateLimit(createMemoryRateLimitStore())',
+        },
+        files: (manifest) => ({
+          [RATE_LIMIT_PORT_PATH]: rateLimitPort(),
+          [MEMORY_RATE_LIMIT_ADAPTER_PATH]: memoryRateLimitAdapter(),
+          [RATE_LIMIT_MIDDLEWARE_PATH]: rateLimitMiddleware(manifest.runtime),
+        }),
       },
     },
   },
