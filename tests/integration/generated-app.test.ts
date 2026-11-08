@@ -242,6 +242,40 @@ describe('config', () => {
     expect(tested.stdout).not.toContain('failed')
   })
 
+  it('adds logger and logs request JSON via app.request()', { timeout: 120_000 }, async () => {
+    const added = await runCli(['kivo', 'add', 'logger', '--provider', 'console'], { cwd: app })
+    expect(added.code, added.stderr).toBe(0)
+    await writeFile(
+      join(app, 'src', 'logger.test.ts'),
+      `import { describe, expect, it, vi } from 'vitest'
+import { app } from './app'
+
+describe('logger', () => {
+  it('logs one JSON line per request', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    await app.request('/health')
+    expect(info).toHaveBeenCalledTimes(1)
+    const entry = JSON.parse(info.mock.calls[0]?.[0] as string)
+    expect(entry).toMatchObject({
+      level: 'info',
+      message: 'request',
+      method: 'GET',
+      path: '/health',
+      status: 200,
+    })
+    expect(entry.durationMs).toBeGreaterThanOrEqual(0)
+    expect(typeof entry.time).toBe('string')
+    info.mockRestore()
+  })
+})
+`,
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).not.toContain('failed')
+  })
+
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {
     const port = await freePort()
     const inspectorPort = await freePort()

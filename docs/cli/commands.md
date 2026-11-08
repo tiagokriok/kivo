@@ -128,6 +128,7 @@ Updates `validation` in the manifest. Affects future generation only, existing c
 
 ```bash
 kivo add cors --provider hono
+kivo add logger --provider console
 ```
 
 Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, rate-limit.
@@ -136,6 +137,19 @@ Installs a capability through the plan/apply engine. Records `capabilities.<name
 | --- | --- | --- |
 | `cors` | `hono` | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
 | `config` | `zod` | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
+| `logger` | `console` | Shared `Logger` port, JSON console adapter and request-logging middleware. Both runtimes. See below. |
+
+### logger
+
+`kivo add logger --provider console` generates managed files, edited ones conflict like the registry:
+
+- `src/shared/ports/logger.port.ts`: `Logger` with `debug`, `info`, `warn`, `error` methods `(message, fields?)`. Import it from any module. Other providers implement the same port.
+- `src/shared/adapters/console-logger.adapter.ts`: `createConsoleLogger()` writes one JSON line per entry via `console.<level>`: `{ ...fields, level, message, time }` (`time` is ISO 8601).
+- `src/shared/middleware/logger.middleware.ts`: `requestLogger(logger)` logs `info` `request` with `method`, `path`, `status` and `durationMs` after the handler. It is registered first in `src/middleware.generated.ts`.
+
+Uses web standards only (`console`, `performance.now`, `Date`), so it runs on `cloudflare-workers` and `node`. Swapping providers removes the old adapter and keeps the port.
+
+Common behavior:
 
 - Without `--provider` in a TTY, prompts with the providers that support the project runtime. With `--yes`, uses the first supported provider. Without a TTY, or with `--json` and no `--yes`, exits `2` asking for `--provider`.
 - Unknown capability or provider, or a provider that does not support the manifest runtime: exit `2`.

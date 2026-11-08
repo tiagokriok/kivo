@@ -1,4 +1,12 @@
 import { UsageError } from './io.js'
+import {
+  consoleLoggerAdapterFile,
+  LOGGER_ADAPTER_PATH,
+  LOGGER_MIDDLEWARE_PATH,
+  LOGGER_PORT_PATH,
+  loggerMiddlewareFile,
+  loggerPortFile,
+} from './logger-templates.js'
 import type { Manifest } from './manifest.js'
 
 export type Runtime = Manifest['runtime']
@@ -111,6 +119,26 @@ export const capabilities: CapabilityRegistry = {
         requiresValidation: 'zod',
         files: (manifest) => ({
           [CONFIG_PATH]: manifest.runtime === 'node' ? zodConfigNode() : zodConfigWorkers(),
+        }),
+      },
+    },
+  },
+  logger: {
+    providers: {
+      console: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [],
+        middleware: {
+          imports: [
+            "import { createConsoleLogger } from './shared/adapters/console-logger.adapter'",
+            "import { requestLogger } from './shared/middleware/logger.middleware'",
+          ],
+          call: 'requestLogger(createConsoleLogger())',
+        },
+        files: () => ({
+          [LOGGER_PORT_PATH]: loggerPortFile(),
+          [LOGGER_ADAPTER_PATH]: consoleLoggerAdapterFile(),
+          [LOGGER_MIDDLEWARE_PATH]: loggerMiddlewareFile(),
         }),
       },
     },
