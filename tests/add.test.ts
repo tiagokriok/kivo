@@ -4,7 +4,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   type CapabilityRegistry,
   capabilities,
@@ -624,5 +624,51 @@ describe('logger templates', () => {
     await writeFile(file, files[path] ?? '')
 
     await expect(run(biome, ['format', '--config-path', dir, file])).resolves.toBeDefined()
+  })
+})
+
+describe('console logger adapter behavior', () => {
+  type Write = (message: string, fields?: Record<string, unknown>) => void
+
+  async function loadAdapter() {
+    const dir = await makeTempDir()
+    const file = join(dir, 'console-logger.adapter.ts')
+    const files = capabilities.logger?.providers.console?.files?.(baseManifest) ?? {}
+    await writeFile(file, files[LOGGER_FILES[1] as string] ?? '')
+    return (await import(file)) as { createConsoleLogger: () => Record<'error' | 'warn', Write> }
+  }
+
+  const lines = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map((call) => JSON.parse(call[0] as string))
+
+  it('serializes errors and bigints', async () => {
+    const { createConsoleLogger } = await loadAdapter()
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    createConsoleLogger().error('boom', { err: new TypeError('bad'), big: 10n })
+
+    const [entry] = lines(spy)
+    spy.mockRestore()
+    expect(entry).toMatchObject({
+      level: 'error',
+      message: 'boom',
+      big: '10',
+      err: { name: 'TypeError', message: 'bad' },
+    })
+    expect(typeof entry.err.stack).toBe('string')
+  })
+
+  it('never throws on circular fields', async () => {
+    const { createConsoleLogger } = await loadAdapter()
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+
+    expect(() => createConsoleLogger().warn('loop', circular)).not.toThrow()
+
+    const [entry] = lines(spy)
+    spy.mockRestore()
+    expect(entry).toMatchObject({ level: 'warn', message: 'loop', fieldsError: 'unserializable' })
+    expect(typeof entry.time).toBe('string')
   })
 })
