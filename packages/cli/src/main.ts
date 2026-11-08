@@ -56,6 +56,7 @@ type Result = {
   diffsShown?: boolean
   snippet?: string
   message?: string
+  hints?: string[]
 }
 
 type Request =
@@ -92,12 +93,13 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   const result = parsed ? await run(parsed, io) : failure(parseError)
   if (json) {
     io.stdout.write(
-      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors, ...(result.snippet ? { snippet: result.snippet } : {}) }, null, 2)}\n`,
+      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors, ...(result.snippet ? { snippet: result.snippet } : {}), ...(result.hints?.length ? { hints: result.hints } : {}) }, null, 2)}\n`,
     )
     return result.code
   }
   if (result.help) io.stdout.write(usage)
   if (result.message) io.stdout.write(`${result.message}\n`)
+  for (const hint of result.hints ?? []) io.stdout.write(`${hint}\n`)
   for (const change of result.changes) {
     io.stdout.write(
       change.type === 'conflict'
@@ -236,7 +238,7 @@ async function conclude(
   root: string,
   { notes, state }: ReturnType<typeof newSession>,
   changes: PlannedChange[],
-  extra: { snippet?: string; message?: string },
+  extra: { snippet?: string; message?: string; hints?: string[] },
 ): Promise<Result> {
   const { values } = parsed
   const conflicts = changes.filter((change) => change.type === 'conflict')
@@ -277,9 +279,14 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
   const capability = name as string
   const provider =
     values.provider ??
-    (await promptProvider(capability, manifest.runtime, !values.json && !values.yes, io))
+    (await promptProvider(
+      capability,
+      manifest.runtime,
+      { json: Boolean(values.json), yes: Boolean(values.yes) },
+      io,
+    ))
   const session = newSession(parsed, io)
-  const { changes, message } = await addCapability(
+  const { changes, message, hints } = await addCapability(
     root,
     manifest,
     capability,
@@ -287,7 +294,7 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
     session.options,
     io,
   )
-  return conclude(parsed, io, root, session, changes, { message })
+  return conclude(parsed, io, root, session, changes, { message, hints })
 }
 
 async function plan(
