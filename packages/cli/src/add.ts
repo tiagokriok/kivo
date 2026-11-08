@@ -1,6 +1,11 @@
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { type CapabilityRegistry, capabilities, MIDDLEWARE_PATH } from './capabilities.js'
+import {
+  type CapabilityRegistry,
+  capabilities,
+  installedFiles,
+  MIDDLEWARE_PATH,
+} from './capabilities.js'
 import { readIfExists } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
 import { type CliIo, UsageError } from './io.js'
@@ -104,7 +109,7 @@ export async function addCapability(
     ...manifest,
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
   }
-  const targets = [MIDDLEWARE_PATH, ...Object.keys(provider.files?.(next) ?? {})]
+  const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]
   const { changes } = await applyGenerated(root, manifest, next, targets, options, io)
   if (changes.some((change) => change.type === 'conflict')) return { changes, message: '', hints }
   const written = changes.some((change) => change.type !== 'skip')

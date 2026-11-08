@@ -24,10 +24,11 @@ export type CapabilityRegistry = Record<string, Capability>
 export const CONFIG_PATH = 'src/config.ts'
 export const CORS_MIDDLEWARE_PATH = 'src/shared/middleware/cors.middleware.ts'
 
-const zodConfigWorkers = () => `import { z } from 'zod'
+const zodConfigHead = `import { z } from 'zod'
 
 const envSchema = z
   .object({
+    APP_ENV: z.enum(['development', 'production', 'test']).default('development'),
     CORS_ORIGINS: z
       .string()
       .default('*')
@@ -37,26 +38,41 @@ const envSchema = z
           .map((origin) => origin.trim())
           .filter((origin) => origin !== ''),
       )
-      .pipe(z.array(z.string()).min(1)),
+      .transform((origins) => (origins.length === 0 ? ['*'] : origins)),
   })
-  .transform((env) => ({ corsOrigins: env.CORS_ORIGINS }))
+  .transform((env) => ({ appEnv: env.APP_ENV, corsOrigins: env.CORS_ORIGINS }))
 
 export type Config = z.infer<typeof envSchema>
 
-export function getConfig(env: object = {}): Config {
+function parseConfig(env: object): Config {
   const parsed = envSchema.safeParse(env)
   if (!parsed.success) {
-    throw new Error(\`Invalid environment:\\n\${z.prettifyError(parsed.error)}\`)
+    const issues = parsed.error.issues
+      .map((issue) => \`  \${issue.path.join('.')}: \${issue.message}\`)
+      .join('\\n')
+    throw new Error(\`Invalid environment:\\n\${issues}\`)
   }
   return parsed.data
 }
 `
 
-const zodConfigNode = () =>
-  zodConfigWorkers().replace(
-    'getConfig(env: object = {})',
-    'getConfig(env: NodeJS.ProcessEnv = process.env)',
-  )
+const zodConfigWorkers = () => `${zodConfigHead}
+const cache = new WeakMap<object, Config>()
+
+export function getConfig(env: object = {}): Config {
+  const cached = cache.get(env)
+  if (cached) return cached
+  const config = parseConfig(env)
+  cache.set(env, config)
+  return config
+}
+`
+
+const zodConfigNode = () => `${zodConfigHead}
+export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return parseConfig(env)
+}
+`
 
 const renderCorsMiddleware = (manifest: Manifest) => {
   if (!manifest.capabilities.config) {
@@ -65,14 +81,22 @@ const renderCorsMiddleware = (manifest: Manifest) => {
 export const corsMiddleware = cors()
 `
   }
-  const read = manifest.runtime === 'node' ? 'getConfig()' : 'getConfig(c.env)'
+  if (manifest.runtime === 'node') {
+    return `import { cors } from 'hono/cors'
+import { getConfig } from '../../config'
+
+const { corsOrigins } = getConfig()
+
+export const corsMiddleware = cors({ origin: corsOrigins.includes('*') ? '*' : corsOrigins })
+`
+  }
   return `import type { MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
 import { getConfig } from '../../config'
 import type { AppEnv } from '../../env'
 
 export const corsMiddleware: MiddlewareHandler<AppEnv> = (c, next) => {
-  const { corsOrigins } = ${read}
+  const { corsOrigins } = getConfig(c.env)
   return cors({ origin: corsOrigins.includes('*') ? '*' : corsOrigins })(c, next)
 }
 `

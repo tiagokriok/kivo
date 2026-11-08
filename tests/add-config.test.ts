@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { renderManifestFiles } from '../packages/cli/src/render.js'
+import { hashContents, renderManifestFiles } from '../packages/cli/src/render.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -161,6 +161,61 @@ describe.each(runtimes)('kivo add config --provider zod (%s)', (runtime) => {
 
     expect(result.code).toBe(3)
     expect((await manifestOf(root)).capabilities).toEqual({ cors: { provider: 'hono' } })
+  })
+})
+
+describe('config rendering', () => {
+  it.each(runtimes)('does not use z.prettifyError (%s)', async (runtime) => {
+    const root = await makeProject(runtime)
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+
+    expect(await read(root, CONFIG)).not.toContain('prettifyError')
+  })
+
+  it('workers caches the parsed config per env object', async () => {
+    const root = await makeProject('cloudflare-workers')
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+
+    expect(await read(root, CONFIG)).toContain('new WeakMap')
+  })
+
+  it('node parses config at module scope in cors so bad env fails at boot', async () => {
+    const root = await makeProject('node')
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+
+    expect(await read(root, CONFIG)).not.toContain('WeakMap')
+    expect(await read(root, CORS)).toMatch(/^const \{ corsOrigins \} = getConfig\(\)$/m)
+  })
+})
+
+describe('add config on a project with cors from the old layout', () => {
+  it('creates the missing managed cors middleware', async () => {
+    const root = await makeProject('cloudflare-workers')
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+    await kivo(root, 'add', 'cors', '--provider', 'hono')
+    const oldRegistry = `import { cors } from 'hono/cors'
+import type { Hono } from 'hono'
+import type { AppEnv } from './env'
+
+export function applyMiddleware<T extends Hono<AppEnv>>(app: T): T {
+  app.use(cors())
+  return app
+}
+`
+    await writeFile(join(root, MIDDLEWARE), oldRegistry)
+    await rm(join(root, CORS))
+    const manifest = await manifestOf(root)
+    manifest.files[MIDDLEWARE] = hashContents(oldRegistry)
+    delete manifest.files[CORS]
+    await writeFile(join(root, '.kivo/manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+
+    const result = await kivo(root, 'add', 'config', '--provider', 'zod')
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`create ${CORS}`)
+    expect(await read(root, CORS)).toContain('corsOrigins')
+    expect(await read(root, MIDDLEWARE)).toContain('app.use(corsMiddleware)')
   })
 })
 
