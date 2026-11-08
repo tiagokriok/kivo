@@ -1,4 +1,10 @@
-import { MANIFEST_PATH, type Manifest } from '@tiagokriok/kivo'
+import {
+  hashContents,
+  MANIFEST_PATH,
+  type Manifest,
+  REGISTRY_PATH,
+  renderRegistry,
+} from '@tiagokriok/kivo'
 import { compatibilityDate, versions } from './versions.js'
 
 export type StarterOptions = { name: string; manifest: Manifest }
@@ -108,12 +114,6 @@ export const app = new Hono<AppEnv>()
 export type AppType = typeof app
 `
 
-const modulesGeneratedTs = () => `import { Hono } from 'hono'
-import type { AppEnv } from './env'
-
-export const modules = new Hono<AppEnv>()
-`
-
 const appTestTs = () => `import { describe, expect, it } from 'vitest'
 import { app } from './app'
 
@@ -128,8 +128,13 @@ describe('GET /health', () => {
 `
 
 export function renderStarter(options: StarterOptions): Record<string, string> {
+  const registry = renderRegistry(options.manifest)
+  const manifest = {
+    ...options.manifest,
+    files: { ...options.manifest.files, [REGISTRY_PATH]: hashContents(registry) },
+  }
   return {
-    [MANIFEST_PATH]: json(options.manifest),
+    [MANIFEST_PATH]: json(manifest),
     '.gitignore': gitignore(),
     'biome.json': biomeJson(),
     'package.json': packageJson(options),
@@ -141,6 +146,6 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
     'src/app.ts': appTs(),
     'src/env.ts': envTs(),
     'src/index.ts': indexTs(),
-    'src/modules.generated.ts': modulesGeneratedTs(),
+    [REGISTRY_PATH]: registry,
   }
 }

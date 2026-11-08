@@ -1,0 +1,33 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`kivo g module > creates the module, registers the route and updates the manifest 1`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from '../../env'
+
+export function createUsersModule() {
+  return new Hono<AppEnv>()
+}
+"
+`;
+
+exports[`kivo g module > creates the module, registers the route and updates the manifest 2`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from './env'
+import { createUsersModule } from './modules/users/users.module'
+
+export const modules = new Hono<AppEnv>()
+  .route('/users', createUsersModule())
+"
+`;
+
+exports[`kivo g module > registers two modules in order 1`] = `
+"import { Hono } from 'hono'
+import type { AppEnv } from './env'
+import { createPostsModule } from './modules/posts/posts.module'
+import { createUsersModule } from './modules/users/users.module'
+
+export const modules = new Hono<AppEnv>()
+  .route('/users', createUsersModule())
+  .route('/posts', createPostsModule())
+"
+`;
