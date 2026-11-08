@@ -31,7 +31,21 @@ This creates `src/modules/products/**`, registers the module in `src/modules.gen
 
 Running the same command again prints `skip` for every file and changes nothing.
 
-## 4. Build by hand
+## 4. Add capabilities
+
+```bash
+kivo add config --provider zod
+kivo add cors --provider hono
+kivo add logger --provider console
+kivo add rate-limit --provider memory
+pnpm typecheck && pnpm test
+```
+
+Each capability generates code you own under `src/shared/` and registers middleware in `src/middleware.generated.ts`. Env such as `CORS_ORIGINS`, `RATE_LIMIT_MAX` and `APP_ENV` is validated by `src/config.ts`. See [`add`](commands.md#add).
+
+To target Node, run `kivo create my-api --runtime node`, or switch later with `kivo set runtime node` and apply the printed hints. `logger --provider pino` is node only.
+
+## 5. Build by hand
 
 ```bash
 kivo g module users
@@ -43,7 +57,7 @@ kivo g controller users
 
 Use cases and adapters are stubs for you to fill in. Edit them freely. Kivo will refuse to overwrite them later unless you pass `--force`.
 
-## 5. Remove
+## 6. Remove
 
 ```bash
 kivo remove module users

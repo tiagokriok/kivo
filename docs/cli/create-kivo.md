@@ -1,6 +1,6 @@
 # create-kivo
 
-Bootstraps a new Cloudflare Workers + Hono project.
+Bootstraps a new Hono project for Cloudflare Workers (default) or Node.
 
 `kivo create <name>` does the same thing with the same flags and result. `create-kivo` is a thin bin over the same code, so `npm create kivo` keeps working.
 
@@ -55,6 +55,7 @@ my-api/
     env.ts                    type AppEnv = { Bindings: CloudflareBindings }
     app.ts                    Hono app, GET /health, exports AppType
     app.test.ts
+    middleware.generated.ts   managed by Kivo (kivo add), no middleware yet
     modules.generated.ts      managed by Kivo, do not edit
 ```
 
@@ -66,7 +67,7 @@ Cloudflare-specific code lives only in `src/env.ts`, `src/index.ts`, `wrangler.j
 
 ### Node runtime (`--runtime node`)
 
-Same app, different edge files:
+Same app, different edge files (`middleware.generated.ts` and `modules.generated.ts` are the same):
 
 ```text
 my-api/
@@ -86,8 +87,11 @@ No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch s
   "runtime": "cloudflare-workers | node",
   "validation": "zod",
   "modules": {},
-  "files": { "src/modules.generated.ts": "sha256:..." }
+  "capabilities": {},
+  "files": { "src/modules.generated.ts": "sha256:...", "src/middleware.generated.ts": "sha256:..." }
 }
 ```
+
+Next: `kivo add config | cors | logger | rate-limit`, see [commands](commands.md#add).
 
 See [reference](reference.md) for the full manifest.

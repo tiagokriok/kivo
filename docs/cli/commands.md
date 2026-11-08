@@ -151,20 +151,21 @@ Installed providers that do not support the new runtime (for example logger `pin
 ## add
 
 ```bash
+kivo add config --provider zod
 kivo add cors --provider hono
-kivo add rate-limit --provider memory
 kivo add logger --provider console
 kivo add logger --provider pino
+kivo add rate-limit --provider memory
 ```
 
 Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, rate-limit.
 
-| Capability | Providers | Notes |
-| --- | --- | --- |
-| `cors` | `hono` | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
-| `config` | `zod` | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
-| `logger` | `console`, `pino` (node only) | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
-| `rate-limit` | `memory` | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
+| Capability | Providers | Runtimes | Notes |
+| --- | --- | --- | --- |
+| `cors` | `hono` | workers, node | `hono/cors` via the managed `src/shared/middleware/cors.middleware.ts`. Allows `*` by default, or the origins from config when `config` is installed. |
+| `config` | `zod` | workers, node | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
+| `logger` | `console`, `pino` | `console`: workers, node. `pino`: node only | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
+| `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 
 ### logger
 

@@ -525,6 +525,89 @@ describe('rate limit config', () => {
       expect(tested.stdout).not.toContain('failed')
     })
 
+    it('v0.2 full stack: boots with env, CORS on 200 and 429, pino log lines, invalid env exits', {
+      timeout: 180_000,
+    }, async () => {
+      const stop = async (child: ChildProcess) => {
+        if (isDead(child)) return
+        const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+        try {
+          if (child.pid) process.kill(-child.pid, 'SIGKILL')
+        } catch {}
+        await exited
+      }
+      const start = async (extra: Record<string, string>) => {
+        const port = await freePort()
+        const child = spawn('npm', ['run', 'dev'], {
+          cwd: app,
+          env: { ...env, PORT: String(port), ...extra },
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        let buffer = ''
+        const collect = (chunk: Buffer) => {
+          buffer += chunk
+        }
+        child.stdout?.on('data', collect)
+        child.stderr?.on('data', collect)
+        return { port, child, output: () => buffer }
+      }
+
+      const server = await start({
+        CORS_ORIGINS: 'https://example.com',
+        RATE_LIMIT_MAX: '2',
+        TRUST_PROXY: 'true',
+      })
+      try {
+        await waitForHealth(`http://127.0.0.1:${server.port}/health`, server.child, server.output)
+        const hit = (ip: string) =>
+          fetch(`http://127.0.0.1:${server.port}/products`, {
+            headers: { origin: 'https://example.com', 'x-forwarded-for': ip },
+          })
+        const first = await hit('7.7.7.7')
+        expect(first.status).toBe(200)
+        expect(first.headers.get('access-control-allow-origin')).toBe('https://example.com')
+        expect(await first.json()).toEqual([])
+        expect((await hit('7.7.7.7')).status).toBe(200)
+        const limited = await hit('7.7.7.7')
+        expect(limited.status).toBe(429)
+        expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+        expect(limited.headers.get('access-control-allow-origin')).toBe('https://example.com')
+        expect((await hit('8.8.8.8')).status).toBe(200)
+
+        const deadline = Date.now() + 10_000
+        const entries = () =>
+          server
+            .output()
+            .split('\n')
+            .filter((line) => line.startsWith('{'))
+            .map((line) => JSON.parse(line))
+            .filter((entry) => entry.message === 'request' && entry.path === '/products')
+        while (entries().length < 4 && Date.now() < deadline) await setTimeout(100)
+        const logged = entries()
+        expect(logged.map((entry) => entry.status)).toEqual([200, 200, 429, 200])
+        expect(logged[0]).toMatchObject({ level: 'info', message: 'request', method: 'GET' })
+        expect(logged[0].durationMs).toBeGreaterThanOrEqual(0)
+        expect(typeof logged[0].time).toBe('string')
+      } finally {
+        await stop(server.child)
+      }
+
+      const broken = await start({ APP_ENV: 'nope' })
+      try {
+        const deadline = Date.now() + 30_000
+        while (!/Invalid environment/.test(broken.output()) && Date.now() < deadline) {
+          await setTimeout(200)
+        }
+        expect(broken.output()).toMatch(/Invalid environment[\s\S]*APP_ENV/)
+        await expect(
+          fetch(`http://127.0.0.1:${broken.port}/health`, { signal: AbortSignal.timeout(2000) }),
+        ).rejects.toThrow()
+      } finally {
+        await stop(broken.child)
+      }
+    })
+
     it('serves /health under tsx dev', { timeout: 120_000 }, async () => {
       expect(await boot(app, 'dev')).toEqual({ status: 'ok' })
     })

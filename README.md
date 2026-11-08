@@ -4,6 +4,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 
 - Generated apps run on plain Hono. **No Kivo runtime dependency**, no DI container, no decorators, no classes. Just factory functions and Hono routers.
 - Presets: Cloudflare Workers (default) and Node (`--runtime node`), switchable later with `kivo set runtime <x>`. Bun and Deno are planned.
+- Capabilities as generated code: `kivo add config | cors | logger | rate-limit` writes ports, adapters and Hono middleware you own.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
 
 ## Quick start
@@ -14,10 +15,16 @@ cd my-api
 pnpm dev                     # wrangler dev, GET /health
 ```
 
+For Node: `kivo create my-api --runtime node` (`pnpm dev` runs `tsx watch`, `pnpm build && pnpm start` runs the esbuild bundle).
+
 Generate code with the `kivo` CLI (package `@tiagokriok/kivo`). It is not a dependency of the generated app, so run it through your package runner:
 
 ```bash
 pnpm dlx @tiagokriok/kivo g resource products --crud
+pnpm dlx @tiagokriok/kivo add config --provider zod
+pnpm dlx @tiagokriok/kivo add cors --provider hono
+pnpm dlx @tiagokriok/kivo add logger --provider console
+pnpm dlx @tiagokriok/kivo add rate-limit --provider memory
 pnpm test
 ```
 
@@ -29,31 +36,43 @@ Packages are not published yet (version `0.0.0`). To try them now, build this re
 - **Port / use case / adapter:** ports are plain `type`s, use cases are `createX({ deps })` factories returning `{ execute }`, outbound adapters implement ports, inbound adapters (controllers) are Hono routers.
 - **Resource:** a ready module (entity, port, use cases, controller, in-memory adapter, tests). `--crud` adds create/update/delete.
 - **Manifest:** `.kivo/manifest.json` marks the project root, records what Kivo generated and a hash of every generated file. Kivo only touches files it recorded.
+- **Capability:** an infrastructure or cross-cutting feature added with `kivo add <capability> --provider <name>`. Generates a port, a provider adapter and middleware under `src/shared/`, registered in the managed `src/middleware.generated.ts`. The runtime filters which providers are available.
 - **Plan then apply:** every command renders in memory, plans `create | update | delete | skip | conflict`, then applies atomically.
 
 ## Project structure
 
-After `kivo create my-api` and `kivo g resource products --entity product --crud`:
+After `kivo create my-api`, `kivo g resource products --entity product --crud` and `kivo add` for `config`, `cors`, `logger` and `rate-limit`.
+
+Cloudflare Workers:
 
 ```text
 my-api/
 ├── .kivo/manifest.json            what Kivo generated + file hashes
 ├── src/
-│   ├── index.ts                   runtime entry (Workers or Node)
+│   ├── index.ts                   Workers entry
 │   ├── env.ts                     bindings type
-│   ├── app.ts                     Hono app, mounts modules
+│   ├── app.ts                     Hono app, /health, mounts modules
+│   ├── app.test.ts
+│   ├── config.ts                  config: typed env (zod)
+│   ├── middleware.generated.ts    managed registry of installed middleware
 │   ├── modules.generated.ts       managed registry, exports AppType
-│   └── modules/products/
-│       ├── products.module.ts     wiring
-│       ├── domain/
-│       │   ├── entities/product.entity.ts
-│       │   └── ports/product-repository.port.ts
-│       ├── application/use-cases/ list, get, create, update, delete (+ tests)
-│       └── adapters/
-│           ├── inbound/products.controller.ts (+ test)
-│           └── outbound/in-memory-product-repository.adapter.ts
-└── wrangler.jsonc, tsconfig.json, biome.json, vitest.config.ts
+│   ├── modules/products/
+│   │   ├── products.module.ts     wiring
+│   │   ├── domain/
+│   │   │   ├── entities/product.entity.ts
+│   │   │   └── ports/product-repository.port.ts
+│   │   ├── application/use-cases/ list, get, create, update, delete (+ tests)
+│   │   └── adapters/
+│   │       ├── inbound/products.controller.ts (+ test)
+│   │       └── outbound/in-memory-product-repository.adapter.ts
+│   └── shared/
+│       ├── ports/                 logger.port.ts, rate-limit.port.ts
+│       ├── adapters/              console-logger, memory-rate-limit
+│       └── middleware/            cors, logger, rate-limit
+└── wrangler.jsonc, worker-configuration.d.ts, tsconfig.json, biome.json, vitest.config.ts, package.json
 ```
+
+Node (`--runtime node`) has the same `src/` layout. Differences: no `wrangler.jsonc` or `worker-configuration.d.ts`, `src/index.ts` starts `@hono/node-server`, `src/env.ts` types `HttpBindings`, and `logger` can use the `pino` provider (`shared/adapters/pino-logger.adapter.ts` replaces `console-logger.adapter.ts`).
 
 Full tree with building blocks: [Generated layout](docs/cli/reference.md#generated-layout).
 

@@ -402,6 +402,73 @@ describe('rate limit config', () => {
     expect(tested.stdout).not.toContain('failed')
   })
 
+  it('v0.2 full stack: crud resource with CORS, 429 and log line through every middleware', {
+    timeout: 180_000,
+  }, async () => {
+    const generated = await runCli(
+      ['kivo', 'g', 'resource', 'products', '--entity', 'product', '--crud'],
+      {
+        cwd: app,
+      },
+    )
+    expect(generated.code, generated.stderr).toBe(0)
+    const manifest = JSON.parse(await readFile(join(app, '.kivo', 'manifest.json'), 'utf8'))
+    expect(manifest.runtime).toBe('cloudflare-workers')
+    expect(Object.keys(manifest.capabilities).sort()).toEqual([
+      'config',
+      'cors',
+      'logger',
+      'rate-limit',
+    ])
+    await writeFile(
+      join(app, 'src', 'full-stack.test.ts'),
+      `import { describe, expect, it, vi } from 'vitest'
+import { app } from './app'
+
+const origin = 'https://example.com'
+const bindings = { CORS_ORIGINS: origin, RATE_LIMIT_MAX: '2' }
+const hit = (ip: string, env: object = bindings) =>
+  app.request('/products', { headers: { origin, 'cf-connecting-ip': ip } }, env)
+
+describe('v0.2 full stack', () => {
+  it('serves the resource with cors, limits with 429 and logs every request', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const first = await hit('1.1.1.1')
+    expect(first.status).toBe(200)
+    expect(first.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(await first.json()).toEqual([])
+    expect((await hit('1.1.1.1')).status).toBe(200)
+    const limited = await hit('1.1.1.1')
+    expect(limited.status).toBe(429)
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+    expect(limited.headers.get('access-control-allow-origin')).toBe(origin)
+    expect((await hit('2.2.2.2')).status).toBe(200)
+    const entries = info.mock.calls.map((call) => JSON.parse(call[0] as string))
+    info.mockRestore()
+    expect(entries.map((entry) => entry.status)).toEqual([200, 200, 429, 200])
+    expect(entries[2]).toMatchObject({ level: 'info', message: 'request', method: 'GET', path: '/products' })
+    expect(entries[0].durationMs).toBeGreaterThanOrEqual(0)
+    expect(typeof entries[0].time).toBe('string')
+  })
+
+  it('rejects an invalid environment', async () => {
+    const response = await hit('3.3.3.3', { APP_ENV: 'nope' })
+    expect(response.status).toBe(500)
+  })
+})
+`,
+    )
+    await run(
+      join(app, 'node_modules', '.bin', 'biome'),
+      ['check', '--write', 'src/full-stack.test.ts'],
+      { cwd: app, env },
+    )
+    await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).not.toContain('failed')
+  })
+
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {
     const port = await freePort()
     const inspectorPort = await freePort()

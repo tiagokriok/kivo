@@ -1,6 +1,6 @@
 # create-kivo
 
-Scaffolds a Hono + TypeScript project (Cloudflare Workers preset) ready for the `kivo` CLI.
+Scaffolds a Hono + TypeScript project (Cloudflare Workers by default, Node with `--runtime node`) ready for the `kivo` CLI.
 
 ```bash
 npm create kivo@latest my-api
