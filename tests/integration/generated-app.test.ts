@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -115,6 +115,34 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integ
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
     expect(tested.stdout).toContain('1 passed')
+  })
+
+  it('wires a generated controller and serves it via app.request()', {
+    timeout: 120_000,
+  }, async () => {
+    for (const args of [
+      ['g', 'module', 'users'],
+      ['g', 'controller', 'users'],
+    ]) {
+      const generated = await runCli(['kivo', ...args], { cwd: app })
+      expect(generated.code).toBe(0)
+    }
+    await writeFile(
+      join(app, 'src', 'users.test.ts'),
+      `import { describe, expect, it } from 'vitest'
+import { app } from './app'
+
+describe('users controller', () => {
+  it('is mounted and has no routes yet', async () => {
+    expect((await app.request('/users')).status).toBe(404)
+    expect((await app.request('/health')).status).toBe(200)
+  })
+})
+`,
+    )
+    await run('npm', ['run', 'typecheck'], { cwd: app, env })
+    const tested = await run('npm', ['test'], { cwd: app, env })
+    expect(tested.stdout).toContain('2 passed')
   })
 
   it('serves /health under wrangler dev', { timeout: 120_000 }, async () => {

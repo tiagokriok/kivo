@@ -7,8 +7,12 @@ import { applyPlan, readIfExists } from './project.js'
 import {
   adapterFilePath,
   addBuildingBlock,
+  addController,
   addModule,
   type BuildingBlock,
+  controllerFilePath,
+  controllerImportLine,
+  controllerRouteExpression,
   hashContents,
   moduleFilePath,
   moduleNamePattern,
@@ -21,6 +25,8 @@ import {
   useCaseFilePath,
 } from './render.js'
 import { assertNoDrift, assertWithinRoot } from './safety.js'
+
+export const WIRE_MANUALLY_REASON = 'edited, wire manually'
 
 export type EditedConflict = Extract<PlannedChange, { type: 'conflict' }>
 
@@ -63,6 +69,7 @@ async function applyGenerated(
   targets: string[],
   options: GenerateOptions,
   io: CliIo,
+  wireManually: string[] = [],
 ): Promise<PlannedChange[]> {
   await assertWithinRoot(root, Object.keys(prev.files))
   await assertNoDrift(root, prev.files, targets)
@@ -79,7 +86,12 @@ async function applyGenerated(
   const rendered = await formatRendered(await detectFormatter(root), root, raw, io)
   const reads = await Promise.all(paths.map((path) => readIfExists(join(root, path))))
   const disk = Object.fromEntries(paths.map((path, index) => [path, reads[index] ?? null]))
-  let changes = planChanges(rendered, prev.files, disk)
+  let changes = planChanges(rendered, prev.files, disk).map((change): PlannedChange => {
+    if (change.type === 'conflict' && change.edited && wireManually.includes(change.path)) {
+      return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
+    }
+    return change
+  })
   for (const change of changes) {
     if (change.type === 'skip' && !next.files[change.path]) {
       next.files[change.path] = hashContents(rendered[change.path] ?? '')
@@ -223,4 +235,36 @@ export async function generateBuildingBlock(
     options,
     io,
   )
+}
+
+export type ControllerResult = { changes: PlannedChange[]; snippet?: string }
+
+export async function generateController(
+  root: string,
+  manifest: Manifest,
+  module: string,
+  options: GenerateOptions,
+  io: CliIo,
+): Promise<ControllerResult> {
+  if (!Object.hasOwn(manifest.modules, module)) {
+    throw new UsageError(`module "${module}" not found. Run: kivo g module ${module}`)
+  }
+  const changes = await applyGenerated(
+    root,
+    manifest,
+    addController(manifest, module),
+    [controllerFilePath(module)],
+    options,
+    io,
+    [moduleFilePath(module)],
+  )
+  const unwired = changes.some(
+    (change) =>
+      change.path === moduleFilePath(module) &&
+      change.type === 'skip' &&
+      change.reason === WIRE_MANUALLY_REASON,
+  )
+  if (!unwired) return { changes }
+  const snippet = `${controllerImportLine(module)}\n\nreturn new Hono<AppEnv>()${controllerRouteExpression(module)}`
+  return { changes, snippet }
 }

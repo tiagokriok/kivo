@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 import {
   type EditedConflict,
   generateBuildingBlock,
+  generateController,
   generateModule,
   parseList,
   parseTarget,
@@ -22,6 +23,7 @@ Commands:
   generate port <module>/<name>
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
+  generate controller <module>
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -38,7 +40,12 @@ type Result = {
   errors: string[]
   help?: boolean
   diffsShown?: boolean
+  snippet?: string
 }
+
+type Request =
+  | { kind: 'module' | 'controller'; name: string }
+  | { kind: 'port' | 'use-case' | 'adapter'; block: BuildingBlock }
 
 const options = {
   'dry-run': { type: 'boolean' },
@@ -63,7 +70,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   const result = parsed ? await run(parsed, io) : failure(parseError)
   if (json) {
     io.stdout.write(
-      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors }, null, 2)}\n`,
+      `${JSON.stringify({ ok: result.code === ExitCode.ok, code: result.code, changes: result.changes, errors: result.errors, ...(result.snippet ? { snippet: result.snippet } : {}) }, null, 2)}\n`,
     )
     return result.code
   }
@@ -74,6 +81,9 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         ? `conflict ${change.path}: ${change.reason}\n${change.diff && !result.diffsShown ? `${change.diff}\n` : ''}`
         : `${change.type} ${change.path}\n`,
     )
+  }
+  if (result.snippet) {
+    io.stdout.write(`\nWire the controller manually in the module:\n${result.snippet}\n`)
   }
   for (const error of result.errors) {
     if (!error.startsWith('conflict ')) io.stderr.write(`error: ${error}\n`)
@@ -94,9 +104,15 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     if (command !== 'generate' && command !== 'g') {
       throw new UsageError('unknown or missing command')
     }
-    if (kind !== 'module' && kind !== 'port' && kind !== 'use-case' && kind !== 'adapter') {
+    if (
+      kind !== 'module' &&
+      kind !== 'controller' &&
+      kind !== 'port' &&
+      kind !== 'use-case' &&
+      kind !== 'adapter'
+    ) {
       throw new UsageError(
-        'unknown or missing generator (expected: module, port, use-case, adapter)',
+        'unknown or missing generator (expected: module, controller, port, use-case, adapter)',
       )
     }
     if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
@@ -106,8 +122,8 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
     if (values.port !== undefined && kind !== 'adapter') {
       throw new UsageError('--port is only valid for adapter')
     }
-    const request =
-      kind === 'module'
+    const request: Request =
+      kind === 'module' || kind === 'controller'
         ? ({ kind, name: validateModuleName(name) } as const)
         : ({
             kind,
@@ -127,10 +143,17 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
       confirm: (edited: EditedConflict[]) =>
         confirmOverwrite(edited, Boolean(values.yes), Boolean(values.json), io, notes, state),
     }
-    const changes =
-      request.kind === 'module'
-        ? await generateModule(root, manifest, request.name, generateOptions, io)
-        : await generateBuildingBlock(root, manifest, request.block, generateOptions, io)
+    let snippet: string | undefined
+    let changes: PlannedChange[]
+    if ('block' in request) {
+      changes = await generateBuildingBlock(root, manifest, request.block, generateOptions, io)
+    } else if (request.kind === 'module') {
+      changes = await generateModule(root, manifest, request.name, generateOptions, io)
+    } else {
+      const generated = await generateController(root, manifest, request.name, generateOptions, io)
+      changes = generated.changes
+      snippet = generated.snippet
+    }
     const conflicts = changes.filter((change) => change.type === 'conflict')
     const errors = [
       ...conflicts.map((change) => `conflict ${change.path}: ${change.reason}`),
@@ -154,7 +177,7 @@ async function run(parsed: ReturnType<typeof parse>, io: CliIo): Promise<Result>
       const failed = await runTypecheck(root, io)
       if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
     }
-    return { code: ExitCode.ok, changes, errors }
+    return { code: ExitCode.ok, changes, errors, snippet }
   } catch (error) {
     return failure(error)
   }
