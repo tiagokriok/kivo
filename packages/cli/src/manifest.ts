@@ -23,6 +23,7 @@ export const manifestSchema = z.object({
           tests: z.boolean(),
           crud: z.boolean(),
           adapter: resourceAdapters.default('memory'),
+          protected: z.boolean().default(false),
         })
         .optional(),
     }),

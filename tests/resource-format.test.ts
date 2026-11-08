@@ -47,7 +47,14 @@ function manifestWith(
     capabilities: {},
     files: {},
   }
-  const resource = addResource(base, name, { entity, validation, tests, crud, adapter })
+  const resource = addResource(base, name, {
+    entity,
+    validation,
+    tests,
+    crud,
+    adapter,
+    protected: false,
+  })
   const entry = resource.modules[name] as Manifest['modules'][string]
   const port = entry.ports[0] as string
   return {

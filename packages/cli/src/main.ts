@@ -35,11 +35,11 @@ Commands:
   generate use-case <module>/<name> [--uses <port>[,<port>]]
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
-  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>]
+  generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>] [--protected]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], rate-limit, db [drizzle-sqlite: node only, requires config])
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk], rate-limit, db [drizzle-sqlite: node only, requires config])
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -81,6 +81,7 @@ const options = {
   'no-tests': { type: 'boolean' },
   crud: { type: 'boolean' },
   adapter: { type: 'string' },
+  protected: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -183,7 +184,14 @@ async function runGenerator(
     throw new UsageError('--port is only valid for adapter')
   }
   if (kind !== 'resource') {
-    for (const flag of ['entity', 'validation', 'no-tests', 'crud', 'adapter'] as const) {
+    for (const flag of [
+      'entity',
+      'validation',
+      'no-tests',
+      'crud',
+      'adapter',
+      'protected',
+    ] as const) {
       if (values[flag] !== undefined) throw new UsageError(`--${flag} is only valid for resource`)
     }
   }
@@ -199,6 +207,7 @@ async function runGenerator(
             tests: !values['no-tests'],
             crud: Boolean(values.crud),
             adapter: values.adapter === undefined ? undefined : parseAdapter(values.adapter),
+            protected: values.protected ? true : undefined,
           },
         }
       : kind === 'module' || kind === 'controller'
@@ -291,6 +300,7 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
     'no-tests',
     'crud',
     'adapter',
+    'protected',
   ] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for add`)
   }
@@ -357,6 +367,8 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'provider',
     'no-tests',
     'crud',
+    'adapter',
+    'protected',
   ] as const
   for (const flag of invalid) {
     if (values[flag as keyof typeof values] !== undefined) {

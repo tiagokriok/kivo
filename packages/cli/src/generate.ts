@@ -335,6 +335,7 @@ export type ResourceInput = {
   tests: boolean
   crud: boolean
   adapter?: ResourceConfig['adapter']
+  protected?: boolean
 }
 
 const MAX_RESOURCE_NAME = 40
@@ -351,6 +352,7 @@ function resolveResource(manifest: Manifest, name: string, input: ResourceInput)
     tests: input.tests && (stored?.tests ?? true),
     crud: input.crud || (stored?.crud ?? false),
     adapter: input.adapter ?? stored?.adapter ?? 'memory',
+    protected: input.protected ?? stored?.protected ?? false,
   }
   if (
     stored &&
@@ -386,6 +388,9 @@ export async function generateResource(
   assertNoFactoryCollision(manifest, name)
   const resource = resolveResource(manifest, name, input)
   if (resource.adapter === 'db' && !manifest.capabilities.db) throw new UsageError(DB_REQUIRED_HINT)
+  if (resource.protected && !manifest.capabilities.auth) {
+    throw new UsageError('--protected requires auth. Run: kivo add auth')
+  }
   const targets = [...resourceFilePaths(name, resource), REGISTRY_PATH]
   const { changes } = await applyGenerated(
     root,

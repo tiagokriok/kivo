@@ -69,7 +69,7 @@ Creates `adapters/inbound/users.controller.ts` and wires it into `users.module.t
 ## generate resource
 
 ```bash
-kivo g resource products [--entity product] [--validation zod|none] [--no-tests] [--crud] [--adapter memory|db]
+kivo g resource products [--entity product] [--validation zod|none] [--no-tests] [--crud] [--adapter memory|db] [--protected]
 ```
 
 Creates a complete module and registers it:
@@ -113,7 +113,11 @@ The module creates the adapter from the shared `db` handle (`src/shared/db/clien
 - Swapping goes through the plan: `--adapter db` on an existing memory resource deletes the unedited memory adapter, `--adapter memory` deletes the schema, db adapter and its test. An edited file conflicts (exit `3`) and nothing is written. Rerunning without `--adapter` keeps the current one.
 - Schemas live next to the adapter and are picked up by `drizzle.config.ts`. Kivo never runs `drizzle-kit`. After a schema change run `drizzle-kit generate` then `drizzle-kit migrate`.
 - Resources in v0.2 manifests parse as `adapter: memory`.
-- `--adapter` is valid only for `resource`.
+- `--adapter` and `--protected` are valid only for `resource`.
+
+### `--protected`
+
+Needs the `auth` capability (`kivo add auth`), otherwise exits `2`. The controller starts with `.use(requireAuth)`, so every route answers `401 { error: 'Unauthorized' }` without a signed-in user. Recorded as `resource.protected` in the manifest. The generated controller test sets a user and adds a `401` case. Rerun with `--protected` on an existing resource upgrades it. It is sticky like `--crud`: there is no way to turn it off with a flag, remove `.use(requireAuth)` from the controller by hand (the next generate then reports a conflict) or `remove module` and regenerate.
 
 ### `--crud`
 
@@ -182,7 +186,7 @@ kivo add logger --provider pino
 kivo add rate-limit --provider memory
 ```
 
-Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, rate-limit.
+Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, auth, rate-limit.
 
 Providers can declare requirements: other capabilities and/or a validation setting. `kivo add` checks them first and exits `2` with a hint (`Run: kivo add <capability>`, adding `--provider <name>` when only one provider fits the runtime, or `Run: kivo set validation zod`).
 
@@ -192,6 +196,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `config` | `zod` | workers, node | Managed `src/config.ts`: a Zod env schema and a typed `getConfig(env)`. Needs `validation: zod`. |
 | `logger` | `console`, `pino` | `console`: workers, node. `pino`: node only | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
 | `db` | `drizzle-sqlite` | node only | Needs `config`. Drizzle ORM on `better-sqlite3`. Managed `src/shared/db/client.ts` (shared `db` handle created at module load from `DATABASE_URL`) and `drizzle.config.ts`. See below. |
+| `auth` | `clerk` | workers, node | Requires `config`. Sets `c.get('user')` (`AuthUser | null`) from a verified Clerk session token. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 
 ### db
@@ -201,6 +206,14 @@ Providers can declare requirements: other capabilities and/or a validation setti
 Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module.
 
 Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts (run `db:migrate` before dev), and for projects created before this version add `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm` to `.gitignore` and `!drizzle` to `files.includes` in `biome.json` (new starters already have both). Under pnpm the hint also adds `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }` for the native build. `remove module` on a db resource hints that its drizzle migrations stay in `./drizzle`. `set runtime cloudflare-workers` with `db` installed exits `2` (no alternative provider) unless `--force`.
+
+### auth
+
+`kivo add auth --provider clerk` (needs `config`) generates `src/shared/auth/auth-user.ts` (`AuthUser = { id; email?; name? }`), `src/shared/auth/clerk-auth.middleware.ts` (the `clerkAuth` middleware, built on `@clerk/hono`, install it with your package manager) and `src/shared/middleware/require-auth.middleware.ts` (`requireAuth`, `401` JSON without a user). `src/env.ts` becomes kivo-managed: `AppEnv` gains `Variables: { user: AuthUser | null }`. If `src/env.ts` was edited, `add auth` conflicts (exit `3`) and writes nothing.
+
+- `config` gains `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY` and optional `CLERK_JWT_KEY` and `CLERK_AUTHORIZED_PARTIES` (comma-separated, blank is unset, passed to Clerk as `authorizedParties`) (`clerkSecretKey`, `clerkPublishableKey`, `clerkJwtKey`, `clerkAuthorizedParties`). Set `CLERK_JWT_KEY` to the instance PEM public key to verify tokens without network calls. With `APP_ENV=production` the secret and publishable keys are required and `getConfig` fails like any other config error. In development and test, without them the middleware sets no user, so protected routes answer `401` and public routes keep working. The Clerk middleware is built once (module scope on node, cached per config on workers).
+- The token is read from `Authorization: Bearer <session token>`. `email` and `name` come from the `email` and `name` session claims when you add them to the Clerk session token.
+- Use `requireAuth` on any route or `kivo g resource <name> --protected`. Other providers swap in with `kivo add auth --provider <name>`; provider files are rewritten or deleted through the plan.
 
 ### logger
 

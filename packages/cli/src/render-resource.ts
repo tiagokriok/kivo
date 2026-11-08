@@ -199,7 +199,12 @@ ${signature(`export function ${factory}`, `seed: ${n.entity}[] = []`, `: ${n.ent
 `
 }
 
-function renderController(n: Names, validation: ResourceConfig['validation'], crud: boolean) {
+function renderController(
+  n: Names,
+  validation: ResourceConfig['validation'],
+  crud: boolean,
+  guarded: boolean,
+) {
   const pascal = toPascalCase(n.module)
   const zod = validation === 'zod'
   const uses = [
@@ -218,6 +223,7 @@ function renderController(n: Names, validation: ResourceConfig['validation'], cr
     "import { Hono } from 'hono'",
     ...(zod ? ["import { z } from 'zod'"] : []),
     "import type { AppEnv } from '../../../../env'",
+    ...(guarded ? [REQUIRE_AUTH_IMPORT] : []),
     ...uses.map(
       (use) =>
         `import type { ${typeOf(use.path)} } from '../../application/use-cases/${use.path}.use-case'`,
@@ -285,7 +291,7 @@ ${serviceLines.join('\n')}
 }
 
 ${sig}
-  return new Hono<AppEnv>()
+  return new Hono<AppEnv>()${guarded ? '\n    .use(requireAuth)' : ''}
     .get('/', async (c) => {
       const { ${list} } = resolve(c.env)
       return c.json(await ${list}.execute())
@@ -390,7 +396,33 @@ ${objectCall('  ', 'const useCase = ', `create${get}`, repo, '')}
 `
 }
 
-function renderControllerTest(n: Names, validation: ResourceConfig['validation'], crud: boolean) {
+const REQUIRE_AUTH_IMPORT =
+  "import { requireAuth } from '../../../../shared/middleware/require-auth.middleware'"
+
+const guardedApp = (pascal: string) => `const controller = create${pascal}Controller(() => services)
+
+const app = new Hono<AppEnv>()
+  .use(async (c, next) => {
+    c.set('user', { id: 'user-1' })
+    await next()
+  })
+  .route('/', controller)`
+
+const unauthenticatedTest = `
+  it('returns 401 without a user', async () => {
+    const response = await controller.request('/')
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'Unauthorized' })
+  })
+`
+
+function renderControllerTest(
+  n: Names,
+  validation: ResourceConfig['validation'],
+  crud: boolean,
+  guarded: boolean,
+) {
   const pascal = toPascalCase(n.module)
   const listKey = toCamelCase(n.listUseCase)
   const getKey = toCamelCase(n.getUseCase)
@@ -478,8 +510,8 @@ ${
   })
 `
     : ''
-  return `import { describe, expect, it } from 'vitest'
-import type { ${n.entity} } from '../../domain/entities/${n.entityKebab}.entity'
+  return `${guarded ? "import { Hono } from 'hono'\n" : ''}import { describe, expect, it } from 'vitest'
+${guarded ? "import type { AppEnv } from '../../../../env'\n" : ''}import type { ${n.entity} } from '../../domain/entities/${n.entityKebab}.entity'
 import { create${pascal}Controller } from './${n.module}.controller'
 
 const item: ${n.entity} = { id: '1', name: 'first' }
@@ -491,7 +523,7 @@ const services = {
   },${crudServices}
 }
 
-const app = create${pascal}Controller(() => services)
+${guarded ? guardedApp(pascal) : `const app = create${pascal}Controller(() => services)`}
 ${send}
 describe('${n.module} controller', () => {
   it('lists items', async () => {
@@ -514,7 +546,7 @@ describe('${n.module} controller', () => {
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'Not found' })
   })
-${crudTests}})
+${guarded ? unauthenticatedTest : ''}${crudTests}})
 `
 }
 
@@ -657,7 +689,7 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
     [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
     [paths.get]: renderUseCase(n, n.getUseCase, '(id: string)', 'getById(id)'),
     [paths.adapter]: resource.adapter === 'db' ? dbAdapterFile(n, crud) : renderAdapter(n, crud),
-    [paths.controller]: renderController(n, validation, crud),
+    [paths.controller]: renderController(n, validation, crud, resource.protected),
   }
   if (crud) {
     files[paths.create] = renderUseCase(n, n.createUseCase, '(input: Draft)', 'create(input)')
@@ -676,7 +708,7 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
   if (resource.tests) {
     files[paths.listTest] = renderListTest(n, crud)
     files[paths.getTest] = renderGetTest(n, crud)
-    files[paths.controllerTest] = renderControllerTest(n, validation, crud)
+    files[paths.controllerTest] = renderControllerTest(n, validation, crud, resource.protected)
     if (crud) {
       files[paths.createTest] = renderCreateTest(n)
       files[paths.updateTest] = renderUpdateTest(n)

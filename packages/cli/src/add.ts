@@ -7,11 +7,14 @@ import {
   MIDDLEWARE_PATH,
   type Provider,
 } from './capabilities.js'
+import { ENV_PATH, renderEnv } from './env-templates.js'
+import { detectFormatter, formatRendered } from './format.js'
 import { readIfExists } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
 import { type CliIo, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
+import { hashContents } from './render.js'
 import { installHint } from './set.js'
 import { detectPackageManager } from './verify.js'
 
@@ -98,6 +101,28 @@ async function wiringHint(root: string): Promise<string | null> {
   return "wire it in src/app.ts: import { applyMiddleware } from './middleware.generated' and start the app with applyMiddleware(new Hono<AppEnv>())"
 }
 
+async function adoptStarterEnv(
+  root: string,
+  manifest: Manifest,
+  next: Manifest,
+  io: CliIo,
+): Promise<Manifest> {
+  if (manifest.files[ENV_PATH] || !(ENV_PATH in installedFiles(next, io.capabilities))) {
+    return manifest
+  }
+  const starter = renderEnv(manifest)
+  const current = await readIfExists(join(root, ENV_PATH))
+  if (current === null) return manifest
+  const formatted = await formatRendered(
+    await detectFormatter(root),
+    root,
+    { [ENV_PATH]: starter },
+    io,
+  )
+  if (current !== starter && current !== formatted[ENV_PATH]) return manifest
+  return { ...manifest, files: { ...manifest.files, [ENV_PATH]: hashContents(current) } }
+}
+
 export async function addCapability(
   root: string,
   manifest: Manifest,
@@ -133,7 +158,15 @@ export async function addCapability(
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
   }
   const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]
-  const { changes } = await applyGenerated(root, manifest, next, targets, options, io)
+  const adopted = await adoptStarterEnv(root, manifest, next, io)
+  const { changes } = await applyGenerated(
+    root,
+    adopted,
+    { ...next, files: adopted.files },
+    targets,
+    options,
+    io,
+  )
   if (changes.some((change) => change.type === 'conflict')) return { changes, message: '', hints }
   const written = changes.some((change) => change.type !== 'skip')
   if (current === providerName && !written) {

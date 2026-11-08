@@ -71,6 +71,7 @@ describe('kivo g resource', () => {
         tests: true,
         crud: false,
         adapter: 'memory',
+        protected: false,
       },
     })
     expect(Object.keys(manifest.files).sort()).toEqual(
