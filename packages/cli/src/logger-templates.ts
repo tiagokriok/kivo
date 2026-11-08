@@ -61,10 +61,47 @@ export const pinoLoggerAdapterFile =
   (): string => `import pino, { type DestinationStream } from 'pino'
 import type { LogFields, Logger, LogLevel } from '../ports/logger.port'
 
+const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error']
+const RESERVED_KEYS = new Set(['level', 'time', 'message'])
+const STD_SERIALIZED_KEYS = new Set(['err', 'error'])
+
+function resolveLevel(value: string | undefined): LogLevel {
+  const normalized = value?.trim().toLowerCase()
+  return LEVELS.find((level) => level === normalized) ?? 'info'
+}
+
+function isPlainObject(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function normalize(value: unknown, ancestors: object[] = []): unknown {
+  if (value instanceof Error) {
+    return { name: value.name, message: value.message, stack: value.stack }
+  }
+  if (typeof value === 'bigint') return value.toString()
+  if (typeof value !== 'object' || value === null) return value
+  if (ancestors.includes(value)) return '[Circular]'
+  if (!Array.isArray(value) && !isPlainObject(value)) return value
+  const path = [...ancestors, value]
+  if (Array.isArray(value)) return value.map((item) => normalize(item, path))
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, normalize(item, path)]),
+  )
+}
+
+function normalizeFields(fields: LogFields | undefined): LogFields {
+  return Object.fromEntries(
+    Object.entries(fields ?? {})
+      .filter(([key]) => !RESERVED_KEYS.has(key))
+      .map(([key, value]) => [key, STD_SERIALIZED_KEYS.has(key) ? value : normalize(value, [])]),
+  )
+}
+
 export function createPinoLogger(destination?: DestinationStream): Logger {
   const instance = pino(
     {
-      level: process.env.LOG_LEVEL ?? 'info',
+      level: resolveLevel(process.env.LOG_LEVEL),
       messageKey: 'message',
       timestamp: pino.stdTimeFunctions.isoTime,
       formatters: { level: (label) => ({ level: label }) },
@@ -73,7 +110,7 @@ export function createPinoLogger(destination?: DestinationStream): Logger {
     destination,
   )
   const write = (level: LogLevel) => (message: string, fields?: LogFields) => {
-    instance[level](fields ?? {}, message)
+    instance[level](normalizeFields(fields), message)
   }
   return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') }
 }

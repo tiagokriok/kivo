@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { versions } from '../../packages/cli/src/versions.js'
 import { runCli } from '../helpers/run-cli.js'
 
 const run = promisify(execFile)
@@ -243,7 +244,10 @@ describe('logger', () => {
     it('swaps logger to pino and logs structured request and error lines', {
       timeout: 180_000,
     }, async () => {
-      await run('npm', ['install', '--no-audit', '--no-fund', 'pino@10.4.0'], { cwd: app, env })
+      await run('npm', ['install', '--no-audit', '--no-fund', `pino@${versions.pino}`], {
+        cwd: app,
+        env,
+      })
       const swapped = await runCli(['kivo', 'add', 'logger', '--provider', 'pino'], { cwd: app })
       expect(swapped.code, swapped.stderr).toBe(0)
       expect(existsSync(join(app, 'src/shared/adapters/console-logger.adapter.ts'))).toBe(false)
@@ -261,15 +265,19 @@ import { requestLogger } from './shared/middleware/logger.middleware'
 
 const capture = () => {
   const lines: Record<string, unknown>[] = []
+  const raw: string[] = []
   const stream = new Writable({
     write(chunk, _encoding, done) {
       for (const line of String(chunk).split('\\n')) {
-        if (line.startsWith('{')) lines.push(JSON.parse(line))
+        if (line.startsWith('{')) {
+          raw.push(line)
+          lines.push(JSON.parse(line))
+        }
       }
       done()
     },
   })
-  return { lines, stream }
+  return { lines, raw, stream }
 }
 
 describe('pino logger', () => {
@@ -306,6 +314,67 @@ describe('pino logger', () => {
       message: 'boom',
       err: { type: 'TypeError', message: 'bad', stack: expect.any(String) },
     })
+  })
+
+  it('serializes nested errors and bigints like the console adapter', () => {
+    const out = capture()
+
+    createPinoLogger(out.stream).warn('nested', {
+      ctx: { cause: new RangeError('deep') },
+      list: [new Error('item')],
+      big: 10n,
+    })
+
+    expect(out.lines[0]).toMatchObject({
+      ctx: { cause: { name: 'RangeError', message: 'deep', stack: expect.any(String) } },
+      list: [{ name: 'Error', message: 'item', stack: expect.any(String) }],
+      big: '10',
+    })
+  })
+
+  it('survives circular fields', () => {
+    const out = capture()
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+
+    createPinoLogger(out.stream).info('loop', { circular })
+
+    expect(out.lines).toHaveLength(1)
+  })
+
+  it('never lets fields override level, time or message', () => {
+    const out = capture()
+
+    createPinoLogger(out.stream).info('real', { level: 'fatal', time: 'x', message: 'fake', a: 1 })
+
+    expect(out.raw[0]?.match(/"level"/g)).toHaveLength(1)
+    expect(out.raw[0]?.match(/"time"/g)).toHaveLength(1)
+    expect(out.raw[0]?.match(/"message"/g)).toHaveLength(1)
+    expect(out.lines[0]).toMatchObject({ level: 'info', message: 'real', a: 1 })
+  })
+
+  it('normalizes LOG_LEVEL and falls back to info when invalid', () => {
+    const previous = process.env.LOG_LEVEL
+    try {
+      process.env.LOG_LEVEL = ' WARN '
+      const warnOnly = capture()
+      const quiet = createPinoLogger(warnOnly.stream)
+      quiet.info('hidden')
+      quiet.warn('shown')
+      expect(warnOnly.lines.map((line) => line.message)).toEqual(['shown'])
+
+      for (const invalid of ['verbose', 'fatal', '', 'trace']) {
+        process.env.LOG_LEVEL = invalid
+        const out = capture()
+        const logger = createPinoLogger(out.stream)
+        logger.debug('hidden')
+        logger.info('shown')
+        expect(out.lines.map((line) => line.message)).toEqual(['shown'])
+      }
+    } finally {
+      if (previous === undefined) delete process.env.LOG_LEVEL
+      else process.env.LOG_LEVEL = previous
+    }
   })
 })
 `,
