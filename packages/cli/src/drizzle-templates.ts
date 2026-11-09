@@ -1,3 +1,4 @@
+import type { Manifest } from './manifest.js'
 import { LINE_WIDTH, toCamelCase } from './render.js'
 import type { Names } from './render-resource.js'
 import { signature } from './render-resource.js'
@@ -58,8 +59,8 @@ export const dbConfigSchema = () => `
 export const dbConfigMapping = () => `
     databaseUrl: env.DATABASE_URL,`
 
-export const DB_REQUIRED_HINT =
-  '--adapter db requires db. Run: kivo add db --provider drizzle-sqlite'
+export const dbRequiredHint = (runtime: Manifest['runtime']) =>
+  `--adapter db requires db. Run: kivo add db --provider ${runtime === 'node' ? 'drizzle-sqlite' : 'drizzle-d1'}`
 
 export const dbMigrationHint =
   'migrations: add package.json scripts "db:generate": "drizzle-kit generate" and "db:migrate": "drizzle-kit migrate"; run db:generate after schema changes and run db:migrate before dev'

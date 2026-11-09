@@ -1,3 +1,4 @@
+import { d1AdapterFile } from './drizzle-d1-templates.js'
 import { postgresAdapterFile, postgresSchemaFile } from './drizzle-postgres-templates.js'
 import { dbAdapterFile, dbAdapterTestFile, dbSchemaFile } from './drizzle-templates.js'
 import type { Manifest } from './manifest.js'
@@ -44,7 +45,7 @@ export function signature(head: string, params: string, returns = ''): string {
   return `${head}(\n  ${params},\n)${returns} {`
 }
 
-function objectCall(indent: string, prefix: string, fn: string, key: string, tail: string) {
+export function objectCall(indent: string, prefix: string, fn: string, key: string, tail: string) {
   const inline = `${indent}${prefix}${fn}({ ${key} })${tail}`
   if (inline.length <= LINE_WIDTH) return inline
   if (`${indent}${prefix}${fn}({`.length <= LINE_WIDTH) {
@@ -59,7 +60,7 @@ function returnTypeAlias(pascal: string) {
   return `export type ${pascal} = ReturnType<\n  typeof create${pascal}\n>`
 }
 
-function assignment(indent: string, name: string, value: string) {
+export function assignment(indent: string, name: string, value: string) {
   const inline = `${indent}const ${name} = ${value}`
   if (inline.length <= LINE_WIDTH) return inline
   return `${indent}const ${name} =\n${indent}  ${value}`
@@ -474,9 +475,14 @@ ${sig}
 `
 }
 
-type ModuleOptions = { crud: boolean; adapter?: ResourceConfig['adapter']; openapi: boolean }
+type ModuleOptions = {
+  crud: boolean
+  adapter?: ResourceConfig['adapter']
+  openapi: boolean
+  dbProvider?: string
+}
 
-function renderModule(n: Names, { crud, adapter, openapi }: ModuleOptions): string {
+function renderModule(n: Names, { crud, adapter, openapi, dbProvider }: ModuleOptions): string {
   const pascal = toPascalCase(n.module)
   const repo = `${toCamelCase(n.entity)}Repository`
   const db = adapter === 'db'
@@ -496,24 +502,47 @@ function renderModule(n: Names, { crud, adapter, openapi }: ModuleOptions): stri
     (name) =>
       `import { create${toPascalCase(name)} } from './application/use-cases/${name}.use-case'`,
   )
+  const perRequest = db && dbProvider === 'drizzle-d1'
+  const serviceIndent = perRequest ? '      ' : '    '
   const services = serviceOrder.map((name) =>
-    objectCall('    ', `${toCamelCase(name)}: `, `create${toPascalCase(name)}`, repo, ','),
+    objectCall(serviceIndent, `${toCamelCase(name)}: `, `create${toPascalCase(name)}`, repo, ','),
   )
   const honoImport = openapi
     ? "import { OpenAPIHono } from '@hono/zod-openapi'"
     : "import { Hono } from 'hono'"
-  return `${honoImport}
+  const client = perRequest ? 'createDb' : 'db'
+  const head = `${honoImport}
 import type { AppEnv } from '../../env'
-${db ? "import { db } from '../../shared/db/client'\n" : ''}import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
+${db ? `import { ${client} } from '../../shared/db/client'\n` : ''}import { create${pascal}Controller } from './adapters/inbound/${n.module}.controller'
 import { ${factory} } from './adapters/outbound/${n.adapter}.adapter'
 ${useCaseImports.join('\n')}
-
+`
+  const hono = `new ${openapi ? 'OpenAPIHono' : 'Hono'}<AppEnv>()`
+  if (perRequest) {
+    const route = `  return ${hono}.route('/', create${pascal}Controller(servicesFor))`
+    const perRequestReturn =
+      route.length <= LINE_WIDTH
+        ? route
+        : `  return ${hono}.route(\n    '/',\n    create${pascal}Controller(servicesFor),\n  )`
+    return `${head}
+export function create${pascal}Module() {
+  const servicesFor = (env: AppEnv['Bindings']) => {
+${assignment('    ', repo, `${factory}(createDb(env))`)}
+    return {
+${services.join('\n')}
+    }
+  }
+${perRequestReturn}
+}
+`
+  }
+  return `${head}
 export function create${pascal}Module() {
 ${assignment('  ', repo, `${factory}(${db ? 'db' : ''})`)}
   const services = {
 ${services.join('\n')}
   }
-  return new ${openapi ? 'OpenAPIHono' : 'Hono'}<AppEnv>().route(
+  return ${hono}.route(
     '/',
     create${pascal}Controller(() => services),
   )
@@ -862,6 +891,7 @@ const sqliteResourceTemplates: DbResourceTemplates = {
 
 const dbResourceTemplates: Record<string, DbResourceTemplates> = {
   'drizzle-postgres': { schema: postgresSchemaFile, adapter: postgresAdapterFile },
+  'drizzle-d1': { schema: dbSchemaFile, adapter: d1AdapterFile },
 }
 
 export function renderResourceFiles(manifest: Manifest, module: string): Record<string, string> {
@@ -873,7 +903,12 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
     dbResourceTemplates[manifest.capabilities.db?.provider ?? ''] ?? sqliteResourceTemplates
   const openapi = manifest.capabilities.openapi !== undefined
   const files: Record<string, string> = {
-    [paths.module]: renderModule(n, { crud, adapter: resource.adapter, openapi }),
+    [paths.module]: renderModule(n, {
+      crud,
+      adapter: resource.adapter,
+      openapi,
+      dbProvider: manifest.capabilities.db?.provider,
+    }),
     [paths.entity]: renderEntity(n),
     [paths.port]: renderPort(n, crud),
     [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
