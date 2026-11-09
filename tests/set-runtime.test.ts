@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { capabilities } from '../packages/cli/src/capabilities.js'
 import { versions } from '../packages/cli/src/versions.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
@@ -357,5 +358,62 @@ describe('set runtime', () => {
     const result = await kivo(root, 'set', 'runtime', 'node', '--json')
 
     expect(jsonOf(result).warnings).toBeUndefined()
+  })
+})
+
+describe('set runtime warnings over the registry', () => {
+  type Runtime = 'cloudflare-workers' | 'node'
+  const runtimes: Runtime[] = ['cloudflare-workers', 'node']
+  const dbFor: Record<Runtime, string> = {
+    'cloudflare-workers': 'drizzle-d1',
+    node: 'drizzle-sqlite',
+  }
+
+  const cases = ['db', 'auth'].flatMap((name) =>
+    Object.entries(capabilities[name]?.providers ?? {}).flatMap(([provider, entry]) =>
+      entry.runtimes.flatMap((from) =>
+        runtimes
+          .filter((to) => to !== from)
+          .map((to) => ({ name, provider, from, to, supported: entry.runtimes.includes(to) })),
+      ),
+    ),
+  )
+
+  async function install(from: Runtime, name: string, provider: string) {
+    const root = await makeProject(from)
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+    if (name === 'auth' && provider === 'better-auth') {
+      await kivo(root, 'add', 'db', '--provider', dbFor[from])
+    }
+    const added = await kivo(root, 'add', name, '--provider', provider)
+    expect(added.code, added.stderr).toBe(0)
+    return root
+  }
+
+  it.each(cases)(
+    '$name $provider from $from to $to (supported: $supported)',
+    async ({ name, provider, to, from, supported }) => {
+      const root = await install(from, name, provider)
+
+      const result = await kivo(root, 'set', 'runtime', to, '--json')
+
+      expect(result.code).toBe(0)
+      const warned = (jsonOf(result).warnings ?? []).some((text) =>
+        text.includes(`${name} provider "${provider}" does not support ${to}`),
+      )
+      expect(warned).toBe(!supported)
+      expect((await manifestOf(root)).capabilities[name].provider).toBe(provider)
+    },
+    60_000,
+  )
+
+  it('covers every db provider as unsupported on its opposite runtime', () => {
+    const unsupported = cases.filter((entry) => entry.name === 'db' && !entry.supported)
+    expect(unsupported.map((entry) => entry.provider).sort()).toEqual([
+      'drizzle-d1',
+      'drizzle-postgres',
+      'drizzle-sqlite',
+      'prisma',
+    ])
   })
 })
