@@ -5,7 +5,7 @@ import {
   MIDDLEWARE_PATH,
   renderMiddlewareRegistry,
 } from './capabilities.js'
-import { type Manifest, resourceAdapters } from './manifest.js'
+import type { Manifest } from './manifest.js'
 import { hasProtectedResource } from './openapi-templates.js'
 import {
   ownedUseCases,
@@ -323,7 +323,9 @@ export function renderManifestFiles(
 ): Record<string, string> {
   const files: Record<string, string> = {}
   for (const [module, entry] of Object.entries(manifest.modules)) {
-    const owned = entry.resource ? resourceNames(module, entry.resource) : undefined
+    const owned = entry.resource
+      ? resourceNames(module, entry.resource, manifest.capabilities.db?.provider)
+      : undefined
     if (entry.resource) Object.assign(files, renderResourceFiles(manifest, module))
     else files[moduleFilePath(module)] = renderModuleFile(module, hasController(entry, module))
     if (hasController(entry, module) && !entry.resource) {
@@ -361,11 +363,9 @@ const union = <T>(base: T[], extra: T[], key: (item: T) => string) => [
 ]
 
 export function addResource(manifest: Manifest, name: string, resource: ResourceConfig): Manifest {
-  const n = resourceNames(name, resource)
+  const n = resourceNames(name, resource, manifest.capabilities.db?.provider)
   const existing = Object.hasOwn(manifest.modules, name) ? manifest.modules[name] : undefined
-  const ownedAdapters = resourceAdapters.options.map(
-    (adapter) => resourceNames(name, { ...resource, adapter }).adapter,
-  )
+  const ownedAdapters = ['in-memory', 'drizzle', 'prisma'].map((prefix) => `${prefix}-${n.port}`)
   const own = {
     controllers: [name],
     useCases: ownedUseCases(n, resource).map((useCase) => ({ name: useCase, uses: [n.port] })),

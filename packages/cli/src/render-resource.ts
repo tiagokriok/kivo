@@ -2,6 +2,7 @@ import { d1AdapterFile } from './drizzle-d1-templates.js'
 import { postgresAdapterFile, postgresSchemaFile } from './drizzle-postgres-templates.js'
 import { dbAdapterFile, dbAdapterTestFile, dbSchemaFile } from './drizzle-templates.js'
 import type { Manifest } from './manifest.js'
+import { prismaAdapterFile, prismaAdapterTestFile } from './prisma-templates.js'
 import { LINE_WIDTH, toCamelCase, toPascalCase } from './render.js'
 
 export type ResourceConfig = NonNullable<Manifest['modules'][string]['resource']>
@@ -12,7 +13,9 @@ export const toKebabCase = (pascal: string) =>
 export function resourceNames(
   module: string,
   resource: Pick<ResourceConfig, 'entity' | 'adapter'>,
+  dbProvider?: string,
 ) {
+  const dbFlavor = dbProvider === 'prisma' ? 'Prisma' : 'Drizzle'
   const entityKebab = toKebabCase(resource.entity)
   const port = `${entityKebab}-repository`
   return {
@@ -25,7 +28,8 @@ export function resourceNames(
     createUseCase: `create-${entityKebab}`,
     updateUseCase: `update-${entityKebab}`,
     deleteUseCase: `delete-${entityKebab}`,
-    adapter: `${resource.adapter === 'db' ? 'drizzle' : 'in-memory'}-${port}`,
+    dbFlavor,
+    adapter: `${resource.adapter === 'db' ? dbFlavor.toLowerCase() : 'in-memory'}-${port}`,
   }
 }
 
@@ -486,7 +490,7 @@ function renderModule(n: Names, { crud, adapter, openapi, dbProvider }: ModuleOp
   const pascal = toPascalCase(n.module)
   const repo = `${toCamelCase(n.entity)}Repository`
   const db = adapter === 'db'
-  const factory = `create${db ? 'Drizzle' : 'InMemory'}${n.entity}Repository`
+  const factory = `create${db ? n.dbFlavor : 'InMemory'}${n.entity}Repository`
   const sorted = [
     ...(crud ? [n.createUseCase, n.deleteUseCase] : []),
     n.getUseCase,
@@ -825,8 +829,8 @@ function renderDeleteTest(n: Names): string {
   ])
 }
 
-function resourcePaths(module: string, resource: ResourceConfig) {
-  const n = resourceNames(module, resource)
+function resourcePaths(module: string, resource: ResourceConfig, dbProvider?: string) {
+  const n = resourceNames(module, resource, dbProvider)
   const root = base(module)
   return {
     n,
@@ -851,8 +855,12 @@ function resourcePaths(module: string, resource: ResourceConfig) {
   }
 }
 
-export function resourceFilePaths(module: string, resource: ResourceConfig): string[] {
-  const { n: _names, ...paths } = resourcePaths(module, resource)
+export function resourceFilePaths(
+  module: string,
+  resource: ResourceConfig,
+  dbProvider?: string,
+): string[] {
+  const { n: _names, ...paths } = resourcePaths(module, resource, dbProvider)
   const tests = [
     paths.listTest,
     paths.getTest,
@@ -875,13 +883,15 @@ export function resourceFilePaths(module: string, resource: ResourceConfig): str
     (path) =>
       (resource.tests || !tests.includes(path)) &&
       (resource.crud || !crudOnly.includes(path)) &&
-      (resource.adapter === 'db' || !dbOnly.includes(path)),
+      (resource.adapter === 'db' || !dbOnly.includes(path)) &&
+      !(dbProvider === 'prisma' && path === paths.schema),
   )
 }
 
 type DbResourceTemplates = {
-  schema: (module: string) => string
+  schema?: (module: string) => string
   adapter: (n: Names, crud: boolean) => string
+  adapterTest?: (n: Names, crud: boolean) => string
 }
 
 const sqliteResourceTemplates: DbResourceTemplates = {
@@ -892,12 +902,14 @@ const sqliteResourceTemplates: DbResourceTemplates = {
 const dbResourceTemplates: Record<string, DbResourceTemplates> = {
   'drizzle-postgres': { schema: postgresSchemaFile, adapter: postgresAdapterFile },
   'drizzle-d1': { schema: dbSchemaFile, adapter: d1AdapterFile },
+  prisma: { adapter: prismaAdapterFile, adapterTest: prismaAdapterTestFile },
 }
 
 export function renderResourceFiles(manifest: Manifest, module: string): Record<string, string> {
   const resource = manifest.modules[module]?.resource
   if (!resource) return {}
-  const { n, ...paths } = resourcePaths(module, resource)
+  const dbProvider = manifest.capabilities.db?.provider
+  const { n, ...paths } = resourcePaths(module, resource, dbProvider)
   const { crud, validation } = resource
   const dbTemplates =
     dbResourceTemplates[manifest.capabilities.db?.provider ?? ''] ?? sqliteResourceTemplates
@@ -907,7 +919,7 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
       crud,
       adapter: resource.adapter,
       openapi,
-      dbProvider: manifest.capabilities.db?.provider,
+      dbProvider,
     }),
     [paths.entity]: renderEntity(n),
     [paths.port]: renderPort(n, crud),
@@ -930,8 +942,9 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
     files[paths.delete] = renderUseCase(n, n.deleteUseCase, '(id: string)', 'remove(id)')
   }
   if (resource.adapter === 'db') {
-    files[paths.schema] = dbTemplates.schema(module)
-    if (resource.tests) files[paths.adapterTest] = dbAdapterTestFile(n, crud)
+    const { schema, adapterTest = dbAdapterTestFile } = dbTemplates
+    if (schema) files[paths.schema] = schema(module)
+    if (resource.tests) files[paths.adapterTest] = adapterTest(n, crud)
   }
   if (resource.tests) {
     files[paths.listTest] = renderListTest(n, crud)

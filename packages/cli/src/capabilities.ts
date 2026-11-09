@@ -52,6 +52,15 @@ import {
 import type { Manifest } from './manifest.js'
 import { hasProtectedResource, OPENAPI_PATH, openApiFile } from './openapi-templates.js'
 import {
+  PRISMA_CONFIG_PATH,
+  PRISMA_SCHEMA_PATH,
+  prismaClientFile,
+  prismaConfigFile,
+  prismaProviderHints,
+  prismaSchemaFile,
+  prismaTestFile,
+} from './prisma-templates.js'
+import {
   MEMORY_RATE_LIMIT_ADAPTER_PATH,
   memoryRateLimitAdapter,
   RATE_LIMIT_MIDDLEWARE_PATH,
@@ -129,7 +138,7 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       mapping: postgresConfigMapping(),
       refine: postgresConfigRefine(),
     },
-    installed.db?.provider === 'drizzle-sqlite' && {
+    (installed.db?.provider === 'drizzle-sqlite' || installed.db?.provider === 'prisma') && {
       schema: dbConfigSchema(),
       mapping: dbConfigMapping(),
     },
@@ -404,6 +413,22 @@ export const capabilities: CapabilityRegistry = {
           [DB_CLIENT_PATH]: postgresClientFile(),
           [DRIZZLE_CONFIG_PATH]: postgresDrizzleConfigFile(),
           [DB_TEST_PATH]: postgresTestFile(),
+        }),
+      },
+      prisma: {
+        runtimes: ['node'],
+        dependencies: [
+          `@prisma/client@${versions.prisma}`,
+          `@prisma/adapter-better-sqlite3@${versions.prisma}`,
+        ],
+        devDependencies: [`prisma@${versions.prisma}`],
+        hints: prismaProviderHints,
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          [DB_CLIENT_PATH]: prismaClientFile(),
+          [PRISMA_CONFIG_PATH]: prismaConfigFile(),
+          [PRISMA_SCHEMA_PATH]: prismaSchemaFile(manifest),
+          [DB_TEST_PATH]: prismaTestFile(),
         }),
       },
     },
