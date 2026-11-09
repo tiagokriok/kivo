@@ -1072,6 +1072,23 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       const tested = await run('npm', ['test'], { cwd: app, env })
       expect(tested.stdout).not.toContain('failed')
 
+      const secretOf = async (extra: Record<string, string> = {}) =>
+        (
+          await run(
+            'npx',
+            [
+              'tsx',
+              '-e',
+              "import { getConfig } from './src/config'; console.log(getConfig().betterAuthSecret)",
+            ],
+            { cwd: app, env: { ...env, ...extra } },
+          )
+        ).stdout.trim()
+      const [first, second] = [await secretOf(), await secretOf()]
+      expect(first.length).toBeGreaterThanOrEqual(32)
+      expect(first).not.toBe(second)
+      expect(await secretOf({ BETTER_AUTH_SECRET: 'x'.repeat(40) })).toBe('x'.repeat(40))
+
       const withDb = { ...env, DATABASE_URL: `file:${join(root as string, 'auth.db')}` }
       await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env: withDb })
       const [migration] = (await readdir(join(app, 'drizzle'))).filter((name) =>
