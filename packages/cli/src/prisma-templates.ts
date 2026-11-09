@@ -1,3 +1,4 @@
+import { betterAuthPrismaModels, usesBetterAuth } from './better-auth-templates.js'
 import { DEFAULT_DATABASE_URL } from './drizzle-templates.js'
 import type { Manifest } from './manifest.js'
 import { toCamelCase, toPascalCase } from './render.js'
@@ -84,7 +85,7 @@ model ${toPascalCase(module)} {
 datasource db {
   provider = "sqlite"
 }
-${models.join('')}`
+${models.join('')}${usesBetterAuth(manifest) ? betterAuthPrismaModels : ''}`
 }
 
 const lowerFirst = (value: string) => value.charAt(0).toLowerCase() + value.slice(1)

@@ -10,6 +10,18 @@ import {
   requireAuthFile,
 } from './auth-templates.js'
 import {
+  BETTER_AUTH_BASE_PATH,
+  BETTER_AUTH_PATH,
+  BETTER_AUTH_SCHEMA_PATH,
+  betterAuthConfigMapping,
+  betterAuthConfigRefine,
+  betterAuthConfigSchema,
+  betterAuthFile,
+  betterAuthHints,
+  betterAuthRemovalHints,
+  betterAuthSchemaFile,
+} from './better-auth-templates.js'
+import {
   d1ClientFile,
   d1ConfigMapping,
   d1ConfigSchema,
@@ -81,13 +93,14 @@ export type Runtime = Manifest['runtime']
 
 export const MIDDLEWARE_PATH = 'src/middleware.generated.ts'
 
-export type MiddlewareSnippet = { imports: string[]; call: string }
+export type MiddlewareSnippet = { imports: string[]; call: string; routes?: string[] }
 
 export type Provider = {
   runtimes: Runtime[]
   dependencies: string[]
   devDependencies?: string[]
-  hints?: (packageManager: string) => string[]
+  hints?: (packageManager: string, manifest: Manifest) => string[]
+  removalHints?: string[]
   requires?: {
     capabilities?: string[]
     validation?: Manifest['validation']
@@ -157,6 +170,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: clerkConfigSchema(),
       mapping: clerkConfigMapping(),
       refine: clerkConfigRefine(),
+    },
+    installed.auth?.provider === 'better-auth' && {
+      schema: betterAuthConfigSchema(),
+      mapping: betterAuthConfigMapping(),
+      refine: betterAuthConfigRefine(),
     },
     installed.auth?.provider === 'workos' && {
       schema: workosConfigSchema(),
@@ -340,6 +358,29 @@ export const capabilities: CapabilityRegistry = {
           [ENV_PATH]: renderEnv(manifest),
         }),
       },
+      'better-auth': {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`better-auth@${versions.betterAuth}`],
+        hints: betterAuthHints,
+        removalHints: betterAuthRemovalHints,
+        requires: { capabilities: ['config', 'db'] },
+        middleware: {
+          imports: [
+            "import { betterAuthHandler, betterAuthSession } from './shared/auth/better-auth.middleware'",
+          ],
+          call: 'betterAuthSession',
+          routes: [`app.on(['GET', 'POST'], '${BETTER_AUTH_BASE_PATH}', betterAuthHandler)`],
+        },
+        files: (manifest) => ({
+          [AUTH_USER_PATH]: authUserFile(),
+          [REQUIRE_AUTH_PATH]: requireAuthFile(),
+          [BETTER_AUTH_PATH]: betterAuthFile(manifest),
+          ...(manifest.capabilities.db?.provider === 'prisma'
+            ? {}
+            : { [BETTER_AUTH_SCHEMA_PATH]: betterAuthSchemaFile(manifest) }),
+          [ENV_PATH]: renderEnv(manifest),
+        }),
+      },
       workos: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`jose@${versions.jose}`],
@@ -403,9 +444,9 @@ export const capabilities: CapabilityRegistry = {
         devDependencies: [`drizzle-kit@${versions.drizzleKit}`, `miniflare@${versions.miniflare}`],
         hints: d1ProviderHints,
         requires: { capabilities: ['config'] },
-        files: () => ({
+        files: (manifest) => ({
           [DB_CLIENT_PATH]: d1ClientFile(),
-          [DRIZZLE_CONFIG_PATH]: d1DrizzleConfigFile(),
+          [DRIZZLE_CONFIG_PATH]: d1DrizzleConfigFile(manifest),
           [DB_TEST_PATH]: d1TestFile(),
         }),
       },
@@ -421,9 +462,9 @@ export const capabilities: CapabilityRegistry = {
         ],
         hints: dbProviderHints,
         requires: { capabilities: ['config'] },
-        files: () => ({
+        files: (manifest) => ({
           [DB_CLIENT_PATH]: dbClientFile(),
-          [DRIZZLE_CONFIG_PATH]: drizzleConfigFile(),
+          [DRIZZLE_CONFIG_PATH]: drizzleConfigFile(manifest),
           [DB_TEST_PATH]: dbTestFile(),
         }),
       },
@@ -436,9 +477,9 @@ export const capabilities: CapabilityRegistry = {
         ],
         hints: postgresProviderHints,
         requires: { capabilities: ['config'] },
-        files: () => ({
+        files: (manifest) => ({
           [DB_CLIENT_PATH]: postgresClientFile(),
-          [DRIZZLE_CONFIG_PATH]: postgresDrizzleConfigFile(),
+          [DRIZZLE_CONFIG_PATH]: postgresDrizzleConfigFile(manifest),
           [DB_TEST_PATH]: postgresTestFile(),
         }),
       },
@@ -516,10 +557,11 @@ export function renderMiddlewareRegistry(
     return left < right ? -1 : left > right ? 1 : 0
   })
   const calls = snippets.map((snippet) => `  app.use(${snippet.call})\n`).join('')
+  const routes = snippets.flatMap((snippet) => snippet.routes ?? []).map((route) => `  ${route}\n`)
   return `${imports.join('\n')}
 
 export function applyMiddleware<T extends Hono<AppEnv>>(app: T): T {
-${calls}  return app
+${calls}${routes.join('')}  return app
 }
 `
 }

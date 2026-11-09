@@ -1,4 +1,5 @@
-import { dbMigrationHint } from './drizzle-templates.js'
+import { dbMigrationHint, drizzleSchemaOption } from './drizzle-templates.js'
+import type { Manifest } from './manifest.js'
 import { LINE_WIDTH, toCamelCase } from './render.js'
 import type { Names } from './render-resource.js'
 import { signature } from './render-resource.js'
@@ -16,11 +17,13 @@ export type Db = PgDatabase<PgQueryResultHKT>
 export const db: Db = drizzle(postgres(getConfig().databaseUrl))
 `
 
-export const postgresDrizzleConfigFile = () => `import { defineConfig } from 'drizzle-kit'
+export const postgresDrizzleConfigFile = (
+  manifest: Manifest,
+) => `import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './src/modules/*/adapters/outbound/*.schema.ts',
+  schema: ${drizzleSchemaOption(manifest)},
   out: './drizzle',
   dbCredentials: {
     url: process.env.DATABASE_URL ?? '${DEFAULT_POSTGRES_URL}',

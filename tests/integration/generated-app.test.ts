@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { versions } from '../../packages/cli/src/versions.js'
 import { runCli } from '../helpers/run-cli.js'
 import { exerciseAuth } from './auth-fixture.js'
+import { exerciseBetterAuth } from './better-auth-fixture.js'
 import { exerciseWorkos } from './workos-fixture.js'
 
 const run = promisify(execFile)
@@ -726,6 +727,121 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
         expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(204)
         expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(404)
         expect(await (await fetch(`${base}/products`)).json()).toEqual([])
+      } finally {
+        await stopDev(dev)
+      }
+    })
+  },
+)
+
+describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
+  'generated app with better-auth on drizzle-d1 (integration)',
+  () => {
+    let root: string | undefined
+    let app: string
+    let dev: Dev | undefined
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'kivo-better-auth-d1-test-'))
+      const created = await runCli(
+        ['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'],
+        { cwd: root },
+      )
+      expect(created.code).toBe(0)
+      app = join(root, 'my-api')
+      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    }, 300_000)
+
+    afterAll(async () => {
+      await stopDev(dev)
+      if (root) await rm(root, { recursive: true, force: true })
+    })
+
+    it('signs up and in under wrangler dev, answers 401 then 200 on a protected resource', {
+      timeout: 420_000,
+    }, async () => {
+      for (const args of [
+        ['add', 'config', '--provider', 'zod'],
+        ['add', 'db', '--provider', 'drizzle-d1'],
+        ['add', 'auth', '--provider', 'better-auth'],
+        ['g', 'resource', 'notes', '--crud', '--protected'],
+      ]) {
+        const result = await runCli(['kivo', ...args], { cwd: app })
+        expect(result.code, result.stderr).toBe(0)
+      }
+      await run(
+        'npm',
+        [
+          'install',
+          '--no-audit',
+          '--no-fund',
+          `better-auth@${versions.betterAuth}`,
+          `drizzle-orm@${versions.drizzleOrm}`,
+        ],
+        { cwd: app, env },
+      )
+      await run(
+        'npm',
+        [
+          'install',
+          '--no-audit',
+          '--no-fund',
+          '-D',
+          `drizzle-kit@${versions.drizzleKit}`,
+          `miniflare@${versions.miniflare}`,
+        ],
+        { cwd: app, env },
+      )
+      const wranglerPath = join(app, 'wrangler.jsonc')
+      const wranglerConfig = JSON.parse(await readFile(wranglerPath, 'utf8'))
+      wranglerConfig.compatibility_flags = ['nodejs_compat']
+      wranglerConfig.d1_databases = [
+        {
+          binding: 'DB',
+          database_name: 'my-api',
+          database_id: '00000000-0000-0000-0000-000000000000',
+          migrations_dir: 'drizzle',
+        },
+      ]
+      await writeFile(wranglerPath, `${JSON.stringify(wranglerConfig, null, 2)}\n`)
+      await run('npm', ['run', 'cf-typegen'], { cwd: app, env })
+
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch((error) => {
+        throw new Error(`${error.stdout}${error.stderr}`)
+      })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+
+      await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
+      const [migration] = (await readdir(join(app, 'drizzle'))).filter((name) =>
+        name.endsWith('.sql'),
+      )
+      const sql = await readFile(join(app, 'drizzle', migration as string), 'utf8')
+      for (const table of ['user', 'session', 'account', 'verification']) {
+        expect(sql).toContain(`CREATE TABLE \`${table}\``)
+      }
+      const wrangler = join(app, 'node_modules', '.bin', 'wrangler')
+      await run(wrangler, ['d1', 'migrations', 'apply', 'DB', '--local'], { cwd: app, env })
+
+      const port = await freePort()
+      dev = startDev(
+        wrangler,
+        [
+          'dev',
+          '--ip',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--inspector-port',
+          String(await freePort()),
+        ],
+        app,
+      )
+      try {
+        const base = `http://127.0.0.1:${port}`
+        await waitForHealth(`${base}/health`, dev, 60_000)
+        await exerciseBetterAuth(base)
       } finally {
         await stopDev(dev)
       }

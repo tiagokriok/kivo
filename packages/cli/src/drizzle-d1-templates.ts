@@ -1,3 +1,5 @@
+import { drizzleSchemaOption } from './drizzle-templates.js'
+import type { Manifest } from './manifest.js'
 import { toCamelCase } from './render.js'
 import type { Names } from './render-resource.js'
 import { signature } from './render-resource.js'
@@ -66,11 +68,13 @@ export async function createTestDb(schema: Record<string, unknown>) {
 }
 `
 
-export const d1DrizzleConfigFile = () => `import { defineConfig } from 'drizzle-kit'
+export const d1DrizzleConfigFile = (
+  manifest: Manifest,
+) => `import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
   dialect: 'sqlite',
-  schema: './src/modules/*/adapters/outbound/*.schema.ts',
+  schema: ${drizzleSchemaOption(manifest)},
   out: './drizzle',
 })
 `
