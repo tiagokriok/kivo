@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { capabilities } from './capabilities.js'
-import { DB_REQUIRED_HINT, dbMigrationHint, dbRemoveHint } from './drizzle-templates.js'
+import { d1MigrationHint } from './drizzle-d1-templates.js'
+import { dbMigrationHint, dbRemoveHint, dbRequiredHint } from './drizzle-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
@@ -402,7 +403,8 @@ export async function generateResource(
   }
   assertNoFactoryCollision(manifest, name)
   const resource = resolveResource(manifest, name, input)
-  if (resource.adapter === 'db' && !manifest.capabilities.db) throw new UsageError(DB_REQUIRED_HINT)
+  if (resource.adapter === 'db' && !manifest.capabilities.db)
+    throw new UsageError(dbRequiredHint(manifest.runtime))
   if (resource.protected && !manifest.capabilities.auth) {
     throw new UsageError('--protected requires auth. Run: kivo add auth')
   }
@@ -417,6 +419,8 @@ export async function generateResource(
     io,
   )
   const message = resource.validation === 'zod' ? await hint(root, 'zod') : null
-  const hints = resource.adapter === 'db' ? [dbMigrationHint] : []
+  const migrationHint =
+    manifest.capabilities.db?.provider === 'drizzle-d1' ? d1MigrationHint : dbMigrationHint
+  const hints = resource.adapter === 'db' ? [migrationHint] : []
   return { changes, ...(message ? { message } : {}), ...(hints.length > 0 ? { hints } : {}) }
 }

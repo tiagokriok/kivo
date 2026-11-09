@@ -608,3 +608,118 @@ describe('openapi', () => {
     await run(wrangler, ['deploy', '--dry-run', '--outdir', outdir], { cwd: app, env })
   })
 })
+
+describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
+  'generated app with drizzle-d1 (integration)',
+  () => {
+    let root: string | undefined
+    let app: string
+    let dev: Dev | undefined
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'kivo-d1-test-'))
+      const created = await runCli(
+        ['create-kivo', 'my-api', '--yes', '--skip-install', '--skip-git'],
+        { cwd: root },
+      )
+      expect(created.code).toBe(0)
+      app = join(root, 'my-api')
+      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    }, 300_000)
+
+    afterAll(async () => {
+      await stopDev(dev)
+      if (root) await rm(root, { recursive: true, force: true })
+    })
+
+    it('adds db, generates a d1 resource, passes its tests against local D1 and serves CRUD', {
+      timeout: 420_000,
+    }, async () => {
+      for (const args of [
+        ['add', 'config', '--provider', 'zod'],
+        ['add', 'db', '--provider', 'drizzle-d1'],
+        ['g', 'resource', 'products', '--entity', 'product', '--crud', '--adapter', 'db'],
+      ]) {
+        const result = await runCli(['kivo', ...args], { cwd: app })
+        expect(result.code, result.stderr).toBe(0)
+      }
+      await run(
+        'npm',
+        ['install', '--no-audit', '--no-fund', `drizzle-orm@${versions.drizzleOrm}`],
+        { cwd: app, env },
+      )
+      await run(
+        'npm',
+        [
+          'install',
+          '--no-audit',
+          '--no-fund',
+          '-D',
+          `drizzle-kit@${versions.drizzleKit}`,
+          `miniflare@${versions.miniflare}`,
+        ],
+        { cwd: app, env },
+      )
+      const wranglerPath = join(app, 'wrangler.jsonc')
+      const wranglerConfig = JSON.parse(await readFile(wranglerPath, 'utf8'))
+      wranglerConfig.d1_databases = [
+        {
+          binding: 'DB',
+          database_name: 'my-api',
+          database_id: '00000000-0000-0000-0000-000000000000',
+          migrations_dir: 'drizzle',
+        },
+      ]
+      await writeFile(wranglerPath, `${JSON.stringify(wranglerConfig, null, 2)}\n`)
+      await run('npm', ['run', 'cf-typegen'], { cwd: app, env })
+
+      await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
+      await run('npm', ['run', 'typecheck'], { cwd: app, env })
+      const tested = await run('npm', ['test'], { cwd: app, env })
+      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).toContain('27 passed')
+
+      await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
+      const wrangler = join(app, 'node_modules', '.bin', 'wrangler')
+      await run(wrangler, ['d1', 'migrations', 'apply', 'DB', '--local'], { cwd: app, env })
+
+      const port = await freePort()
+      dev = startDev(
+        wrangler,
+        [
+          'dev',
+          '--ip',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--inspector-port',
+          String(await freePort()),
+        ],
+        app,
+      )
+      try {
+        const base = `http://127.0.0.1:${port}`
+        await waitForHealth(`${base}/health`, dev, 60_000)
+        const send = (path: string, method: string, body?: unknown) =>
+          fetch(`${base}${path}`, {
+            method,
+            headers: { 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+        const created = await send('/products', 'POST', { name: 'first' })
+        expect(created.status).toBe(201)
+        const item = (await created.json()) as { id: string; name: string }
+        expect(item).toEqual({ id: expect.any(String), name: 'first' })
+        expect(await (await fetch(`${base}/products/${item.id}`)).json()).toEqual(item)
+        expect(await (await fetch(`${base}/products`)).json()).toEqual([item])
+        const updated = await send(`/products/${item.id}`, 'PATCH', { name: 'renamed' })
+        expect(await updated.json()).toEqual({ id: item.id, name: 'renamed' })
+        expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(204)
+        expect((await send(`/products/${item.id}`, 'DELETE')).status).toBe(404)
+        expect(await (await fetch(`${base}/products`)).json()).toEqual([])
+      } finally {
+        await stopDev(dev)
+      }
+    })
+  },
+)

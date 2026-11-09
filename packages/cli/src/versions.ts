@@ -16,6 +16,7 @@ export const versions = {
   pino: '10.4.0',
   drizzleOrm: '0.45.4',
   drizzleKit: '0.31.11',
+  miniflare: '4.20260730.0',
   betterSqlite3: '13.0.3',
   typesBetterSqlite3: '9.6.0',
   postgres: '4.1.0',

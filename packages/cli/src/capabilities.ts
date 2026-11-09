@@ -10,6 +10,14 @@ import {
   requireAuthFile,
 } from './auth-templates.js'
 import {
+  d1ClientFile,
+  d1ConfigMapping,
+  d1ConfigSchema,
+  d1DrizzleConfigFile,
+  d1ProviderHints,
+  d1TestFile,
+} from './drizzle-d1-templates.js'
+import {
   postgresClientFile,
   postgresConfigMapping,
   postgresConfigRefine,
@@ -116,13 +124,19 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: rateLimitSchema(node),
       mapping: rateLimitMapping(node),
     },
-    installed.db?.provider === 'drizzle-postgres'
-      ? {
-          schema: postgresConfigSchema(),
-          mapping: postgresConfigMapping(),
-          refine: postgresConfigRefine(),
-        }
-      : installed.db && { schema: dbConfigSchema(), mapping: dbConfigMapping() },
+    installed.db?.provider === 'drizzle-postgres' && {
+      schema: postgresConfigSchema(),
+      mapping: postgresConfigMapping(),
+      refine: postgresConfigRefine(),
+    },
+    installed.db?.provider === 'drizzle-sqlite' && {
+      schema: dbConfigSchema(),
+      mapping: dbConfigMapping(),
+    },
+    installed.db?.provider === 'drizzle-d1' && {
+      schema: d1ConfigSchema(),
+      mapping: d1ConfigMapping(),
+    },
     installed.auth?.provider === 'clerk' && {
       schema: clerkConfigSchema(),
       mapping: clerkConfigMapping(),
@@ -347,6 +361,18 @@ export const capabilities: CapabilityRegistry = {
   },
   db: {
     providers: {
+      'drizzle-d1': {
+        runtimes: ['cloudflare-workers'],
+        dependencies: [`drizzle-orm@${versions.drizzleOrm}`],
+        devDependencies: [`drizzle-kit@${versions.drizzleKit}`, `miniflare@${versions.miniflare}`],
+        hints: d1ProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [DB_CLIENT_PATH]: d1ClientFile(),
+          [DRIZZLE_CONFIG_PATH]: d1DrizzleConfigFile(),
+          [DB_TEST_PATH]: d1TestFile(),
+        }),
+      },
       'drizzle-sqlite': {
         runtimes: ['node'],
         dependencies: [

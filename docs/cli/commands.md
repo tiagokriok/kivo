@@ -100,7 +100,7 @@ kivo add db --provider drizzle-sqlite
 kivo g resource products --crud --adapter db
 ```
 
-Needs the `db` capability (node only), otherwise exit `2` with `Run: kivo add db --provider drizzle-sqlite`. Replaces the in-memory adapter with a Drizzle one:
+Needs the `db` capability, otherwise exit `2` with `Run: kivo add db --provider drizzle-sqlite` (node) or `drizzle-d1` (workers). Replaces the in-memory adapter with a Drizzle one:
 
 ```text
 adapters/outbound/<entity>.schema.ts                       sqliteTable for the module
@@ -198,6 +198,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `logger` | `console`, `pino` | `console`: workers, node. `pino`: node only | Shared `Logger` port, JSON adapter and request-logging middleware. `console` runs on both runtimes. See below. |
 | `db` | `drizzle-sqlite` | node only | Needs `config`. Drizzle ORM on `better-sqlite3`. Managed `src/shared/db/client.ts` (shared `db` handle created at module load from `DATABASE_URL`) and `drizzle.config.ts`. See below. |
 | `db` | `drizzle-postgres` | node only | Needs `config`. Drizzle ORM on `postgres` (postgres.js). `DATABASE_URL` is a `postgres://` or `postgresql://` URL, required when `APP_ENV=production`. Generated resource tests run on PGlite (`@electric-sql/pglite`, no Docker). `drizzle.config.ts` uses the `postgresql` dialect; migrations via `drizzle-kit generate` then `migrate`. Adding it over `drizzle-sqlite` swaps through the plan. |
+| `db` | `drizzle-d1` | workers only | Needs `config`. Drizzle ORM on Cloudflare D1. Managed `src/shared/db/client.ts` (`createDb(env)` builds the handle per request from the binding named by `D1_BINDING`, default `DB`) and `drizzle.config.ts`. See below. |
 | `auth` | `clerk` | workers, node | Requires `config`. Sets `c.get('user')` (`AuthUser | null`) from a verified Clerk session token. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
@@ -216,9 +217,11 @@ Providers can declare requirements: other capabilities and/or a validation setti
 
 `kivo add db --provider drizzle-sqlite` (node only, requires `config`) generates `src/shared/db/client.ts`, which exports `db` (`drizzle(new Database(path))`) and its `Db` type, and `drizzle.config.ts` (schema glob `./src/modules/*/adapters/outbound/*.schema.ts`, migrations in `./drizzle`). `src/config.ts` gains `DATABASE_URL` as `databaseUrl`: a file path, `file:<path>` or `:memory:`, default `file:./data.db`. Blank counts as unset. Other URL schemes (`postgres://`) fail at boot like any config error. Modules use `db` through the adapter they build at module scope, so `resolve(env)` in controllers is unchanged.
 
+`kivo add db --provider drizzle-d1` (workers only, requires `config`) generates `src/shared/db/client.ts` with `createDb(env)` (`drizzle(env[binding])` from `drizzle-orm/d1`, built per request because Workers bindings only exist on `env`), `drizzle.config.ts` and a miniflare-backed `src/shared/db/test-db.ts`. `src/config.ts` gains `D1_BINDING` as `d1Binding` (default `DB`), and there is no `DATABASE_URL`. Resource modules with `--adapter db` build the repository inside `resolve(env)`. The hint prints the `wrangler.jsonc` entry (`"d1_databases": [{ "binding": "DB", "database_name": ..., "database_id": ..., "migrations_dir": "drizzle" }]`) and `wrangler d1 create`. After a schema change run `drizzle-kit generate` then `wrangler d1 migrations apply <database_name> --local` (or `--remote`). Adapter tests run against a local D1 (`miniflare`, dev dependency). `set runtime node` with `drizzle-d1` warns and suggests `drizzle-sqlite`.
+
 Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module.
 
-Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts (run `db:migrate` before dev), and for projects created before this version add `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm` to `.gitignore` and `!drizzle` to `files.includes` in `biome.json` (new starters already have both). Under pnpm the hint also adds `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }` for the native build. `remove module` on a db resource hints that its drizzle migrations stay in `./drizzle`. `set runtime cloudflare-workers` with `db` installed exits `2` (no alternative provider) unless `--force`.
+Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts (run `db:migrate` before dev), and for projects created before this version add `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm` to `.gitignore` and `!drizzle` to `files.includes` in `biome.json` (new starters already have both). Under pnpm the hint also adds `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }` for the native build. `remove module` on a db resource hints that its drizzle migrations stay in `./drizzle`. `set runtime cloudflare-workers` with `drizzle-sqlite` installed warns and suggests `drizzle-d1`.
 
 ### auth
 

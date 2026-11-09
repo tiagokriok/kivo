@@ -306,26 +306,14 @@ describe('kivo remove module with db', () => {
 })
 
 describe('kivo set runtime with db', () => {
-  it('blocks when the provider has no alternative on the target runtime', async () => {
+  it('warns and suggests drizzle-d1 when moving to workers', async () => {
     const root = await withDb()
 
     const result = await kivo(root, 'set', 'runtime', 'cloudflare-workers')
 
-    expect(result.code).toBe(2)
-    expect(result.stderr).toContain(
-      'db provider "drizzle-sqlite" does not support cloudflare-workers',
-    )
-    expect((await readManifest(root)).runtime).toBe('node')
-  })
-
-  it('goes ahead with --force and keeps the warning', async () => {
-    const root = await withDb()
-
-    const result = await kivo(root, 'set', 'runtime', 'cloudflare-workers', '--force', '--yes')
-
     expect(result.code, result.stderr).toBe(0)
     expect(result.stderr).toContain(
-      'warning: db provider "drizzle-sqlite" does not support cloudflare-workers',
+      'warning: db provider "drizzle-sqlite" does not support cloudflare-workers. Switch with: kivo add db --provider drizzle-d1',
     )
     expect((await readManifest(root)).runtime).toBe('cloudflare-workers')
   })
