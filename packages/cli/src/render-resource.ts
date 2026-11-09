@@ -1,3 +1,4 @@
+import { postgresAdapterFile, postgresSchemaFile } from './drizzle-postgres-templates.js'
 import { dbAdapterFile, dbAdapterTestFile, dbSchemaFile } from './drizzle-templates.js'
 import type { Manifest } from './manifest.js'
 import { LINE_WIDTH, toCamelCase, toPascalCase } from './render.js'
@@ -849,11 +850,27 @@ export function resourceFilePaths(module: string, resource: ResourceConfig): str
   )
 }
 
+type DbResourceTemplates = {
+  schema: (module: string) => string
+  adapter: (n: Names, crud: boolean) => string
+}
+
+const sqliteResourceTemplates: DbResourceTemplates = {
+  schema: dbSchemaFile,
+  adapter: dbAdapterFile,
+}
+
+const dbResourceTemplates: Record<string, DbResourceTemplates> = {
+  'drizzle-postgres': { schema: postgresSchemaFile, adapter: postgresAdapterFile },
+}
+
 export function renderResourceFiles(manifest: Manifest, module: string): Record<string, string> {
   const resource = manifest.modules[module]?.resource
   if (!resource) return {}
   const { n, ...paths } = resourcePaths(module, resource)
   const { crud, validation } = resource
+  const dbTemplates =
+    dbResourceTemplates[manifest.capabilities.db?.provider ?? ''] ?? sqliteResourceTemplates
   const openapi = manifest.capabilities.openapi !== undefined
   const files: Record<string, string> = {
     [paths.module]: renderModule(n, { crud, adapter: resource.adapter, openapi }),
@@ -861,7 +878,8 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
     [paths.port]: renderPort(n, crud),
     [paths.list]: renderUseCase(n, n.listUseCase, '()', 'list()'),
     [paths.get]: renderUseCase(n, n.getUseCase, '(id: string)', 'getById(id)'),
-    [paths.adapter]: resource.adapter === 'db' ? dbAdapterFile(n, crud) : renderAdapter(n, crud),
+    [paths.adapter]:
+      resource.adapter === 'db' ? dbTemplates.adapter(n, crud) : renderAdapter(n, crud),
     [paths.controller]: openapi
       ? renderOpenApiController(n, crud, { guarded: resource.protected })
       : renderController(n, validation, crud, resource.protected),
@@ -877,7 +895,7 @@ export function renderResourceFiles(manifest: Manifest, module: string): Record<
     files[paths.delete] = renderUseCase(n, n.deleteUseCase, '(id: string)', 'remove(id)')
   }
   if (resource.adapter === 'db') {
-    files[paths.schema] = dbSchemaFile(module)
+    files[paths.schema] = dbTemplates.schema(module)
     if (resource.tests) files[paths.adapterTest] = dbAdapterTestFile(n, crud)
   }
   if (resource.tests) {

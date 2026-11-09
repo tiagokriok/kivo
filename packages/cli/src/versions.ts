@@ -18,6 +18,8 @@ export const versions = {
   drizzleKit: '0.31.11',
   betterSqlite3: '13.0.3',
   typesBetterSqlite3: '9.6.0',
+  postgres: '4.1.0',
+  pglite: '0.5.15',
   clerkHono: '0.1.98',
 } as const
 
