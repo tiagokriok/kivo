@@ -377,3 +377,33 @@ describe('openapi guarded registry', () => {
     }
   })
 })
+
+describe('openapi security for every auth provider', () => {
+  const dbFor = { 'cloudflare-workers': 'drizzle-d1', node: 'drizzle-sqlite' } as const
+  const cases = Object.keys(capabilities.auth?.providers ?? {}).flatMap((provider) =>
+    (['cloudflare-workers', 'node'] as const).map((runtime) => ({ provider, runtime })),
+  )
+
+  it.each(cases)(
+    '$provider on $runtime declares bearer on the protected controller and registry',
+    async ({ provider, runtime }) => {
+      const root = await makeProject('--runtime', runtime)
+      const steps = [
+        ['add', 'config', '--provider', 'zod'],
+        ...(provider === 'better-auth' ? [['add', 'db', '--provider', dbFor[runtime]]] : []),
+        ['add', 'auth', '--provider', provider],
+        ['add', 'openapi', '--provider', 'zod-openapi'],
+        ['g', 'resource', 'notes', '--crud', '--protected'],
+      ]
+      for (const step of steps) {
+        const result = await kivo(root, ...step)
+        expect(result.code, result.stderr).toBe(0)
+      }
+
+      expect(await read(root, controller('notes'))).toContain('security: [{ bearer: [] }]')
+      expect(await read(root, REGISTRY)).toContain('registerComponent')
+      expect(await read(root, OPENAPI)).toContain('bearerScheme')
+    },
+    60_000,
+  )
+})
