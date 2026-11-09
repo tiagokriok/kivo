@@ -2,7 +2,6 @@ import type { Manifest } from './manifest.js'
 
 export const BETTER_AUTH_PATH = 'src/shared/auth/better-auth.middleware.ts'
 export const BETTER_AUTH_SCHEMA_PATH = 'src/shared/auth/auth.schema.ts'
-export const BETTER_AUTH_DEV_SECRET = 'kivo-dev-only-secret-do-not-use-in-production'
 export const BETTER_AUTH_BASE_PATH = '/api/auth/*'
 
 export const usesBetterAuth = (manifest: Manifest) =>
@@ -91,7 +90,7 @@ export const betterAuthConfigRefine = () => `
   })`
 
 export const betterAuthConfigMapping = () => `
-    betterAuthSecret: env.BETTER_AUTH_SECRET ?? '${BETTER_AUTH_DEV_SECRET}',
+    betterAuthSecret: env.BETTER_AUTH_SECRET ?? [crypto.randomUUID(), crypto.randomUUID()].join(''),
     betterAuthUrl: env.BETTER_AUTH_URL,`
 
 export const betterAuthMigrationHint = (manifest: Manifest) =>
