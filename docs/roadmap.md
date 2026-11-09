@@ -29,11 +29,13 @@
 6. `cors` (`hono`) and `rate-limit` (`memory`, `Retry-After`, `TRUST_PROXY` on node) middleware. With `config` installed, rate-limit reads `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` and `TRUST_PROXY` from env (#47)
 7. End-to-end integration on Workers and Node with every capability: install, typecheck, Biome, tests, boot and `/health`, invalid env, CORS, 429, log shape
 
-## v0.3: data and auth
+## v0.3: data, auth and openapi (shipped)
 
-- `db`: Drizzle SQLite on node with `g resource --adapter db` replacing the in-memory adapter (#54). Postgres on node via `drizzle-postgres` (#56). D1 on workers via `drizzle-d1` (#55). Next: Prisma.
-- `auth`: better-auth, Clerk, WorkOS. All shipped (#58, #59, #60): `AuthUser` in context, `requireAuth` guard, `g resource --protected`. better-auth is self-hosted on top of `db` (email and password)
-- `openapi`: `@hono/zod-openapi` (#61: shipped, `zod-openapi` provider)
+- `db`: `drizzle-sqlite`, `drizzle-postgres` and `prisma` on node, `drizzle-d1` on workers, with `g resource --adapter db` replacing the in-memory adapter (#54, #55, #56, #57)
+- `auth`: better-auth, Clerk, WorkOS (#58, #59, #60): `AuthUser` in context, `requireAuth` guard, `g resource --protected`. better-auth is self-hosted on top of `db` (email and password)
+- `openapi`: `@hono/zod-openapi` with the `zod-openapi` provider (#61): `/openapi.json`, Swagger UI at `/docs`, bearer security scheme on protected routes
+- `set runtime` warns about db and auth providers that do not support the target runtime
+- End-to-end integration on Workers (`drizzle-d1`) and Node (`drizzle-sqlite`) with every v0.2 capability, better-auth, openapi and a protected db resource (#62)
 
 ## v0.4: async infrastructure
 

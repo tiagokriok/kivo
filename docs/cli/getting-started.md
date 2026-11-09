@@ -43,6 +43,17 @@ pnpm typecheck && pnpm test
 
 Each capability generates code you own under `src/shared/` and registers middleware in `src/middleware.generated.ts`. Env such as `CORS_ORIGINS`, `RATE_LIMIT_MAX` and `APP_ENV` is validated by `src/config.ts`. See [`add`](commands.md#add).
 
+### Data, auth and API docs
+
+```bash
+kivo add db --provider drizzle-d1          # workers (node: drizzle-sqlite | drizzle-postgres | prisma)
+kivo add auth --provider better-auth       # or clerk | workos, better-auth needs db
+kivo add openapi --provider zod-openapi    # /openapi.json and Swagger UI at /docs
+kivo g resource notes --crud --adapter db --protected
+```
+
+`--adapter db` generates a database repository for the resource, `--protected` puts its routes behind `requireAuth` (documented with a bearer security scheme when `openapi` is installed). Kivo prints hints for dependencies, config and migrations and never runs them. See [`add`](commands.md#add), [`--adapter db`](commands.md#--adapter-db) and [`--protected`](commands.md#--protected).
+
 To target Node, run `kivo create my-api --runtime node`, or switch later with `kivo set runtime node` and apply the printed hints. `logger --provider pino` is node only.
 
 ## 5. Build by hand
