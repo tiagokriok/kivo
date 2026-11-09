@@ -6,6 +6,7 @@ import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import { forceEdited, type PlannedChange, planChanges, planDeletes } from './plan.js'
+import { prismaMigrationHint, prismaRemoveHint } from './prisma-templates.js'
 import { applyPlan, readIfExists } from './project.js'
 import {
   adapterFilePath,
@@ -186,7 +187,8 @@ export async function removeModule(
     io,
   )
   const dropped = manifest.modules[name]?.resource?.adapter === 'db'
-  return { changes, hints: dropped ? [dbRemoveHint(name)] : [] }
+  const prisma = manifest.capabilities.db?.provider === 'prisma'
+  return { changes, hints: dropped ? [(prisma ? prismaRemoveHint : dbRemoveHint)(name)] : [] }
 }
 
 export function parseTarget(
@@ -409,7 +411,10 @@ export async function generateResource(
     throw new UsageError('--protected requires auth. Run: kivo add auth')
   }
   assertResourceValidation(manifest, resource, io)
-  const targets = [...resourceFilePaths(name, resource), REGISTRY_PATH]
+  const targets = [
+    ...resourceFilePaths(name, resource, manifest.capabilities.db?.provider),
+    REGISTRY_PATH,
+  ]
   const { changes } = await applyGenerated(
     root,
     manifest,
@@ -420,7 +425,11 @@ export async function generateResource(
   )
   const message = resource.validation === 'zod' ? await hint(root, 'zod') : null
   const migrationHint =
-    manifest.capabilities.db?.provider === 'drizzle-d1' ? d1MigrationHint : dbMigrationHint
+    manifest.capabilities.db?.provider === 'drizzle-d1'
+      ? d1MigrationHint
+      : manifest.capabilities.db?.provider === 'prisma'
+        ? prismaMigrationHint
+        : dbMigrationHint
   const hints = resource.adapter === 'db' ? [migrationHint] : []
   return { changes, ...(message ? { message } : {}), ...(hints.length > 0 ? { hints } : {}) }
 }

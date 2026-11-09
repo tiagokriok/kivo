@@ -14,7 +14,7 @@ import { applyGenerated, type GenerateOptions } from './generate.js'
 import { type CliIo, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
-import { hashContents } from './render.js'
+import { addResource, hashContents } from './render.js'
 import { installHint } from './set.js'
 import { detectPackageManager } from './verify.js'
 
@@ -106,6 +106,14 @@ function checkRequirements(
   }
 }
 
+function renameDbResources(manifest: Manifest): Manifest {
+  return Object.entries(manifest.modules).reduce(
+    (acc, [module, entry]) =>
+      entry.resource?.adapter === 'db' ? addResource(acc, module, entry.resource) : acc,
+    manifest,
+  )
+}
+
 async function wiringHint(root: string): Promise<string | null> {
   const app = await readIfExists(join(root, 'src/app.ts'))
   if (app === null || app.includes('middleware.generated')) return null
@@ -157,17 +165,18 @@ export async function addCapability(
     )
   }
   checkRequirements(manifest, name, provider, io.capabilities)
+  const current = manifest.capabilities[name]?.provider
   const hints = [
     await installHint(root, provider.dependencies),
     ...(provider.devDependencies ? [await installHint(root, provider.devDependencies, true)] : []),
     await wiringHint(root),
   ].filter((hint): hint is string => hint !== null)
   hints.push(...(provider.hints?.(await detectPackageManager(root)) ?? []))
-  const current = manifest.capabilities[name]?.provider
-  const next: Manifest = {
+  const swapped: Manifest = {
     ...manifest,
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
   }
+  const next = name === 'db' && current !== providerName ? renameDbResources(swapped) : swapped
   const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]
   const adopted = await adoptStarterEnv(root, manifest, next, io)
   const { changes } = await applyGenerated(

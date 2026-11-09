@@ -100,7 +100,7 @@ kivo add db --provider drizzle-sqlite
 kivo g resource products --crud --adapter db
 ```
 
-Needs the `db` capability, otherwise exit `2` with `Run: kivo add db --provider drizzle-sqlite` (node) or `drizzle-d1` (workers). Replaces the in-memory adapter with a Drizzle one:
+Needs the `db` capability, otherwise exit `2` with `Run: kivo add db --provider drizzle-sqlite` (node) or `drizzle-d1` (workers). Replaces the in-memory adapter with a Drizzle one (with `--provider prisma` see [db --provider prisma](#db---provider-prisma)):
 
 ```text
 adapters/outbound/<entity>.schema.ts                       sqliteTable for the module
@@ -199,6 +199,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `db` | `drizzle-sqlite` | node only | Needs `config`. Drizzle ORM on `better-sqlite3`. Managed `src/shared/db/client.ts` (shared `db` handle created at module load from `DATABASE_URL`) and `drizzle.config.ts`. See below. |
 | `db` | `drizzle-postgres` | node only | Needs `config`. Drizzle ORM on `postgres` (postgres.js). `DATABASE_URL` is a `postgres://` or `postgresql://` URL, required when `APP_ENV=production`. Generated resource tests run on PGlite (`@electric-sql/pglite`, no Docker). `drizzle.config.ts` uses the `postgresql` dialect; migrations via `drizzle-kit generate` then `migrate`. Adding it over `drizzle-sqlite` swaps through the plan. |
 | `db` | `drizzle-d1` | workers only | Needs `config`. Drizzle ORM on Cloudflare D1. Managed `src/shared/db/client.ts` (`createDb(env)` builds the handle per request from the binding named by `D1_BINDING`, default `DB`) and `drizzle.config.ts`. See below. |
+| `db` | `prisma` | node only | Needs `config`. Prisma 7 on SQLite through `@prisma/adapter-better-sqlite3`. Managed `prisma/schema.prisma`, `prisma.config.ts` and `src/shared/db/client.ts`. See below. |
 | `auth` | `clerk` | workers, node | Requires `config`. Sets `c.get('user')` (`AuthUser | null`) from a verified Clerk session token. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
@@ -222,6 +223,15 @@ Providers can declare requirements: other capabilities and/or a validation setti
 Why `better-sqlite3`: Drizzle 0.45 has no driver for Node's built-in `node:sqlite`, and `better-sqlite3` is Drizzle's standard synchronous Node driver. It is a native module.
 
 Kivo prints hints and never runs them: install `drizzle-orm` and `better-sqlite3` (and `drizzle-kit`, `@types/better-sqlite3` as dev), add the `db:generate` and `db:migrate` scripts (run `db:migrate` before dev), and for projects created before this version add `*.db`, `*.db-journal`, `*.db-wal`, `*.db-shm` to `.gitignore` and `!drizzle` to `files.includes` in `biome.json` (new starters already have both). Under pnpm the hint also adds `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }` for the native build. `remove module` on a db resource hints that its drizzle migrations stay in `./drizzle`. `set runtime cloudflare-workers` with `drizzle-sqlite` installed warns and suggests `drizzle-d1`.
+
+#### db --provider prisma
+
+`kivo add db --provider prisma` (node only, requires `config`, Prisma 7 with the `prisma-client` generator) generates `prisma/schema.prisma`, `prisma.config.ts` (schema path and `DATABASE_URL` for the CLI), `src/shared/db/client.ts` (exports `db`, a `PrismaClient` on `PrismaBetterSqlite3`, and the `Db` type) and `src/shared/db/test-db.ts`. The client is generated to `src/shared/db/generated/prisma`. `DATABASE_URL` is the same as for Drizzle (a `file:` URL or path).
+
+- `prisma/schema.prisma` is managed: one `model` per resource using `--adapter db` (`id String @id`, `name String`, `@@map("<module>")`), re-rendered through the plan when such a resource is generated or removed. Editing it (to add fields) is expected: the next generate reports a conflict (exit `3`), so add new models by hand or use `--force` after saving your changes.
+- `g resource --adapter db` generates `prisma-<name>-repository.adapter.ts` and its test, and no per-module schema file. The adapter test creates an in-memory SQLite from the schema (`prisma migrate diff`), so it needs `prisma generate` first (managed `src/shared/db/test-db.ts`).
+- Hints (never run): install `@prisma/client` and `@prisma/adapter-better-sqlite3` (and `prisma` as dev), add `"db:generate": "prisma generate"` and `"db:migrate": "prisma migrate dev"` (`prisma migrate deploy` in production), run `db:generate` after install and schema changes, and add `src/shared/db/generated` to `.gitignore` and `!src/shared/db/generated` to `files.includes` in `biome.json`.
+- Swapping the db provider (`kivo add db --provider ...`) re-renders every `--adapter db` resource through the plan: adapters, tests, schemas and wiring are replaced or deleted, edited files conflict (exit `3`). `remove module` on a prisma resource hints that its migrations stay in `prisma/migrations`.
 
 ### auth
 
