@@ -6,7 +6,7 @@ The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases,
 npx @tiagokriok/kivo g resource products --crud
 ```
 
-Commands: `create <name>` (same as `create-kivo`, with `--runtime <cloudflare-workers|node>`), `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`, `set runtime <cloudflare-workers|node>`, `add <capability> --provider <name>` (`cors`, `config`, `logger` with `console` or `pino` on node only, `auth` with `clerk`, `rate-limit`, `db` with `drizzle-sqlite` or `drizzle-postgres` on node only, `drizzle-d1` on workers only, `openapi`). Flags: `--dry-run --verify --force --yes --json --help`.
+Commands: `create <name>` (same as `create-kivo`, with `--runtime <cloudflare-workers|node>`), `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`, `set runtime <cloudflare-workers|node>`, `add <capability> --provider <name>` (`cors`, `config`, `logger` with `console` or `pino` on node only, `auth` with `clerk` or `workos`, `rate-limit`, `db` with `drizzle-sqlite` or `drizzle-postgres` on node only, `drizzle-d1` on workers only, `openapi`). Flags: `--dry-run --verify --force --yes --json --help`.
 
 Requires Node >= 22 and a `.kivo/manifest.json` in the project.
 

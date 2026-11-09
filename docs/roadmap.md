@@ -32,7 +32,7 @@
 ## v0.3: data and auth
 
 - `db`: Drizzle SQLite on node with `g resource --adapter db` replacing the in-memory adapter (#54). Postgres on node via `drizzle-postgres` (#56). D1 on workers via `drizzle-d1` (#55). Next: Prisma.
-- `auth`: better-auth, Clerk, WorkOS. Clerk shipped (#58): `AuthUser` in context, `requireAuth` guard, `g resource --protected`
+- `auth`: better-auth, Clerk, WorkOS. Clerk and WorkOS shipped (#58, #59): `AuthUser` in context, `requireAuth` guard, `g resource --protected`
 - `openapi`: `@hono/zod-openapi` (#61: shipped, `zod-openapi` provider)
 
 ## v0.4: async infrastructure
