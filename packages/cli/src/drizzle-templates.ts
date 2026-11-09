@@ -1,3 +1,4 @@
+import { BETTER_AUTH_SCHEMA_PATH, usesBetterAuth } from './better-auth-templates.js'
 import type { Manifest } from './manifest.js'
 import { LINE_WIDTH, toCamelCase } from './render.js'
 import type { Names } from './render-resource.js'
@@ -7,6 +8,13 @@ export const DB_CLIENT_PATH = 'src/shared/db/client.ts'
 export const DRIZZLE_CONFIG_PATH = 'drizzle.config.ts'
 export const DB_TEST_PATH = 'src/shared/db/test-db.ts'
 export const DEFAULT_DATABASE_URL = 'file:./data.db'
+
+const RESOURCE_SCHEMA_GLOB = './src/modules/*/adapters/outbound/*.schema.ts'
+
+export const drizzleSchemaOption = (manifest: Manifest) =>
+  usesBetterAuth(manifest)
+    ? `['${RESOURCE_SCHEMA_GLOB}', './${BETTER_AUTH_SCHEMA_PATH}']`
+    : `'${RESOURCE_SCHEMA_GLOB}'`
 
 export const dbClientFile = () => `import Database from 'better-sqlite3'
 import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3'
@@ -19,11 +27,11 @@ export type Db = BetterSQLite3Database
 export const db: Db = drizzle(new Database(databasePath(getConfig().databaseUrl)))
 `
 
-export const drizzleConfigFile = () => `import { defineConfig } from 'drizzle-kit'
+export const drizzleConfigFile = (manifest: Manifest) => `import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
   dialect: 'sqlite',
-  schema: './src/modules/*/adapters/outbound/*.schema.ts',
+  schema: ${drizzleSchemaOption(manifest)},
   out: './drizzle',
   dbCredentials: { url: process.env.DATABASE_URL ?? '${DEFAULT_DATABASE_URL}' },
 })

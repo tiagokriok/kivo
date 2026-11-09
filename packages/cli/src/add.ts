@@ -171,10 +171,13 @@ export async function addCapability(
     ...(provider.devDependencies ? [await installHint(root, provider.devDependencies, true)] : []),
     await wiringHint(root),
   ].filter((hint): hint is string => hint !== null)
-  hints.push(...(provider.hints?.(await detectPackageManager(root)) ?? []))
   const swapped: Manifest = {
     ...manifest,
     capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
+  }
+  hints.push(...(provider.hints?.(await detectPackageManager(root), swapped) ?? []))
+  if (current && current !== providerName) {
+    hints.push(...(capability.providers[current]?.removalHints ?? []))
   }
   const next = name === 'db' && current !== providerName ? renameDbResources(swapped) : swapped
   const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]

@@ -24,6 +24,7 @@ export const versions = {
   clerkHono: '0.1.98',
   prisma: '7.10.1',
   jose: '6.2.15',
+  betterAuth: '1.7.13',
 } as const
 
 export const compatibilityDate = '2026-11-01'
