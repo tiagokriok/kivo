@@ -174,7 +174,7 @@ Files Kivo writes once are never touched: `package.json`, `tsconfig.json`, `biom
 - `tsconfig.json` `compilerOptions.types` and `include`, `biome.json` `files.includes`, `.gitignore`.
 - to `node`: delete `worker-configuration.d.ts`. To `cloudflare-workers`: run `<pm> run cf-typegen` after updating scripts and installing.
 
-Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`) produce a `warning:` on stderr and a `warnings` array in `--json`. Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`. Switching to `node` also warns when `wrangler.jsonc` has bindings or vars (`kv_namespaces`, `d1_databases`, `vars`, ...), since `--force` deletes the file.
+Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`, db `drizzle-d1` on `node`, or db `drizzle-sqlite`, `drizzle-postgres` and `prisma` on `cloudflare-workers`) produce a `warning:` on stderr and a `warnings` array in `--json`. Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`. Switching to `node` also warns when `wrangler.jsonc` has bindings or vars (`kv_namespaces`, `d1_databases`, `vars`, ...), since `--force` deletes the file.
 
 ## add
 
@@ -211,6 +211,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 - Resource controllers and modules (`kivo g resource`, with or without `--crud`) re-render through the plan as `OpenAPIHono` + `createRoute` routes with the same paths, statuses and Zod schemas. `400` (invalid request) and `404` (not found) responses are documented. A hand-edited controller or module is a conflict (exit `3`), `--force` overwrites after confirmation. Resources generated later use the same form. Non-resource modules and controllers are unchanged.
 - `src/modules.generated.ts` becomes an `OpenAPIHono` that also mounts `.doc('/openapi.json', openApiDocument)` and `.get('/docs', docsHandler)`, so `src/app.ts` needs no change.
 - `src/openapi.generated.ts` (managed): `openApiDocument` takes `info.title` and `info.version` from `package.json` `name` and `version`, `docsHandler` is `swaggerUI({ url: '/openapi.json' })`.
+- Protected resources (`--protected`) declare `security: [{ bearer: [] }]` on every operation, document a `401` response and register an HTTP `bearer` security scheme in `components.securitySchemes`. Unprotected resources have neither. Same for every auth provider.
 - `hc<AppType>` still infers every route. Requests are validated by the same Zod schemas (invalid input answers `400`).
 - Requires `validation: zod` (exit `2` with `Run: kivo set validation zod`), and `kivo set validation none` is refused while it is installed.
 

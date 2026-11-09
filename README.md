@@ -25,6 +25,10 @@ pnpm dlx @tiagokriok/kivo add config --provider zod
 pnpm dlx @tiagokriok/kivo add cors --provider hono
 pnpm dlx @tiagokriok/kivo add logger --provider console
 pnpm dlx @tiagokriok/kivo add rate-limit --provider memory
+pnpm dlx @tiagokriok/kivo add db --provider drizzle-d1           # node: drizzle-sqlite | drizzle-postgres | prisma
+pnpm dlx @tiagokriok/kivo add auth --provider better-auth        # or clerk | workos
+pnpm dlx @tiagokriok/kivo add openapi --provider zod-openapi     # /openapi.json and /docs
+pnpm dlx @tiagokriok/kivo g resource notes --crud --adapter db --protected
 pnpm test
 ```
 
