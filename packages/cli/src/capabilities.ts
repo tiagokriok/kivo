@@ -10,6 +10,15 @@ import {
   requireAuthFile,
 } from './auth-templates.js'
 import {
+  postgresClientFile,
+  postgresConfigMapping,
+  postgresConfigRefine,
+  postgresConfigSchema,
+  postgresDrizzleConfigFile,
+  postgresProviderHints,
+  postgresTestFile,
+} from './drizzle-postgres-templates.js'
+import {
   DB_CLIENT_PATH,
   DB_TEST_PATH,
   DRIZZLE_CONFIG_PATH,
@@ -107,7 +116,13 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: rateLimitSchema(node),
       mapping: rateLimitMapping(node),
     },
-    installed.db && { schema: dbConfigSchema(), mapping: dbConfigMapping() },
+    installed.db?.provider === 'drizzle-postgres'
+      ? {
+          schema: postgresConfigSchema(),
+          mapping: postgresConfigMapping(),
+          refine: postgresConfigRefine(),
+        }
+      : installed.db && { schema: dbConfigSchema(), mapping: dbConfigMapping() },
     installed.auth?.provider === 'clerk' && {
       schema: clerkConfigSchema(),
       mapping: clerkConfigMapping(),
@@ -348,6 +363,21 @@ export const capabilities: CapabilityRegistry = {
           [DB_CLIENT_PATH]: dbClientFile(),
           [DRIZZLE_CONFIG_PATH]: drizzleConfigFile(),
           [DB_TEST_PATH]: dbTestFile(),
+        }),
+      },
+      'drizzle-postgres': {
+        runtimes: ['node'],
+        dependencies: [`drizzle-orm@${versions.drizzleOrm}`, `postgres@${versions.postgres}`],
+        devDependencies: [
+          `drizzle-kit@${versions.drizzleKit}`,
+          `@electric-sql/pglite@${versions.pglite}`,
+        ],
+        hints: postgresProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [DB_CLIENT_PATH]: postgresClientFile(),
+          [DRIZZLE_CONFIG_PATH]: postgresDrizzleConfigFile(),
+          [DB_TEST_PATH]: postgresTestFile(),
         }),
       },
     },

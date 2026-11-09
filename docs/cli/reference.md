@@ -127,6 +127,7 @@ kivo add cors --provider hono
 kivo add logger --provider console
 kivo add rate-limit --provider memory
 kivo add db --provider drizzle-sqlite   # node only
+kivo add db --provider drizzle-postgres # node only
 ```
 
 ```text
