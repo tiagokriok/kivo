@@ -69,6 +69,13 @@ import {
   rateLimitPort,
 } from './rate-limit-templates.js'
 import { versions } from './versions.js'
+import {
+  WORKOS_AUTH_PATH,
+  workosAuthFile,
+  workosConfigMapping,
+  workosConfigRefine,
+  workosConfigSchema,
+} from './workos-templates.js'
 
 export type Runtime = Manifest['runtime']
 
@@ -150,6 +157,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: clerkConfigSchema(),
       mapping: clerkConfigMapping(),
       refine: clerkConfigRefine(),
+    },
+    installed.auth?.provider === 'workos' && {
+      schema: workosConfigSchema(),
+      mapping: workosConfigMapping(),
+      refine: workosConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -325,6 +337,21 @@ export const capabilities: CapabilityRegistry = {
           [AUTH_USER_PATH]: authUserFile(),
           [REQUIRE_AUTH_PATH]: requireAuthFile(),
           [CLERK_AUTH_PATH]: clerkAuthFile(manifest),
+          [ENV_PATH]: renderEnv(manifest),
+        }),
+      },
+      workos: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`jose@${versions.jose}`],
+        requires: { capabilities: ['config'] },
+        middleware: {
+          imports: ["import { workosAuth } from './shared/auth/workos-auth.middleware'"],
+          call: 'workosAuth',
+        },
+        files: (manifest) => ({
+          [AUTH_USER_PATH]: authUserFile(),
+          [REQUIRE_AUTH_PATH]: requireAuthFile(),
+          [WORKOS_AUTH_PATH]: workosAuthFile(manifest),
           [ENV_PATH]: renderEnv(manifest),
         }),
       },

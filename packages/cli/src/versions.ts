@@ -23,6 +23,7 @@ export const versions = {
   pglite: '0.5.15',
   clerkHono: '0.1.98',
   prisma: '7.10.1',
+  jose: '6.2.15',
 } as const
 
 export const compatibilityDate = '2026-11-01'
