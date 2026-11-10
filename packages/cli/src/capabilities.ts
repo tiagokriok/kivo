@@ -72,6 +72,15 @@ import {
   PINO_LOGGER_ADAPTER_PATH,
   pinoLoggerAdapterFile,
 } from './logger-templates.js'
+import {
+  MAIL_PORT_PATH,
+  mailConfigMapping,
+  mailConfigRefine,
+  mailConfigSchema,
+  mailPort,
+  RESEND_MAIL_ADAPTER_PATH,
+  resendMailAdapter,
+} from './mail-templates.js'
 import type { Manifest } from './manifest.js'
 import { hasProtectedResource, OPENAPI_PATH, openApiFile } from './openapi-templates.js'
 import {
@@ -192,6 +201,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: workosConfigSchema(),
       mapping: workosConfigMapping(),
       refine: workosConfigRefine(),
+    },
+    installed.mail?.provider === 'resend' && {
+      schema: mailConfigSchema(),
+      mapping: mailConfigMapping(),
+      refine: mailConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -523,6 +537,19 @@ export const capabilities: CapabilityRegistry = {
           [MEMORY_CACHE_ADAPTER_PATH]: memoryCacheAdapter(),
           [CACHE_CLIENT_PATH]: cacheClientFile(),
           [MEMORY_CACHE_TEST_PATH]: memoryCacheTestFile(),
+        }),
+      },
+    },
+  },
+  mail: {
+    providers: {
+      resend: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [],
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          [MAIL_PORT_PATH]: mailPort(),
+          [RESEND_MAIL_ADAPTER_PATH]: resendMailAdapter(manifest),
         }),
       },
     },

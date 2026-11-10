@@ -133,6 +133,7 @@ kivo add db --provider drizzle-postgres # node only
 kivo add db --provider drizzle-d1       # workers only
 kivo add db --provider prisma           # node only
 kivo add auth --provider better-auth    # needs config and db
+kivo add mail --provider resend         # needs config
 ```
 
 ```text

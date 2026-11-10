@@ -204,6 +204,17 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `cache` | `memory` | workers, node | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values) and a bounded in-process adapter. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
+| `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
+
+### mail
+
+`kivo add mail --provider resend` (needs `config`, both runtimes, no extra package) generates `src/shared/ports/mail.port.ts` (`Mailer`: `send({ to, subject, html?, text?, from?, replyTo? }) => Promise<{ id }>`, plus `MailError`) and `src/shared/adapters/resend-mail.adapter.ts`. `config` gains `RESEND_API_KEY` and `MAIL_FROM` (both required with `APP_ENV=production`) (`resendApiKey`, `mailFrom`).
+
+- `createMailer(env)` builds the mailer from config (`createMailer()` on node reads `process.env`, on workers pass the request `env`). `MAIL_FROM` is the default sender, a message may override it with `from`. Without both keys (development, test) it still builds, and `send` throws `MailError` `not_configured`. In production the config refine fails at boot.
+- `to` is one address or a non-empty list. A message needs `html` or `text`, else `MailError` `invalid_message` before any request.
+- Calls `POST https://api.resend.com/emails` with plain `fetch`. Resend errors surface as `MailError` with `code` (Resend's error `name`, e.g. `validation_error`), `message` and HTTP `status`. Network failures are `network_error`, a response without `id` is `invalid_response`.
+- Tests stub `fetch`: `createMailer(env, { fetch })`, or replace `globalThis.fetch`.
+- Other providers (`smtp`) implement the same `Mailer` port.
 
 ### openapi
 
