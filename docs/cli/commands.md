@@ -205,6 +205,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `cache` | `memory` | workers, node | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values) and a bounded in-process adapter. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
+| `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
 
 ### mail
 
@@ -226,6 +227,23 @@ Providers can declare requirements: other capabilities and/or a validation setti
 - Protected resources (`--protected`) declare `security: [{ bearer: [] }]` on every operation, document a `401` response and register an HTTP `bearer` security scheme in `components.securitySchemes`. Unprotected resources have neither. Same for every auth provider.
 - `hc<AppType>` still infers every route. Requests are validated by the same Zod schemas (invalid input answers `400`).
 - Requires `validation: zod` (exit `2` with `Run: kivo set validation zod`), and `kivo set validation none` is refused while it is installed.
+
+### storage
+
+`kivo add storage --provider s3` (needs `config`, both runtimes) generates, all managed:
+
+- `src/shared/ports/storage.port.ts`: `Storage` with `put(key, body, { contentType?, contentLength? })`, `get(key)` (a `{ body, contentType?, size? }` with a `ReadableStream` body, or `null` when missing), `delete(key)` (idempotent) and `signedUrl(key, { method?: 'GET' | 'PUT', expiresInSeconds? })` (default `GET`, 3600 seconds, 1 to 604800). Bodies are web standards: `ReadableStream<Uint8Array>` or `ArrayBuffer` in, `ReadableStream<Uint8Array>` out. The same file exports `storageKeySchema`, so other providers validate keys alike.
+- `src/shared/adapters/s3-storage.adapter.ts`: `createStorage(env)` reads `getConfig(env)` and throws a clear error when the bucket or keys are unset. `createS3Storage({ endpoint?, region, bucket, accessKeyId, secretAccessKey, fetch?, now? })` is the pure factory (inject `fetch` and a clock in tests). Requests are SigV4-signed with `aws4fetch` (pinned, install it with your package manager) and sent with `fetch`. Modules reach it through `createStorage(env)` (workers: the bindings or `resolve(env)`; node: `createStorage()` reads `process.env`).
+- `src/shared/adapters/s3-storage.adapter.test.ts`: offline tests against an in-memory fake S3 stubbed through `fetch`, with a pinned clock.
+
+Behavior:
+
+- Keys are passed through and percent-encoded per path segment. A key is rejected (`Invalid storage key`, before any request) when empty, over 1024 bytes, containing control characters or backslashes, starting or ending with `/`, or with an empty, `.` or `..` segment.
+- With `S3_ENDPOINT` the bucket goes in the path (`<endpoint>/<bucket>/<key>`, path-style: R2, MinIO). Without it the adapter uses `https://<bucket>.s3.<region>.amazonaws.com/<key>`.
+- `put(key, stream, { contentLength })` streams the body without buffering (`Content-Length` set, `x-amz-content-sha256: UNSIGNED-PAYLOAD`, so `aws4fetch` does not hash it). A stream without `contentLength` is buffered and throws `Storage put "<key>" body exceeds <n> bytes` beyond `maxBufferBytes` (option of `createS3Storage`, default 10 MiB). `ArrayBuffer` bodies are sent as is. Large client uploads can also go straight to the bucket with `signedUrl(key, { method: 'PUT' })`.
+- `get` answers `null` on `404`, any other failure throws `Storage <action> "<key>" failed with status <n>` without echoing the response body. No retries.
+- `config` gains `S3_ENDPOINT` (URL, optional), `S3_REGION` (default `us-east-1`, use `auto` for R2), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (`s3Endpoint`, `s3Region`, `s3Bucket`, `s3AccessKeyId`, `s3SecretAccessKey`). Bucket and both keys are required with `APP_ENV=production`. On Workers store the secret with `wrangler secret put S3_SECRET_ACCESS_KEY`.
+- Browser uploads through a presigned `PUT` need a CORS rule on the bucket.
 
 ### db
 

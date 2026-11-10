@@ -134,6 +134,7 @@ kivo add db --provider drizzle-d1       # workers only
 kivo add db --provider prisma           # node only
 kivo add auth --provider better-auth    # needs config and db
 kivo add mail --provider resend         # needs config
+kivo add storage --provider s3          # needs config
 ```
 
 ```text
@@ -175,11 +176,13 @@ demo/
 │       ├── ports/
 │       │   ├── cache.port.ts
 │       │   ├── logger.port.ts
-│       │   └── rate-limit.port.ts
+│       │   ├── rate-limit.port.ts
+│       │   └── storage.port.ts            kivo add storage
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
-│       │   └── memory-rate-limit.adapter.ts
+│       │   ├── memory-rate-limit.adapter.ts
+│       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
 │       └── middleware/
