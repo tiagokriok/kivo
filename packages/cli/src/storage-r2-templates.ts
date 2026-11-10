@@ -112,7 +112,11 @@ export function createR2Storage(bucket: R2Bucket, options: R2StorageOptions = {}
   }
 }
 
+const storages = new WeakMap<object, Storage>()
+
 export function createStorage(env: object): Storage {
+  const cached = storages.get(env)
+  if (cached) return cached
   const { r2Binding } = getConfig(env)
   const bucket = r2Schema.safeParse((env as Record<string, unknown>)[r2Binding])
   if (!bucket.success) {
@@ -120,7 +124,9 @@ export function createStorage(env: object): Storage {
       \`R2 binding "\${r2Binding}" not found. Declare it under r2_buckets in wrangler.jsonc\`,
     )
   }
-  return createR2Storage(bucket.data)
+  const storage = createR2Storage(bucket.data)
+  storages.set(env, storage)
+  return storage
 }
 `
 
@@ -224,6 +230,12 @@ describe('r2 storage', () => {
     await storage.put('custom.txt', text('y'))
 
     expect(await new Response((await storage.get('custom.txt'))?.body).text()).toBe('y')
+  })
+
+  it('returns the same instance for the same env', () => {
+    const env = { [BINDING]: bucket }
+
+    expect(createStorage(env)).toBe(createStorage(env))
   })
 
   it('refuses to build without the binding', () => {
