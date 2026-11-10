@@ -84,6 +84,13 @@ import {
   pinoLoggerAdapterFile,
 } from './logger-templates.js'
 import {
+  SMTP_MAIL_ADAPTER_PATH,
+  smtpConfigMapping,
+  smtpConfigRefine,
+  smtpConfigSchema,
+  smtpMailAdapter,
+} from './mail-smtp-templates.js'
+import {
   MAIL_PORT_PATH,
   mailConfigMapping,
   mailConfigRefine,
@@ -229,6 +236,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: mailConfigSchema(),
       mapping: mailConfigMapping(),
       refine: mailConfigRefine(),
+    },
+    installed.mail?.provider === 'smtp' && {
+      schema: smtpConfigSchema(),
+      mapping: smtpConfigMapping(),
+      refine: smtpConfigRefine(),
     },
     installed.storage?.provider === 's3' && {
       schema: storageConfigSchema(),
@@ -594,6 +606,15 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [MAIL_PORT_PATH]: mailPort(),
           [RESEND_MAIL_ADAPTER_PATH]: resendMailAdapter(manifest),
+        }),
+      },
+      smtp: {
+        runtimes: ['node'],
+        dependencies: [`nodemailer@${versions.nodemailer}`],
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [MAIL_PORT_PATH]: mailPort(),
+          [SMTP_MAIL_ADAPTER_PATH]: smtpMailAdapter(),
         }),
       },
     },
