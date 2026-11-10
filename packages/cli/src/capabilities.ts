@@ -572,7 +572,6 @@ export function installedEntryHandlers(
   manifest: Manifest,
   registry: CapabilityRegistry = capabilities,
 ): EntryHandlerSnippet[] {
-  installedMiddleware(manifest, registry)
   return Object.entries(manifest.capabilities).flatMap(
     ([name, installed]) =>
       registry[name]?.providers[installed.provider]?.entryHandlers?.(manifest) ?? [],

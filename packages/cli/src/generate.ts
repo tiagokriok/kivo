@@ -85,17 +85,27 @@ function assertNoFactoryCollision(manifest: Manifest, name: string): void {
 async function adoptLegacyEntry(
   root: string,
   manifest: Manifest,
+  io: CliIo,
 ): Promise<{ manifest: Manifest; legacy: Record<string, string>; paths: string[] }> {
-  const unrecorded = hasEntryHandlers(manifest) && !(WORKERS_ENTRY_PATH in manifest.files)
-  if (!unrecorded || (await readIfExists(join(root, WORKERS_ENTRY_PATH))) === null) {
-    return { manifest, legacy: {}, paths: [] }
+  const none = { manifest, legacy: {}, paths: [] }
+  if (!hasEntryHandlers(manifest)) return none
+  const current = await readIfExists(join(root, WORKERS_ENTRY_PATH))
+  if (current === null) return none
+  const starter = { [WORKERS_ENTRY_PATH]: legacyWorkersEntryFile() }
+  const formatted = await formatRendered(await detectFormatter(root), root, starter, io)
+  const paths = [WORKERS_ENTRY_PATH, HANDLERS_PATH]
+  const recorded = manifest.files[WORKERS_ENTRY_PATH]
+  if (recorded !== undefined) {
+    const isLegacy = [legacyWorkersEntryFile(), formatted[WORKERS_ENTRY_PATH]].some(
+      (contents) => contents !== undefined && hashContents(contents) === recorded,
+    )
+    return isLegacy ? { manifest, legacy: {}, paths } : none
   }
-  const legacy = { [WORKERS_ENTRY_PATH]: hashContents(legacyWorkersEntryFile()) }
-  return {
-    manifest: { ...manifest, files: { ...manifest.files, ...legacy } },
-    legacy,
-    paths: [WORKERS_ENTRY_PATH, HANDLERS_PATH],
+  const unedited = current === legacyWorkersEntryFile() || current === formatted[WORKERS_ENTRY_PATH]
+  const legacy = {
+    [WORKERS_ENTRY_PATH]: hashContents(unedited ? current : legacyWorkersEntryFile()),
   }
+  return { manifest: { ...manifest, files: { ...manifest.files, ...legacy } }, legacy, paths }
 }
 
 type Applied = { changes: PlannedChange[]; softSkipped: string[] }
@@ -110,7 +120,7 @@ export async function applyGenerated(
   softPaths: string[] = [],
   extras: (manifest: Manifest) => Record<string, string> = () => ({}),
 ): Promise<Applied> {
-  const adopted = await adoptLegacyEntry(root, prev)
+  const adopted = await adoptLegacyEntry(root, prev, io)
   prev = adopted.manifest
   targets = [...targets, ...adopted.paths]
   withChange = { ...withChange, files: { ...adopted.legacy, ...withChange.files } }
