@@ -22,6 +22,16 @@ import {
   betterAuthSchemaFile,
 } from './better-auth-templates.js'
 import {
+  KV_CACHE_ADAPTER_PATH,
+  KV_CACHE_TEST_PATH,
+  kvCacheAdapter,
+  kvCacheClientFile,
+  kvCacheTestFile,
+  kvConfigMapping,
+  kvConfigSchema,
+  kvProviderHints,
+} from './cache-kv-templates.js'
+import {
   CACHE_CLIENT_PATH,
   CACHE_PORT_PATH,
   cacheClientFile,
@@ -224,6 +234,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: storageConfigSchema(),
       mapping: storageConfigMapping(),
       refine: storageConfigRefine(),
+    },
+    installed.cache?.provider === 'kv' && {
+      schema: kvConfigSchema(),
+      mapping: kvConfigMapping(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -555,6 +569,18 @@ export const capabilities: CapabilityRegistry = {
           [MEMORY_CACHE_ADAPTER_PATH]: memoryCacheAdapter(),
           [CACHE_CLIENT_PATH]: cacheClientFile(),
           [MEMORY_CACHE_TEST_PATH]: memoryCacheTestFile(),
+        }),
+      },
+      kv: {
+        runtimes: ['cloudflare-workers'],
+        dependencies: [],
+        hints: kvProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [CACHE_PORT_PATH]: cachePort(),
+          [KV_CACHE_ADAPTER_PATH]: kvCacheAdapter(),
+          [CACHE_CLIENT_PATH]: kvCacheClientFile(),
+          [KV_CACHE_TEST_PATH]: kvCacheTestFile(),
         }),
       },
     },
