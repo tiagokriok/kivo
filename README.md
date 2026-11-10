@@ -70,8 +70,8 @@ my-api/
 │   │       ├── inbound/products.controller.ts (+ test)
 │   │       └── outbound/in-memory-product-repository.adapter.ts
 │   └── shared/
-│       ├── ports/                 logger.port.ts, rate-limit.port.ts
-│       ├── adapters/              console-logger, memory-rate-limit
+│       ├── ports/                 cache.port.ts, logger.port.ts, rate-limit.port.ts
+│       ├── adapters/              console-logger, memory-cache, memory-rate-limit
 │       └── middleware/            cors, logger, rate-limit
 └── wrangler.jsonc, worker-configuration.d.ts, tsconfig.json, biome.json, vitest.config.ts, package.json
 ```

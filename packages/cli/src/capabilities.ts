@@ -22,6 +22,16 @@ import {
   betterAuthSchemaFile,
 } from './better-auth-templates.js'
 import {
+  CACHE_CLIENT_PATH,
+  CACHE_PORT_PATH,
+  cacheClientFile,
+  cachePort,
+  MEMORY_CACHE_ADAPTER_PATH,
+  MEMORY_CACHE_TEST_PATH,
+  memoryCacheAdapter,
+  memoryCacheTestFile,
+} from './cache-templates.js'
+import {
   d1ClientFile,
   d1ConfigMapping,
   d1ConfigSchema,
@@ -499,6 +509,20 @@ export const capabilities: CapabilityRegistry = {
           [PRISMA_CONFIG_PATH]: prismaConfigFile(),
           [PRISMA_SCHEMA_PATH]: prismaSchemaFile(manifest),
           [DB_TEST_PATH]: prismaTestFile(),
+        }),
+      },
+    },
+  },
+  cache: {
+    providers: {
+      memory: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [],
+        files: () => ({
+          [CACHE_PORT_PATH]: cachePort(),
+          [MEMORY_CACHE_ADAPTER_PATH]: memoryCacheAdapter(),
+          [CACHE_CLIENT_PATH]: cacheClientFile(),
+          [MEMORY_CACHE_TEST_PATH]: memoryCacheTestFile(),
         }),
       },
     },
