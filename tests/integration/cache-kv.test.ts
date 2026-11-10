@@ -61,8 +61,8 @@ describe('kv cache on local KV', () => {
     const cache = getCache({ KV_BINDING: 'OTHER', OTHER: other })
     await cache.set('k', 1)
 
-    expect(await other.get('k')).toContain('"v":1')
-    expect(await kv.get('k')).toBeNull()
+    expect(await createKvCache(other).get('k')).toBe(1)
+    expect(await createKvCache(kv).get('k')).toBeUndefined()
   })
 
   it('fails with a wrangler hint when the binding is missing', () => {
