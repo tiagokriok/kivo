@@ -3,8 +3,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
-import { z } from '../packages/cli/node_modules/zod/index.js'
+import { z } from 'zod'
 import { capabilities } from '../packages/cli/src/capabilities.js'
+import { listenerFiles } from '../packages/cli/src/events-templates.js'
 import type { Manifest } from '../packages/cli/src/manifest.js'
 import { renderManifestFiles } from '../packages/cli/src/render.js'
 import { runCli } from './helpers/run-cli.js'
@@ -75,16 +76,12 @@ describe('events capability', () => {
     expect(Object.keys(files)).not.toContain(REGISTRY)
   })
 
-  it('renders event, listener and listener test per manifest listener', () => {
+  it('does not own listener files in the capability render', () => {
     const files = renderManifestFiles(manifestFor('node', ['user-created']))
 
-    expect(Object.keys(files)).toEqual(
-      expect.arrayContaining([
-        'src/events/user-created.event.ts',
-        'src/listeners/user-created.listener.ts',
-        'src/listeners/user-created.listener.test.ts',
-      ]),
-    )
+    expect(Object.keys(files)).not.toContain('src/listeners/user-created.listener.ts')
+    expect(Object.keys(files)).not.toContain('src/events/user-created.event.ts')
+    expect(files[REGISTRY]).toContain('user-created')
   })
 
   it.each([
@@ -93,25 +90,27 @@ describe('events capability', () => {
     ['cloudflare-workers', ['user-created', 'user', 'order-paid-in-full']],
     ['node', ['user-created', 'user', 'order-paid-in-full']],
     ['node', ['order', 'user']],
-    ['node', ['a', 'a-1', 'a-b', 'a-b-c', 'a-bc', 'a1', 'a10', 'a2', 'ab']],
+    ['node', ['a', 'a-1', 'a-b', 'a-b-c', 'a-bc', 'a1', 'a10', 'a2', 'ab', 'a_b']],
+    ['node', ['a2', 'a10', 'a-b', 'a_b']],
   ] as const)(
     'rendered files are byte-identical to biome format: %s %j',
     async (runtime, events) => {
       const dir = await makeTempDir()
       await writeFile(join(dir, 'biome.json'), biomeConfig)
       const files = renderManifestFiles(manifestFor(runtime, [...events]))
+      const all: Record<string, string> = Object.assign(
+        {},
+        files,
+        ...events.map((event) => listenerFiles(event)),
+      )
       const paths = [
         ...STATIC_PATHS,
-        ...events.flatMap((event) => [
-          `src/events/${event}.event.ts`,
-          `src/listeners/${event}.listener.ts`,
-          `src/listeners/${event}.listener.test.ts`,
-        ]),
+        ...events.flatMap((event) => Object.keys(listenerFiles(event))),
       ]
       const written: string[] = []
       for (const [index, path] of paths.entries()) {
         const file = join(dir, `${index}.ts`)
-        await writeFile(file, files[path] as string)
+        await writeFile(file, all[path] as string)
         written.push(file)
       }
 
@@ -343,6 +342,27 @@ describe.each(['cloudflare-workers', 'node'] as const)('kivo add events (%s)', (
     const result = await kivo(root, 'g', 'listener', 'order-paid')
 
     expect(result.code).toBe(0)
+    expect(await readFile(path, 'utf8')).toBe(edited)
+  })
+
+  it('rerunning add events and set runtime keep an edited listener without conflict', async () => {
+    const root = await withEvents()
+    await kivo(root, 'g', 'listener', 'user-created')
+    const path = join(root, 'src/listeners/user-created.listener.ts')
+    const edited = `${await readFile(path, 'utf8')}\nexport const marker = 1\n`
+    await writeFile(path, edited)
+
+    const rerun = await kivo(root, 'add', 'events', '--provider', 'memory')
+    const swapped = await kivo(
+      root,
+      'set',
+      'runtime',
+      runtime === 'node' ? 'cloudflare-workers' : 'node',
+    )
+
+    expect(rerun.code).toBe(0)
+    expect(rerun.stdout).not.toContain('conflict')
+    expect(swapped.code).toBe(0)
     expect(await readFile(path, 'utf8')).toBe(edited)
   })
 

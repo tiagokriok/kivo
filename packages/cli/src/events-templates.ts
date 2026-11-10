@@ -193,11 +193,15 @@ import { createMemoryEventBus } from '../shared/adapters/memory-event-bus.adapte
 import { getEventBus } from '../shared/events/client'
 import { ${handler} } from './${event}.listener'
 
+vi.mock('./${event}.listener', () => ({ ${handler}: vi.fn() }))
+
 describe('${event} listener', () => {
-  it('is registered on the shared bus', async () => {
+  it('is registered on the shared bus and receives the payload', async () => {
     const bus = getEventBus()
 
-    await expect(bus.publish('${event}', { id: 'evt_1' })).resolves.toBeUndefined()
+    await bus.publish('${event}', { id: 'evt_1' })
+
+    expect(${handler}).toHaveBeenCalledExactlyOnceWith({ id: 'evt_1' })
   })
 
   it('rejects an invalid payload', async () => {
@@ -223,38 +227,20 @@ describe('${event} listener', () => {
 `
 }
 
-const importSortKey = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
-
-const charRank = (char: string) => (char === '.' ? 0 : char === '-' ? 1 : 2)
-
-const naturalCompare = (left: string, right: string) => {
-  const tokens = (value: string) => value.match(/\d+|./g) ?? []
-  const [a, b] = [tokens(left), tokens(right)]
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    const [x, y] = [a[index] as string, b[index] as string]
-    if (x === y) continue
-    const numeric = /^\d/.test(x) && /^\d/.test(y)
-    if (numeric) return Number(x) - Number(y)
-    const [rankX, rankY] = [charRank(x), charRank(y)]
-    if (rankX !== rankY) return rankX - rankY
-    const [lowerX, lowerY] = [x.toLowerCase(), y.toLowerCase()]
-    if (lowerX !== lowerY) return lowerX < lowerY ? -1 : 1
-  }
-  return a.length - b.length
-}
+const byBiomeOrder = (left: string, right: string) =>
+  `${left}_`.localeCompare(`${right}_`, 'en', { numeric: true })
 
 export const eventsRegistryFile = (listeners: Manifest['listeners']) => {
-  const events = [...new Set(listeners.map((listener) => listener.event))].sort()
+  const events = [...new Set(listeners.map((listener) => listener.event))].sort(byBiomeOrder)
   const imports = [
+    ...events.map(
+      (event) => `import { ${eventNames(event).schema} } from './events/${event}.event'`,
+    ),
+    ...events.map(
+      (event) => `import { ${eventNames(event).handler} } from './listeners/${event}.listener'`,
+    ),
     "import type { EventBus } from './shared/ports/event-bus.port'",
-    ...events.flatMap((event) => {
-      const { schema, handler } = eventNames(event)
-      return [
-        `import { ${schema} } from './events/${event}.event'`,
-        `import { ${handler} } from './listeners/${event}.listener'`,
-      ]
-    }),
-  ].sort((a, b) => naturalCompare(importSortKey(a), importSortKey(b)))
+  ]
   const entries = events.map((event) => `  ${eventKey(event)}: ${eventNames(event).schema},\n`)
   const object = events.length === 0 ? '{}' : `{\n${entries.join('')}}`
   const bus = events.length === 0 ? '_bus' : 'bus'
@@ -277,11 +263,10 @@ export const eventsFiles = (manifest: Manifest): Record<string, string> => ({
   [MEMORY_EVENT_BUS_TEST_PATH]: memoryEventBusTestFile(),
   [EVENT_BUS_CLIENT_PATH]: eventBusClientFile(),
   [EVENTS_REGISTRY_PATH]: eventsRegistryFile(manifest.listeners),
-  ...Object.fromEntries(
-    [...new Set(manifest.listeners.map((listener) => listener.event))].flatMap((event) => [
-      [eventFilePath(event), eventFile(event)],
-      [listenerFilePath(event), listenerFile(event)],
-      [listenerTestFilePath(event), listenerTestFile(event)],
-    ]),
-  ),
+})
+
+export const listenerFiles = (event: string): Record<string, string> => ({
+  [eventFilePath(event)]: eventFile(event),
+  [listenerFilePath(event)]: listenerFile(event),
+  [listenerTestFilePath(event)]: listenerTestFile(event),
 })
