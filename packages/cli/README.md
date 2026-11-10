@@ -8,6 +8,8 @@ npx @tiagokriok/kivo g resource products --crud
 
 Commands: `create <name>` (same as `create-kivo`, with `--runtime <cloudflare-workers|node>`), `generate` (`g`) `module | port | use-case | adapter | controller | resource`, `remove module`, `set validation`, `set runtime <cloudflare-workers|node>`, `add <capability> --provider <name>` (`cors`, `config`, `logger` with `console` or `pino` on node only, `auth` with `clerk`, `workos` or `better-auth` (needs `db`), `rate-limit`, `db` with `drizzle-sqlite`, `drizzle-postgres` or `prisma` on node only, `drizzle-d1` on workers only, `openapi` with `zod-openapi`). `g resource` takes `--adapter memory|db` and `--protected`. Flags: `--dry-run --verify --force --yes --json --help`.
 
+On `cloudflare-workers` the entry `src/index.ts` re-exports the managed `src/handlers.generated.ts` (`fetch`, plus `queue` and `scheduled` once capabilities need them). The manifest also records `jobs`, `schedules` and `listeners`.
+
 Requires Node >= 22 and a `.kivo/manifest.json` in the project.
 
 Docs: [Commands](../../docs/cli/commands.md), [Reference](../../docs/cli/reference.md), [repository README](../../README.md).

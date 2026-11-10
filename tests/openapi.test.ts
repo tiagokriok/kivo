@@ -50,6 +50,9 @@ const manifestWith = (
     modules: {},
     capabilities: { openapi: { provider: 'zod-openapi' } },
     files: {},
+    jobs: [],
+    schedules: [],
+    listeners: [],
   }
   return addResource(base, name, {
     entity,

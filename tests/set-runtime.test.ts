@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { capabilities } from '../packages/cli/src/capabilities.js'
@@ -173,6 +173,7 @@ describe('set runtime', () => {
     expect(result.stderr).toBe('')
     const body = jsonOf(result)
     expect(body.changes.map(({ type, path }) => `${type} ${path}`).sort()).toEqual([
+      'delete src/handlers.generated.ts',
       'delete wrangler.jsonc',
       'update src/env.ts',
       'update src/index.ts',
@@ -307,6 +308,11 @@ describe('set runtime', () => {
 
   it('adopts a starter file that only differs by formatting', async () => {
     const root = await makeProject()
+    const manifest = await manifestOf(root)
+    delete manifest.files['src/index.ts']
+    delete manifest.files['src/handlers.generated.ts']
+    await writeFile(join(root, '.kivo/manifest.json'), JSON.stringify(manifest))
+    await rm(join(root, 'src/handlers.generated.ts'))
     await writeFile(
       join(root, 'package.json'),
       JSON.stringify({ devDependencies: { '@biomejs/biome': '*' } }),

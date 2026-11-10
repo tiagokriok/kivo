@@ -275,6 +275,9 @@ describe('prisma templates', () => {
       modules: {},
       capabilities: { config: { provider: 'zod' }, db: { provider: 'prisma' } },
       files: {},
+      jobs: [],
+      schedules: [],
+      listeners: [],
     }
     return addResource(base, name, {
       entity,

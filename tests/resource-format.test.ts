@@ -46,6 +46,9 @@ function manifestWith(
     modules: {},
     capabilities: {},
     files: {},
+    jobs: [],
+    schedules: [],
+    listeners: [],
   }
   const resource = addResource(base, name, {
     entity,

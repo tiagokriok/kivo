@@ -302,6 +302,9 @@ describe('auth better-auth provider', () => {
         auth: { provider: 'better-auth' },
       },
       files: {},
+      jobs: [],
+      schedules: [],
+      listeners: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

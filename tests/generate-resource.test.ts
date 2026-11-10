@@ -75,7 +75,13 @@ describe('kivo g resource', () => {
       },
     })
     expect(Object.keys(manifest.files).sort()).toEqual(
-      [...withTests, 'src/modules.generated.ts', 'src/middleware.generated.ts'].sort(),
+      [
+        ...withTests,
+        'src/modules.generated.ts',
+        'src/middleware.generated.ts',
+        'src/handlers.generated.ts',
+        'src/index.ts',
+      ].sort(),
     )
   })
 
@@ -273,6 +279,8 @@ describe('kivo g resource', () => {
     const manifest = await readManifest(root)
     expect(manifest.modules).toEqual({})
     expect(Object.keys(manifest.files).sort()).toEqual([
+      'src/handlers.generated.ts',
+      'src/index.ts',
       'src/middleware.generated.ts',
       'src/modules.generated.ts',
     ])

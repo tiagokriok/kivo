@@ -309,6 +309,9 @@ describe('rendered auth files', () => {
     },
     capabilities: { config: { provider: 'zod' }, auth: { provider: 'clerk' } },
     files: {},
+    jobs: [],
+    schedules: [],
+    listeners: [],
   })
 
   const composed = (): Manifest => {

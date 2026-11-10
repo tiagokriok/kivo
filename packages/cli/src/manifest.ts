@@ -35,6 +35,9 @@ export const manifestSchema = z.object({
     )
     .default({}),
   files: z.record(z.string(), z.string()),
+  jobs: z.array(z.object({ name: z.string() })).default([]),
+  schedules: z.array(z.object({ name: z.string(), cron: z.string() })).default([]),
+  listeners: z.array(z.object({ name: z.string(), event: z.string() })).default([]),
 })
 
 export type Manifest = z.infer<typeof manifestSchema>

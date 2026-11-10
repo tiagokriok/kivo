@@ -76,6 +76,7 @@ Optional top-level keys, omitted when empty:
 
 - `modules`: inputs per module (ports, use cases with their `uses`, adapters with their `port`, controllers). `resource` appears only for `g resource` modules.
 - `capabilities`: installed capabilities by name, each with its `provider` and optional `options`. Optional in old manifests (defaults to `{}`).
+- `jobs`, `schedules`, `listeners`: generated jobs (`name`), scheduled tasks (`name`, `cron`) and event listeners (`name`, `event`). Empty by default, v0.3 manifests parse without them.
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -96,7 +97,7 @@ Per file, comparing disk with the manifest hash:
 - Any conflict aborts the run: nothing is written.
 - Apply is atomic: temp file plus rename per file, hashes re-checked right before writing (a concurrent change becomes a `changed during apply, retry` conflict), and any failure rolls back all files and the manifest.
 - Paths are checked against traversal, absolute paths and symlinks that resolve outside the project.
-- Kivo never edits files it did not generate. `src/app.ts`, `src/index.ts` and `src/env.ts` are yours.
+- Kivo never edits files it did not generate. `src/app.ts` and `src/env.ts` are yours. On `cloudflare-workers`, `src/index.ts` and `src/handlers.generated.ts` are managed: the entry re-exports `handlers`, which holds `fetch` plus the `queue` and `scheduled` handlers contributed by installed capabilities (only `fetch` until async capabilities exist). v0.3 projects get both through the next plan; an edited `src/index.ts` is a conflict. On `node`, `src/index.ts` is yours.
 - `--force` needs a TTY or `--yes`. It cannot override unmanaged files.
 
 ## Formatter detection
@@ -139,6 +140,7 @@ demo/
 │   └── manifest.json                      source of truth, file hashes
 ├── src/
 │   ├── index.ts                           runtime entry (Workers or Node)
+│   ├── handlers.generated.ts              managed Workers handlers (fetch, queue, scheduled)
 │   ├── env.ts                             env type (runtime-specific)
 │   ├── app.ts                             Hono app, /health, mounts modules
 │   ├── app.test.ts

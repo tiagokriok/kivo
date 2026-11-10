@@ -158,6 +158,9 @@ describe('auth workos provider', () => {
       modules: {},
       capabilities: { config: { provider: 'zod' }, auth: { provider: 'workos' } },
       files: {},
+      jobs: [],
+      schedules: [],
+      listeners: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []
