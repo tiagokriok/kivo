@@ -85,10 +85,12 @@ import {
 } from './logger-templates.js'
 import {
   SMTP_MAIL_ADAPTER_PATH,
+  SMTP_MAIL_TEST_PATH,
   smtpConfigMapping,
   smtpConfigRefine,
   smtpConfigSchema,
   smtpMailAdapter,
+  smtpMailTestFile,
 } from './mail-smtp-templates.js'
 import {
   MAIL_PORT_PATH,
@@ -615,6 +617,7 @@ export const capabilities: CapabilityRegistry = {
         files: () => ({
           [MAIL_PORT_PATH]: mailPort(),
           [SMTP_MAIL_ADAPTER_PATH]: smtpMailAdapter(),
+          [SMTP_MAIL_TEST_PATH]: smtpMailTestFile(),
         }),
       },
     },
