@@ -138,6 +138,7 @@ kivo add auth --provider better-auth    # needs config and db
 kivo add mail --provider resend         # needs config
 kivo add mail --provider smtp           # node only, needs config
 kivo add storage --provider s3          # needs config
+kivo add storage --provider r2-binding  # workers only, needs config
 kivo add events --provider memory
 ```
 
@@ -194,7 +195,7 @@ demo/
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
 │       │   ├── memory-event-bus.adapter.ts (+ .test.ts) kivo add events
 │       │   ├── memory-rate-limit.adapter.ts
-│       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage
+│       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding)
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
 │       ├── events/

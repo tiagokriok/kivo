@@ -121,6 +121,15 @@ import {
   rateLimitPort,
 } from './rate-limit-templates.js'
 import {
+  R2_STORAGE_ADAPTER_PATH,
+  R2_STORAGE_TEST_PATH,
+  r2ConfigMapping,
+  r2ConfigSchema,
+  r2ProviderHints,
+  r2StorageAdapter,
+  r2StorageTestFile,
+} from './storage-r2-templates.js'
+import {
   S3_STORAGE_ADAPTER_PATH,
   S3_STORAGE_TEST_PATH,
   STORAGE_PORT_PATH,
@@ -252,6 +261,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
     installed.cache?.provider === 'kv' && {
       schema: kvConfigSchema(),
       mapping: kvConfigMapping(),
+    },
+    installed.storage?.provider === 'r2-binding' && {
+      schema: r2ConfigSchema(),
+      mapping: r2ConfigMapping(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -633,6 +646,18 @@ export const capabilities: CapabilityRegistry = {
           [STORAGE_PORT_PATH]: storagePort(),
           [S3_STORAGE_ADAPTER_PATH]: s3StorageAdapter(manifest),
           [S3_STORAGE_TEST_PATH]: s3StorageTestFile(),
+        }),
+      },
+      'r2-binding': {
+        runtimes: ['cloudflare-workers'],
+        dependencies: [],
+        devDependencies: [`miniflare@${versions.miniflare}`],
+        hints: r2ProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [STORAGE_PORT_PATH]: storagePort(),
+          [R2_STORAGE_ADAPTER_PATH]: r2StorageAdapter(),
+          [R2_STORAGE_TEST_PATH]: r2StorageTestFile(),
         }),
       },
     },
