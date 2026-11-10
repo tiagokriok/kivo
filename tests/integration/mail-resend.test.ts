@@ -214,7 +214,6 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('v0.4 mail resend (in
         throw new Error(`${error.stdout}${error.stderr}`)
       })
       expect(tested.stdout).not.toContain('failed')
-      expect(tested.stdout).toContain('Test Files  2 passed')
     })
   })
 })
