@@ -61,6 +61,7 @@ import {
 } from './drizzle-templates.js'
 import type { EntryHandlerSnippet } from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
+import { eventsFiles } from './events-templates.js'
 import { UsageError } from './io.js'
 import {
   consoleLoggerAdapterFile,
@@ -583,6 +584,15 @@ export const capabilities: CapabilityRegistry = {
           [S3_STORAGE_ADAPTER_PATH]: s3StorageAdapter(manifest),
           [S3_STORAGE_TEST_PATH]: s3StorageTestFile(),
         }),
+      },
+    },
+  },
+  events: {
+    providers: {
+      memory: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`zod@${versions.zod}`],
+        files: eventsFiles,
       },
     },
   },

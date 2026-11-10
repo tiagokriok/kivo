@@ -66,6 +66,21 @@ kivo g controller users
 
 Creates `adapters/inbound/users.controller.ts` and wires it into `users.module.ts`. If you edited the module file, Kivo leaves it alone (`skip ... edited, wire manually`) and prints the import and route snippet to add. For a resource module this is a no-op (it already has a controller).
 
+## generate listener
+
+```bash
+kivo g listener user-created
+```
+
+Needs the `events` capability (`kivo add events --provider memory`), otherwise exits `2` with that hint. The event name is lowercase letters, digits and `-`, starting with a letter (invalid or extra arguments: exit `2`). Two events that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/events/user-created.event.ts`: the Zod payload schema `userCreatedEvent` (starts as `{ id: z.string() }`, edit it) and `UserCreatedPayload`.
+- `src/listeners/user-created.listener.ts`: `handleUserCreated(payload)`, an empty handler for you to fill.
+- `src/listeners/user-created.listener.test.ts`: publish/subscribe, invalid payload and listener isolation tests.
+- Updates the managed `src/events.generated.ts` (the events map and `registerListeners`).
+
+The listener is recorded in the manifest as `listeners: [{ name, event }]`. Rerunning is a no-op. Edited files are never overwritten by generating another listener.
+
 ## generate resource
 
 ```bash
@@ -203,6 +218,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `auth` | `clerk`, `workos`, `better-auth` | workers, node | Requires `config` (`better-auth` also requires `db`). Sets `c.get('user')` (`AuthUser | null`) from a verified Clerk session token, a WorkOS access token (JWT) or a self-hosted better-auth session. See below. |
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `cache` | `memory` | workers, node | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values) and a bounded in-process adapter. See below. |
+| `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
@@ -244,6 +260,23 @@ Behavior:
 - `get` answers `null` on `404`, any other failure throws `Storage <action> "<key>" failed with status <n>` without echoing the response body. No retries.
 - `config` gains `S3_ENDPOINT` (URL, optional), `S3_REGION` (default `us-east-1`, use `auto` for R2), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (`s3Endpoint`, `s3Region`, `s3Bucket`, `s3AccessKeyId`, `s3SecretAccessKey`). Bucket and both keys are required with `APP_ENV=production`. On Workers store the secret with `wrangler secret put S3_SECRET_ACCESS_KEY`.
 - Browser uploads through a presigned `PUT` need a CORS rule on the bucket.
+
+### events
+
+`kivo add events --provider memory` (both runtimes, adds `zod` if missing, no config fields) generates, all managed:
+
+- `src/shared/ports/event-bus.port.ts`: `EventBus<E>` with `publish(event, payload) => Promise<void>` and `subscribe(event, listener) => unsubscribe`. Event names and payload types come from a map of Zod schemas.
+- `src/shared/adapters/memory-event-bus.adapter.ts`: `createMemoryEventBus(events, { logger? })`.
+- `src/shared/adapters/memory-event-bus.adapter.test.ts`: publish/subscribe, invalid payload and listener isolation.
+- `src/events.generated.ts`: the `events` map and `registerListeners(bus)`, rendered from the manifest `listeners`.
+- `src/shared/events/client.ts`: `getEventBus(env)` returns one shared bus per process with every listener registered. Call it from a module's `resolve(env)`.
+
+Behavior:
+
+- `publish` parses the payload with the event schema first. An invalid payload rejects (the Zod error) and no listener runs. An unknown event name rejects with `unknown event`. Listeners receive the parsed payload.
+- Listeners run concurrently and `publish` resolves when all settled. A listener that throws or rejects is logged (`logger.error('event listener failed', { event, error })`, `console.error` by default) and does not affect the caller or the other listeners.
+- The bus lives in one process. On Workers every isolate has its own bus and it is lost on recycle, so events are not delivered across isolates. Do not rely on it for durable work, use a queue.
+- Events exist once a listener is generated with `kivo g listener <event>`. Swap the transport by implementing `EventBus` and returning it from `getEventBus`.
 
 ### db
 

@@ -123,6 +123,7 @@ kivo g port billing/payment-gateway
 kivo g use-case billing/charge-customer --uses payment-gateway
 kivo g adapter billing/stripe-gateway --port payment-gateway
 kivo g controller billing
+kivo g listener user-created            # needs events
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -135,6 +136,7 @@ kivo add db --provider prisma           # node only
 kivo add auth --provider better-auth    # needs config and db
 kivo add mail --provider resend         # needs config
 kivo add storage --provider s3          # needs config
+kivo add events --provider memory
 ```
 
 ```text
@@ -172,19 +174,29 @@ demo/
 │   │       └── adapters/
 │   │           ├── inbound/billing.controller.ts
 │   │           └── outbound/stripe-gateway.adapter.ts
+│   ├── events.generated.ts                kivo add events, g listener
+│   ├── events/                            g listener
+│   │   └── user-created.event.ts
+│   ├── listeners/                         g listener
+│   │   ├── user-created.listener.ts
+│   │   └── user-created.listener.test.ts
 │   └── shared/                            kivo add
 │       ├── ports/
 │       │   ├── cache.port.ts
 │       │   ├── logger.port.ts
 │       │   ├── rate-limit.port.ts
+│       │   ├── event-bus.port.ts          kivo add events
 │       │   └── storage.port.ts            kivo add storage
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
+│       │   ├── memory-event-bus.adapter.ts (+ .test.ts) kivo add events
 │       │   ├── memory-rate-limit.adapter.ts
 │       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
+│       ├── events/
+│       │   └── client.ts                  getEventBus(env), kivo add events
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
