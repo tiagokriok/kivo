@@ -2,6 +2,7 @@ import {
   EVENTS_REGISTRY_PATH,
   eventFilePath,
   listenerFilePath,
+  listenerFiles,
   listenerTestFilePath,
 } from './events-templates.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
@@ -37,6 +38,16 @@ export async function generateListener(
     listenerTestFilePath(event),
     EVENTS_REGISTRY_PATH,
   ]
-  const { changes } = await applyGenerated(root, manifest, next, targets, options, io)
+  const { changes } = await applyGenerated(
+    root,
+    manifest,
+    next,
+    targets,
+    options,
+    io,
+    [],
+    (current) =>
+      current.listeners.some((listener) => listener.event === event) ? listenerFiles(event) : {},
+  )
   return changes
 }
