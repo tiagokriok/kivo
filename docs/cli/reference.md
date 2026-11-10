@@ -127,6 +127,7 @@ kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
 kivo add rate-limit --provider memory
+kivo add cache --provider memory
 kivo add db --provider drizzle-sqlite   # node only
 kivo add db --provider drizzle-postgres # node only
 kivo add db --provider drizzle-d1       # workers only
@@ -171,11 +172,15 @@ demo/
 │   │           └── outbound/stripe-gateway.adapter.ts
 │   └── shared/                            kivo add
 │       ├── ports/
+│       │   ├── cache.port.ts
 │       │   ├── logger.port.ts
 │       │   └── rate-limit.port.ts
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
+│       │   ├── memory-cache.adapter.ts    (+ .test.ts)
 │       │   └── memory-rate-limit.adapter.ts
+│       ├── cache/
+│       │   └── client.ts                  getCache(env)
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
