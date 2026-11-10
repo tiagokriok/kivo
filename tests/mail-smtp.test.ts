@@ -16,6 +16,7 @@ const biome = join(import.meta.dirname, '../node_modules/.bin/biome')
 
 const PORT = 'src/shared/ports/mail.port.ts'
 const ADAPTER = 'src/shared/adapters/smtp-mail.adapter.ts'
+const ADAPTER_TEST = 'src/shared/adapters/smtp-mail.adapter.test.ts'
 const RESEND = 'src/shared/adapters/resend-mail.adapter.ts'
 const CONFIG = 'src/config.ts'
 
@@ -64,6 +65,7 @@ describe('mail smtp provider', () => {
     expect((await manifestOf(root)).capabilities.mail).toEqual({ provider: 'smtp' })
     await expect(access(join(root, PORT))).resolves.toBeUndefined()
     await expect(access(join(root, ADAPTER))).resolves.toBeUndefined()
+    await expect(access(join(root, ADAPTER_TEST))).resolves.toBeUndefined()
     const config = await read(root, CONFIG)
     for (const key of ['SMTP_URL', 'MAIL_FROM']) expect(config).toContain(key)
     expect(config).not.toContain('RESEND')
@@ -147,7 +149,7 @@ describe('mail smtp provider', () => {
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []
-    for (const [index, path] of [PORT, ADAPTER, CONFIG].entries()) {
+    for (const [index, path] of [PORT, ADAPTER, ADAPTER_TEST, CONFIG].entries()) {
       const file = join(dir, `${index}.ts`)
       await writeFile(file, files[path] as string)
       targets.push(file)
