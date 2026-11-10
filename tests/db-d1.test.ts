@@ -204,6 +204,9 @@ describe('drizzle-d1 templates', () => {
           ...(openapi ? { openapi: { provider: 'zod-openapi' } } : {}),
         },
         files: {},
+        jobs: [],
+        schedules: [],
+        listeners: [],
       }
       const manifest = addResource(base, name, {
         entity,

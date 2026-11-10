@@ -25,6 +25,9 @@ const manifestFor = (runtime: Manifest['runtime']): Manifest => ({
   modules: {},
   capabilities: { 'rate-limit': { provider: 'memory' } },
   files: {},
+  jobs: [],
+  schedules: [],
+  listeners: [],
 })
 
 async function makeProject(...flags: string[]) {

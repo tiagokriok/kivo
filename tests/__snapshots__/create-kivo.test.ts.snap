@@ -65,9 +65,9 @@ exports[`create-kivo with defaults > renders the key files > src/env.ts 1`] = `
 `;
 
 exports[`create-kivo with defaults > renders the key files > src/index.ts 1`] = `
-"import { app } from './app'
+"import { handlers } from './handlers.generated'
 
-export default app
+export default handlers
 "
 `;
 
@@ -132,6 +132,7 @@ exports[`create-kivo with defaults > scaffolds the expected file tree 1`] = `
   "src/app.test.ts",
   "src/app.ts",
   "src/env.ts",
+  "src/handlers.generated.ts",
   "src/index.ts",
   "src/middleware.generated.ts",
   "src/modules.generated.ts",

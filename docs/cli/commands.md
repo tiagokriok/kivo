@@ -162,7 +162,7 @@ kivo set runtime cloudflare-workers
 
 Switches the project runtime. Updates `runtime` in the manifest, then plans the files that depend on it:
 
-- `src/env.ts`, `src/index.ts` and `wrangler.jsonc` (created on `cloudflare-workers`, deleted on `node`). Projects created before these were tracked are adopted: they count as unedited when they match the starter for the old runtime, as written or after your formatter. A file that differs conflicts with `not managed by kivo, differs from starter`.
+- `src/env.ts`, `src/index.ts` and `wrangler.jsonc` (created on `cloudflare-workers`, deleted on `node`), plus `src/handlers.generated.ts` (created on `cloudflare-workers`, deleted on `node`). Projects created before these were tracked are adopted: they count as unedited when they match the starter for the old runtime, as written or after your formatter. A file that differs conflicts with `not managed by kivo, differs from starter`.
 - Every installed capability file whose output differs per runtime: `src/config.ts`, `src/shared/middleware/cors.middleware.ts`, `src/shared/middleware/rate-limit.middleware.ts`, plus the registries. Unchanged files are skipped.
 
 Edited managed files conflict (exit `3`) and nothing is written. `--force` overwrites or deletes them after confirmation (`--yes` skips it). Same runtime is a no-op. Supports `--dry-run` and `--json`. `--verify` is rejected, because the project cannot typecheck until you apply the hints.

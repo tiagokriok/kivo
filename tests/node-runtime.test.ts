@@ -21,6 +21,9 @@ const nodeManifest = {
   capabilities: {},
   modules: {},
   files: {},
+  jobs: [] as never[],
+  schedules: [] as never[],
+  listeners: [] as never[],
 } as const
 
 async function create(extra: string[], options: { isTTY?: boolean; stdin?: Readable } = {}) {

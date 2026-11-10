@@ -1,4 +1,11 @@
 import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
+import {
+  HANDLERS_PATH,
+  handlersFile,
+  hasEntryHandlers,
+  WORKERS_ENTRY_PATH,
+  workersEntryFile,
+} from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { MANIFEST_PATH, type Manifest } from './manifest.js'
 import { hashContents, REGISTRY_PATH, renderRegistry } from './render.js'
@@ -156,11 +163,6 @@ const workerConfigurationStub = () => `/* eslint-disable */
 interface CloudflareBindings {}
 `
 
-const indexTs = () => `import { app } from './app'
-
-export default app
-`
-
 const nodeIndexTs = () => `import { serve } from '@hono/node-server'
 import { app } from './app'
 
@@ -212,18 +214,22 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         'worker-configuration.d.ts': workerConfigurationStub(),
         'wrangler.jsonc': wranglerJsonc(options),
         [ENV_PATH]: renderEnv(options.manifest),
-        'src/index.ts': indexTs(),
+        'src/index.ts': workersEntryFile(),
       }
 
 export function renderStarter(options: StarterOptions): Record<string, string> {
   const registry = renderRegistry(options.manifest)
   const middleware = renderMiddlewareRegistry(options.manifest)
+  const entry: Record<string, string> = hasEntryHandlers(options.manifest)
+    ? { [HANDLERS_PATH]: handlersFile([]), [WORKERS_ENTRY_PATH]: workersEntryFile() }
+    : {}
   const manifest = {
     ...options.manifest,
     files: {
       ...options.manifest.files,
       [REGISTRY_PATH]: hashContents(registry),
       [MIDDLEWARE_PATH]: hashContents(middleware),
+      ...Object.fromEntries(Object.entries(entry).map(([path, c]) => [path, hashContents(c)])),
     },
   }
   return {
@@ -234,6 +240,7 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
     'src/app.ts': appTs(),
     [REGISTRY_PATH]: registry,
     [MIDDLEWARE_PATH]: middleware,
+    ...entry,
     ...edgeFiles(options),
   }
 }

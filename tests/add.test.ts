@@ -44,6 +44,9 @@ const baseManifest: Manifest = {
   modules: {},
   capabilities: {},
   files: {},
+  jobs: [],
+  schedules: [],
+  listeners: [],
 }
 
 describe('manifest capabilities', () => {

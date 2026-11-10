@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path'
 import { type CapabilityRegistry, capabilities } from './capabilities.js'
+import { legacyWorkersEntryFile, WORKERS_ENTRY_PATH } from './entry-handlers-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { exists, readIfExists, readPackageJson } from './fs-utils.js'
 import { applyGenerated, type GenerateOptions } from './generate.js'
@@ -156,12 +157,17 @@ export async function setRuntime(
   const starter = edgeFiles(manifest)
   const formatter = await detectFormatter(root)
   const formatted = await formatRendered(formatter, root, starter, io)
+  const legacy: Record<string, string> = { [WORKERS_ENTRY_PATH]: legacyWorkersEntryFile() }
+  const legacyFormatted = await formatRendered(formatter, root, legacy, io)
   const neverManaged = new Set<string>()
   for (const [path, contents] of Object.entries(starter)) {
     if (path in seeded.files) continue
     const current = await readIfExists(join(root, path))
     if (current === null) continue
-    const matches = current === contents || current === formatted[path]
+    const matches =
+      current === contents ||
+      current === formatted[path] ||
+      (path in legacy && (current === legacy[path] || current === legacyFormatted[path]))
     if (!matches) neverManaged.add(path)
     seeded.files[path] = hashContents(matches ? current : contents)
   }

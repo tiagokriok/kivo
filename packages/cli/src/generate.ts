@@ -2,6 +2,12 @@ import { join } from 'node:path'
 import { capabilities } from './capabilities.js'
 import { d1MigrationHint } from './drizzle-d1-templates.js'
 import { dbMigrationHint, dbRemoveHint, dbRequiredHint } from './drizzle-templates.js'
+import {
+  HANDLERS_PATH,
+  hasEntryHandlers,
+  legacyWorkersEntryFile,
+  WORKERS_ENTRY_PATH,
+} from './entry-handlers-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
@@ -76,6 +82,22 @@ function assertNoFactoryCollision(manifest: Manifest, name: string): void {
   if (clash) throw new UsageError(`module "${name}" collides with "${clash}" (same factory name)`)
 }
 
+async function adoptLegacyEntry(
+  root: string,
+  manifest: Manifest,
+): Promise<{ manifest: Manifest; legacy: Record<string, string>; paths: string[] }> {
+  const unrecorded = hasEntryHandlers(manifest) && !(WORKERS_ENTRY_PATH in manifest.files)
+  if (!unrecorded || (await readIfExists(join(root, WORKERS_ENTRY_PATH))) === null) {
+    return { manifest, legacy: {}, paths: [] }
+  }
+  const legacy = { [WORKERS_ENTRY_PATH]: hashContents(legacyWorkersEntryFile()) }
+  return {
+    manifest: { ...manifest, files: { ...manifest.files, ...legacy } },
+    legacy,
+    paths: [WORKERS_ENTRY_PATH, HANDLERS_PATH],
+  }
+}
+
 type Applied = { changes: PlannedChange[]; softSkipped: string[] }
 
 export async function applyGenerated(
@@ -88,6 +110,10 @@ export async function applyGenerated(
   softPaths: string[] = [],
   extras: (manifest: Manifest) => Record<string, string> = () => ({}),
 ): Promise<Applied> {
+  const adopted = await adoptLegacyEntry(root, prev)
+  prev = adopted.manifest
+  targets = [...targets, ...adopted.paths]
+  withChange = { ...withChange, files: { ...adopted.legacy, ...withChange.files } }
   await assertWithinRoot(root, Object.keys(prev.files))
   await assertNoDrift(root, prev.files, targets)
   const next = { ...withChange, files: { ...withChange.files } }

@@ -61,6 +61,10 @@ describe('create-kivo with defaults', () => {
       modules: {},
       capabilities: {},
       files: {
+        'src/handlers.generated.ts': hashContents(
+          await readFile(join(cwd, 'my-api/src/handlers.generated.ts'), 'utf8'),
+        ),
+        'src/index.ts': hashContents(await readFile(join(cwd, 'my-api/src/index.ts'), 'utf8')),
         'src/middleware.generated.ts': hashContents(
           await readFile(join(cwd, 'my-api/src/middleware.generated.ts'), 'utf8'),
         ),
@@ -68,6 +72,9 @@ describe('create-kivo with defaults', () => {
           await readFile(join(cwd, 'my-api/src/modules.generated.ts'), 'utf8'),
         ),
       },
+      jobs: [],
+      schedules: [],
+      listeners: [],
     })
   })
 

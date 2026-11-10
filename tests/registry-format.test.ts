@@ -40,6 +40,9 @@ function manifestWith(names: string[]): Manifest {
     modules: {},
     capabilities: {},
     files: {},
+    jobs: [],
+    schedules: [],
+    listeners: [],
   }
   return names.reduce(addModule, base)
 }

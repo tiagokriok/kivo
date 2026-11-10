@@ -1,10 +1,18 @@
 import { createHash } from 'node:crypto'
 import {
   type CapabilityRegistry,
+  installedEntryHandlers,
   installedFiles,
   MIDDLEWARE_PATH,
   renderMiddlewareRegistry,
 } from './capabilities.js'
+import {
+  HANDLERS_PATH,
+  handlersFile,
+  hasEntryHandlers,
+  WORKERS_ENTRY_PATH,
+  workersEntryFile,
+} from './entry-handlers-templates.js'
 import type { Manifest } from './manifest.js'
 import { hasProtectedResource } from './openapi-templates.js'
 import {
@@ -354,6 +362,10 @@ export function renderManifestFiles(
   files[REGISTRY_PATH] = renderRegistry(manifest)
   files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest, registry)
   Object.assign(files, installedFiles(manifest, registry))
+  if (hasEntryHandlers(manifest)) {
+    files[HANDLERS_PATH] = handlersFile(installedEntryHandlers(manifest, registry))
+    files[WORKERS_ENTRY_PATH] = workersEntryFile()
+  }
   return files
 }
 

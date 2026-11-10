@@ -122,6 +122,9 @@ export async function createMain(
       modules: {},
       capabilities: {},
       files: {},
+      jobs: [],
+      schedules: [],
+      listeners: [],
     } satisfies Manifest
 
     try {

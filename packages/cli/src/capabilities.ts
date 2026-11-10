@@ -49,6 +49,7 @@ import {
   dbTestFile,
   drizzleConfigFile,
 } from './drizzle-templates.js'
+import type { EntryHandlerSnippet } from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { UsageError } from './io.js'
 import {
@@ -108,6 +109,7 @@ export type Provider = {
   }
   middleware?: MiddlewareSnippet
   files?: (manifest: Manifest) => Record<string, string>
+  entryHandlers?: (manifest: Manifest) => EntryHandlerSnippet[]
 }
 
 export type Capability = {
@@ -564,4 +566,15 @@ export function applyMiddleware<T extends Hono<AppEnv>>(app: T): T {
 ${calls}${routes.join('')}  return app
 }
 `
+}
+
+export function installedEntryHandlers(
+  manifest: Manifest,
+  registry: CapabilityRegistry = capabilities,
+): EntryHandlerSnippet[] {
+  installedMiddleware(manifest, registry)
+  return Object.entries(manifest.capabilities).flatMap(
+    ([name, installed]) =>
+      registry[name]?.providers[installed.provider]?.entryHandlers?.(manifest) ?? [],
+  )
 }
