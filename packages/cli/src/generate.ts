@@ -7,6 +7,7 @@ import {
   hasEntryHandlers,
   legacyWorkersEntryFile,
   WORKERS_ENTRY_PATH,
+  workersEntryFile,
 } from './entry-handlers-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { type CliIo, DependencyConflictError, UsageError } from './io.js'
@@ -91,6 +92,8 @@ async function adoptLegacyEntry(
   if (!hasEntryHandlers(manifest)) return none
   const current = await readIfExists(join(root, WORKERS_ENTRY_PATH))
   if (current === null) return none
+  const recordedHash = manifest.files[WORKERS_ENTRY_PATH]
+  if (current === workersEntryFile() && recordedHash === hashContents(current)) return none
   const starter = { [WORKERS_ENTRY_PATH]: legacyWorkersEntryFile() }
   const formatted = await formatRendered(await detectFormatter(root), root, starter, io)
   const paths = [WORKERS_ENTRY_PATH, HANDLERS_PATH]
