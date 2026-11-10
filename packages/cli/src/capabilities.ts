@@ -100,6 +100,18 @@ import {
   rateLimitMiddleware,
   rateLimitPort,
 } from './rate-limit-templates.js'
+import {
+  S3_STORAGE_ADAPTER_PATH,
+  S3_STORAGE_TEST_PATH,
+  STORAGE_PORT_PATH,
+  s3ProviderHints,
+  s3StorageAdapter,
+  s3StorageTestFile,
+  storageConfigMapping,
+  storageConfigRefine,
+  storageConfigSchema,
+  storagePort,
+} from './storage-templates.js'
 import { versions } from './versions.js'
 import {
   WORKOS_AUTH_PATH,
@@ -206,6 +218,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: mailConfigSchema(),
       mapping: mailConfigMapping(),
       refine: mailConfigRefine(),
+    },
+    installed.storage?.provider === 's3' && {
+      schema: storageConfigSchema(),
+      mapping: storageConfigMapping(),
+      refine: storageConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -550,6 +567,21 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [MAIL_PORT_PATH]: mailPort(),
           [RESEND_MAIL_ADAPTER_PATH]: resendMailAdapter(manifest),
+        }),
+      },
+    },
+  },
+  storage: {
+    providers: {
+      s3: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`aws4fetch@${versions.aws4fetch}`],
+        hints: s3ProviderHints,
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          [STORAGE_PORT_PATH]: storagePort(),
+          [S3_STORAGE_ADAPTER_PATH]: s3StorageAdapter(manifest),
+          [S3_STORAGE_TEST_PATH]: s3StorageTestFile(),
         }),
       },
     },

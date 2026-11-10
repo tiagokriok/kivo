@@ -25,6 +25,7 @@ export const versions = {
   prisma: '7.10.1',
   jose: '6.2.15',
   betterAuth: '1.7.13',
+  aws4fetch: '1.0.20',
 } as const
 
 export const compatibilityDate = '2026-11-01'
