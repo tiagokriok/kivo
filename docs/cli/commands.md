@@ -223,6 +223,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
+| `storage` | `r2-binding` | workers | Requires `config`. Same `Storage` port over a Cloudflare R2 binding, no access keys. `signedUrl` is unsupported. See below. |
 
 ### mail
 
@@ -262,6 +263,16 @@ Behavior:
 - `get` answers `null` on `404`, any other failure throws `Storage <action> "<key>" failed with status <n>` without echoing the response body. No retries.
 - `config` gains `S3_ENDPOINT` (URL, optional), `S3_REGION` (default `us-east-1`, use `auto` for R2), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` (`s3Endpoint`, `s3Region`, `s3Bucket`, `s3AccessKeyId`, `s3SecretAccessKey`). Bucket and both keys are required with `APP_ENV=production`. On Workers store the secret with `wrangler secret put S3_SECRET_ACCESS_KEY`.
 - Browser uploads through a presigned `PUT` need a CORS rule on the bucket.
+
+#### storage --provider r2-binding
+
+`kivo add storage --provider r2-binding` (workers only, needs `config`) reuses the same `Storage` port and swaps the adapter (`kivo add storage --provider s3` swaps back). `kivo set runtime node` warns that the provider does not support node and suggests `kivo add storage --provider s3`.
+
+- `src/shared/adapters/r2-storage.adapter.ts`: `createStorage(env)` reads the binding named by `config` from `env` and throws `R2 binding "<name>" not found` when it is missing. `createR2Storage(bucket, { maxBufferBytes? })` is the pure factory over an `R2Bucket`. Keys are validated like the s3 adapter.
+- `src/shared/adapters/r2-storage.adapter.test.ts`: tests against a local R2 through `miniflare` (dev dependency, pinned, install it with your package manager).
+- `config` gains `R2_BINDING` (default `BUCKET`, `r2Binding`). No access keys and nothing required in production. Declare the binding in `wrangler.jsonc`: `"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "<bucket_name>" }]` (create it with `wrangler r2 bucket create <bucket_name>`), and set `R2_BINDING` under `vars` for another binding name.
+- `put(key, stream, { contentLength })` streams through `FixedLengthStream` (R2 needs a known length). A stream without `contentLength` is buffered up to `maxBufferBytes` (default 10 MiB) and throws `Storage put "<key>" body exceeds <n> bytes` beyond that.
+- `signedUrl` always rejects with `SignedUrlUnsupportedError` (exported by the adapter): R2 bindings cannot presign URLs. Invalid keys and options are still rejected first. Route uploads and downloads through your API with `put` and `get`, or use `--provider s3` with R2 access keys for presigned URLs.
 
 ### events
 
