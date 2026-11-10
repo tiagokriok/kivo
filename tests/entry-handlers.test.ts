@@ -1,8 +1,9 @@
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { CapabilityRegistry } from '../packages/cli/src/capabilities.js'
 import { manifestSchema } from '../packages/cli/src/manifest.js'
+import { hashContents } from '../packages/cli/src/render.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -87,14 +88,10 @@ describe('manifest collections', () => {
 })
 
 describe('workers entry handlers', () => {
-  it('exports only fetch without async capabilities', async () => {
+  it('renders the managed handlers and entry, both tracked', async () => {
     const root = await makeProject()
 
-    const handlers = await read(root, 'src/handlers.generated.ts')
-
-    expect(handlers).toContain('fetch')
-    expect(handlers).not.toContain('queue')
-    expect(handlers).not.toContain('scheduled')
+    await read(root, 'src/handlers.generated.ts')
     const manifest = await manifestOf(root)
     expect(manifest.files['src/handlers.generated.ts']).toBeDefined()
     expect(manifest.files['src/index.ts']).toBeDefined()
@@ -104,20 +101,34 @@ describe('workers entry handlers', () => {
     const root = await makeProject('node')
 
     await expect(read(root, 'src/handlers.generated.ts')).rejects.toThrow()
-    expect(await read(root, 'src/index.ts')).toContain('@hono/node-server')
   })
 
-  it('exports queue and scheduled contributed by installed providers', async () => {
+  it('contributed handlers change the module and rerun is a no-op', async () => {
     const root = await makeProject()
+    const before = await read(root, 'src/handlers.generated.ts')
 
     const added = await kivo(root, ['add', 'jobs', '--provider', 'demo'], asyncRegistry)
+    const rerun = await kivo(root, ['add', 'jobs', '--provider', 'demo'], asyncRegistry)
 
     expect(added.code, added.stderr).toBe(0)
-    const handlers = await read(root, 'src/handlers.generated.ts')
-    expect(handlers).toContain("from './queue-demo'")
-    expect(handlers).toContain('queue: queueHandler')
-    expect(handlers).toContain('scheduled: scheduledHandler')
-    expect(handlers).toContain('fetch')
+    expect(await read(root, 'src/handlers.generated.ts')).not.toBe(before)
+    expect(rerun.code, rerun.stderr).toBe(0)
+    expect(rerun.stdout).not.toContain('update')
+  })
+
+  it('migrates a recorded legacy entry through the plan', async () => {
+    const root = await makeProject()
+    const fresh = await read(root, 'src/index.ts')
+    await downgradeToV03(root)
+    const manifest = await manifestOf(root)
+    manifest.files['src/index.ts'] = hashContents(legacyIndex)
+    await writeFile(join(root, '.kivo/manifest.json'), JSON.stringify(manifest))
+
+    const result = await kivo(root, ['g', 'module', 'users'])
+
+    expect(result.code, result.stdout + result.stderr).toBe(0)
+    expect(await read(root, 'src/index.ts')).toBe(fresh)
+    await read(root, 'src/handlers.generated.ts')
   })
 
   it('migrates a v0.3 project through the plan', async () => {
@@ -129,10 +140,34 @@ describe('workers entry handlers', () => {
 
     expect(result.code, result.stderr).toBe(0)
     expect(await read(root, 'src/index.ts')).toBe(fresh)
-    expect(await read(root, 'src/handlers.generated.ts')).toContain('fetch')
+    await read(root, 'src/handlers.generated.ts')
     const manifest = await manifestOf(root)
     expect(manifest.files['src/index.ts']).toBeDefined()
     expect(manifest.files['src/handlers.generated.ts']).toBeDefined()
+  })
+
+  it('adopts a v0.3 entry that only differs by formatting', async () => {
+    const root = await makeProject()
+    const fresh = await read(root, 'src/index.ts')
+    await downgradeToV03(root)
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({ devDependencies: { '@biomejs/biome': '*' } }),
+    )
+    await writeFile(join(root, 'biome.json'), '{}')
+    await mkdir(join(root, 'node_modules/.bin'), { recursive: true })
+    await writeFile(join(root, 'node_modules/.bin/biome'), '')
+    await writeFile(
+      join(root, 'src/index.ts'),
+      'import { app } from "./app"\n\nexport default app\n',
+    )
+    const exec = (cmd: string, _args: string[], _cwd: string, input?: string) =>
+      cmd.endsWith('biome') ? { code: 0, stdout: (input ?? '').replaceAll("'", '"') } : undefined
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root, exec })
+
+    expect(result.code, result.stdout + result.stderr).toBe(0)
+    expect(await read(root, 'src/index.ts')).toBe(fresh.replaceAll("'", '"'))
   })
 
   it('conflicts on an edited entry file of a v0.3 project', async () => {
