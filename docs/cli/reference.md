@@ -136,6 +136,7 @@ kivo add db --provider drizzle-d1       # workers only
 kivo add db --provider prisma           # node only
 kivo add auth --provider better-auth    # needs config and db
 kivo add mail --provider resend         # needs config
+kivo add mail --provider smtp           # node only, needs config
 kivo add storage --provider s3          # needs config
 kivo add events --provider memory
 ```

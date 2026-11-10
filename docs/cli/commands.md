@@ -221,6 +221,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
+| `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
 
 ### mail
@@ -231,7 +232,8 @@ Providers can declare requirements: other capabilities and/or a validation setti
 - `to` is one address or a non-empty list. A message needs `html` or `text`, else `MailError` `invalid_message` before any request.
 - Calls `POST https://api.resend.com/emails` with plain `fetch`. Resend errors surface as `MailError` with `code` (Resend's error `name`, e.g. `validation_error`), `message` and HTTP `status`. Network failures are `network_error`, a response without `id` is `invalid_response`.
 - Tests stub `fetch`: `createMailer(env, { fetch })`, or replace `globalThis.fetch`.
-- Other providers (`smtp`) implement the same `Mailer` port.
+- `kivo add mail --provider smtp` (node only, needs `config`) swaps in `src/shared/adapters/smtp-mail.adapter.ts` over `nodemailer`. Same `Mailer` port and `MailError`; `config` gets `SMTP_URL` (e.g. `smtp://user:pass@host:587`, `smtps://` for TLS) and `MAIL_FROM` instead of the Resend keys (`smtpUrl`, `mailFrom`), both required with `APP_ENV=production`. `send` resolves `{ id }` with the SMTP message id. Failures are `MailError` with nodemailer's `code` (e.g. `ESOCKET`, `EAUTH`) and the SMTP `status` when there is one. Swapping resend and smtp goes through the plan (adapter and config keys are replaced). `set runtime cloudflare-workers` warns and suggests `kivo add mail --provider resend`.
+- Tests inject a transport: `createMailer(env, { transport })`, or point `SMTP_URL` at a local SMTP sink.
 
 ### openapi
 
