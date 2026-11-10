@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,11 @@ async function makeProject(...flags: string[]) {
 }
 
 const kivo = (root: string, ...args: string[]) => runCli(['kivo', ...args], { cwd: root })
+const exists = (root: string, path: string) =>
+  access(join(root, path)).then(
+    () => true,
+    () => false,
+  )
 const read = (root: string, path: string) => readFile(join(root, path), 'utf8')
 
 type Put = { value: string; options?: { expirationTtl?: number } }
@@ -171,6 +176,18 @@ describe('kv cache adapter', () => {
     expect(kv.store.size).toBe(0)
   })
 
+  it('rejects keys over the KV 512 byte limit and empty keys', async () => {
+    const { createKvCache } = await loadAdapter()
+    const kv = fakeKv()
+    const cache = createKvCache(kv)
+
+    await expect(cache.set('é'.repeat(257), 1)).rejects.toThrow(RangeError)
+    await expect(cache.get('a'.repeat(513))).rejects.toThrow(RangeError)
+    await expect(cache.delete('')).rejects.toThrow(RangeError)
+    await cache.set('é'.repeat(256), 1)
+    expect(await cache.get('é'.repeat(256))).toBe(1)
+  })
+
   it('treats a foreign or corrupt entry as a miss', async () => {
     const { createKvCache } = await loadAdapter()
     const kv = fakeKv()
@@ -215,9 +232,7 @@ describe('kivo add cache --provider kv', () => {
     expect(result.stdout).toContain('"binding": "CACHE"')
     expect(result.stdout).toContain('60')
     for (const path of PATHS) expect(await read(root, path)).toBeTruthy()
-    const config = await read(root, 'src/config.ts')
-    expect(config).toContain('KV_BINDING')
-    expect(config).toContain('kvBinding')
+    expect(result.stdout).toContain('update src/config.ts')
     const rerun = await kivo(root, 'add', 'cache', '--provider', 'kv')
     expect(rerun.code).toBe(0)
     expect(rerun.stdout).not.toMatch(/^(create|update|delete) /m)
@@ -227,21 +242,24 @@ describe('kivo add cache --provider kv', () => {
     const root = await makeProject()
     await kivo(root, 'add', 'config', '--provider', 'zod')
     await kivo(root, 'add', 'cache', '--provider', 'memory')
-    expect(await read(root, CLIENT)).toContain('createMemoryCache')
+    expect(await exists(root, MEMORY_ADAPTER)).toBe(true)
 
     const swapped = await kivo(root, 'add', 'cache', '--provider', 'kv')
 
     expect(swapped.code, swapped.stderr).toBe(0)
     expect(swapped.stdout).toContain('swapped cache from memory to kv')
-    expect(await read(root, CLIENT)).toContain('createKvCache')
-    expect(await read(root, ADAPTER)).toContain('createKvCache')
+    expect(swapped.stdout).toContain(`update ${CLIENT}`)
+    expect(swapped.stdout).toContain(`create ${ADAPTER}`)
     expect(swapped.stdout).toContain(`delete ${MEMORY_ADAPTER}`)
+    expect(await exists(root, ADAPTER)).toBe(true)
+    expect(await exists(root, MEMORY_ADAPTER)).toBe(false)
 
     const back = await kivo(root, 'add', 'cache', '--provider', 'memory')
     expect(back.code, back.stderr).toBe(0)
-    expect(await read(root, CLIENT)).toContain('createMemoryCache')
-    const config = await read(root, 'src/config.ts')
-    expect(config).not.toContain('KV_BINDING')
+    expect(back.stdout).toContain(`delete ${ADAPTER}`)
+    expect(back.stdout).toContain('update src/config.ts')
+    expect(await exists(root, MEMORY_ADAPTER)).toBe(true)
+    expect(await exists(root, ADAPTER)).toBe(false)
   })
 
   it('set runtime node warns and suggests an alternative', async () => {

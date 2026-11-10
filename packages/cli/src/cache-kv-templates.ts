@@ -6,6 +6,16 @@ export const kvCacheAdapter =
   () => `import type { Cache, CacheSetOptions } from '../ports/cache.port'
 
 export const KV_MIN_TTL_SECONDS = 60
+export const KV_MAX_KEY_BYTES = 512
+
+const encoder = new TextEncoder()
+
+const checkKey = (key: string) => {
+  const bytes = encoder.encode(key).length
+  if (bytes === 0 || bytes > KV_MAX_KEY_BYTES) {
+    throw new RangeError(\`key must be 1 to \${KV_MAX_KEY_BYTES} bytes\`)
+  }
+}
 
 type Envelope = { v: unknown; e?: number }
 
@@ -37,6 +47,7 @@ export function createKvCache(kv: KVNamespace, options: { now?: () => number } =
 
   return {
     async get<T = unknown>(key: string) {
+      checkKey(key)
       const raw = await kv.get(key, 'text')
       if (raw === null) return undefined
       const envelope = parse(raw)
@@ -45,6 +56,7 @@ export function createKvCache(kv: KVNamespace, options: { now?: () => number } =
       return envelope.v as T
     },
     async set(key, value, setOptions = {}) {
+      checkKey(key)
       if (JSON.stringify(value) === undefined) {
         throw new TypeError('value is not JSON serializable')
       }
@@ -58,6 +70,7 @@ export function createKvCache(kv: KVNamespace, options: { now?: () => number } =
       })
     },
     async delete(key) {
+      checkKey(key)
       await kv.delete(key)
     },
   }
@@ -138,6 +151,15 @@ describe('kv cache', () => {
     expect(store.get('short')?.expirationTtl).toBe(60)
     expect(store.get('long')?.expirationTtl).toBe(120)
     expect(store.get('forever')?.expirationTtl).toBeUndefined()
+  })
+
+  it('rejects keys over the KV 512 byte limit', async () => {
+    const cache = createKvCache(fakeKv().kv)
+
+    await expect(cache.set('é'.repeat(257), 1)).rejects.toThrow(RangeError)
+    await expect(cache.get('')).rejects.toThrow(RangeError)
+    await cache.set('é'.repeat(256), 1)
+    expect(await cache.get('é'.repeat(256))).toBe(1)
   })
 
   it('deletes entries', async () => {
