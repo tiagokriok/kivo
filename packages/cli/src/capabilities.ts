@@ -696,10 +696,10 @@ export const capabilities: CapabilityRegistry = {
       },
       'r2-binding': {
         runtimes: ['cloudflare-workers'],
+        runtimeAlternative: { node: 'fs' },
         dependencies: [],
         devDependencies: [`miniflare@${versions.miniflare}`],
         hints: r2ProviderHints,
-        runtimeAlternative: { node: 'fs' },
         requires: { capabilities: ['config'] },
         files: () => ({
           [STORAGE_PORT_PATH]: storagePort(),

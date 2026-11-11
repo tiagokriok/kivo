@@ -282,8 +282,8 @@ Behavior:
 - `src/shared/adapters/fs-storage.adapter.ts`: `createStorage(env)` reads `storageDir` from `config` (one shared instance per env object, `createStorage()` reads `process.env`). `createFsStorage(rootDir)` is the pure factory. Objects are stored as files under `<rootDir>/objects/<key>` and their content type under `<rootDir>/meta/<key>.json`.
 - `src/shared/adapters/fs-storage.adapter.test.ts`: tests against a temporary directory.
 - `config` gains `STORAGE_DIR` (`storageDir`, default `./.storage` in development). Required with `APP_ENV=production`. Point it at a persistent volume and ignore it in git.
-- Path traversal is impossible: keys go through the shared `storageKeySchema` (no `..`, `.` or empty segments, no leading `/`, backslashes or control characters) and the resolved path must stay under the root, otherwise `Invalid storage key` is thrown before any file access. Symbolic links inside `STORAGE_DIR` are followed, so do not place untrusted links there.
-- `put` streams bodies to a temporary file and renames it, so readers never see a partial object. `get` answers `null` for a missing key or a key that is a prefix of other keys. `delete` is idempotent.
+- Path traversal is impossible: keys go through the shared `storageKeySchema` (no `..`, `.` or empty segments, no leading `/`, backslashes or control characters) and the resolved path must stay under the root, otherwise `Invalid storage key` is thrown before any file access. Symbolic links that resolve outside the root are rejected (`escapes the storage root`).
+- `put` streams bodies to `<rootDir>/tmp` and renames into place (object and metadata), so readers never see a partial object. `get` answers `null` for a missing key or a key that is a prefix of other keys. `delete` is idempotent.
 - `signedUrl` always rejects with `SignedUrlUnsupportedError` (exported by the adapter). Invalid keys and options are still rejected first. Route uploads and downloads through your API with `put` and `get`, or use `--provider s3` for presigned URLs.
 
 ### events

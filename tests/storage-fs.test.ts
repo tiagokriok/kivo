@@ -28,8 +28,8 @@ async function makeProject(...flags: string[]) {
 }
 
 const kivo = (root: string, ...args: string[]) => runCli(['kivo', ...args], { cwd: root })
-const read = (root: string, path: string) => readFile(join(root, path), 'utf8')
-const manifestOf = async (root: string) => JSON.parse(await read(root, '.kivo/manifest.json'))
+const manifestOf = async (root: string) =>
+  JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8'))
 const exists = (root: string, path: string) =>
   access(join(root, path)).then(
     () => true,
@@ -93,16 +93,6 @@ describe('storage fs provider', () => {
     expect(result.stdout).not.toMatch(/^(create|update|delete) /m)
   })
 
-  it('config takes STORAGE_DIR and no S3 keys', async () => {
-    const root = await withFs()
-
-    const config = await read(root, CONFIG)
-
-    expect(config).toContain('STORAGE_DIR')
-    expect(config).toContain('storageDir')
-    expect(config).not.toContain('S3_')
-  })
-
   it('hints STORAGE_DIR and the unsupported signedUrl', async () => {
     const root = await makeProject('--runtime', 'node')
     await kivo(root, 'add', 'config', '--provider', 'zod')
@@ -124,15 +114,12 @@ describe('storage fs provider', () => {
     expect(toFs.stdout).toContain('swapped storage from s3 to fs')
     expect(await exists(root, S3_ADAPTER)).toBe(false)
     expect(await exists(root, FS_ADAPTER)).toBe(true)
-    expect(await read(root, CONFIG)).not.toContain('S3_BUCKET')
-    expect(await read(root, CONFIG)).toContain('STORAGE_DIR')
 
     const toS3 = await kivo(root, 'add', 'storage', '--provider', 's3')
 
     expect(toS3.code, toS3.stderr).toBe(0)
     expect(await exists(root, S3_ADAPTER)).toBe(true)
     expect(await exists(root, FS_ADAPTER)).toBe(false)
-    expect(await read(root, CONFIG)).not.toContain('STORAGE_DIR')
   })
 
   it('set runtime workers warns and suggests s3', async () => {

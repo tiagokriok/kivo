@@ -3,8 +3,8 @@ export const FS_STORAGE_TEST_PATH = 'src/shared/adapters/fs-storage.adapter.test
 export const FS_DEFAULT_DIR = './.storage'
 
 export const fsStorageAdapter = () => `import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { mkdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
@@ -52,9 +52,18 @@ const ignoreMissing = async (action: Promise<unknown>) => {
   }
 }
 
+const contained = async (base: string, target: string) => {
+  const [realBase, realTarget] = await Promise.all([realpath(base), realpath(target)])
+  if (realTarget !== realBase && !realTarget.startsWith(realBase + sep)) {
+    throw new Error('Invalid storage key: escapes the storage root')
+  }
+}
+
 export function createFsStorage(rootDir: string): Storage {
-  const objectsDir = resolve(rootDir, 'objects')
-  const metaDir = resolve(rootDir, 'meta')
+  const root = resolve(rootDir)
+  const objectsDir = join(root, 'objects')
+  const metaDir = join(root, 'meta')
+  const tmpDir = join(root, 'tmp')
 
   const locate = (key: string) => {
     const name = parseKey(key)
@@ -66,25 +75,49 @@ export function createFsStorage(rootDir: string): Storage {
     return { file, meta }
   }
 
+  const prepare = async (base: string, destination: string) => {
+    await mkdir(dirname(destination), { recursive: true })
+    await contained(base, dirname(destination))
+  }
+
+  const publish = async (destination: string, write: (path: string) => Promise<void>) => {
+    await mkdir(tmpDir, { recursive: true })
+    await contained(root, tmpDir)
+    const temporary = join(tmpDir, \`\${crypto.randomUUID()}.tmp\`)
+    try {
+      await write(temporary)
+      await rename(temporary, destination)
+    } catch (error) {
+      await rm(temporary, { force: true })
+      throw error
+    }
+  }
+
+  const readMetadata = async (meta: string) => {
+    try {
+      await contained(metaDir, meta)
+      return metadataSchema.parse(JSON.parse(await readFile(meta, 'utf8')))
+    } catch (error) {
+      if (isMissing(error) || error instanceof SyntaxError || error instanceof z.ZodError) {
+        return null
+      }
+      throw error
+    }
+  }
+
   return {
     async put(key, body: StorageBody, options: PutOptions = {}) {
       const { file, meta } = locate(key)
-      await mkdir(dirname(file), { recursive: true })
-      const temporary = \`\${file}.\${crypto.randomUUID()}.tmp\`
-      try {
-        if (body instanceof ArrayBuffer) {
-          await writeFile(temporary, new Uint8Array(body))
-        } else {
-          await pipeline(Readable.fromWeb(body as never), createWriteStream(temporary))
-        }
-        await rename(temporary, file)
-      } catch (error) {
-        await rm(temporary, { force: true })
-        throw error
-      }
+      await prepare(objectsDir, file)
+      if (options.contentType) await prepare(metaDir, meta)
+      await publish(file, (path) =>
+        body instanceof ArrayBuffer
+          ? writeFile(path, new Uint8Array(body))
+          : pipeline(Readable.fromWeb(body as never), createWriteStream(path)),
+      )
       if (options.contentType) {
-        await mkdir(dirname(meta), { recursive: true })
-        await writeFile(meta, JSON.stringify({ contentType: options.contentType }))
+        const contentType = options.contentType
+        await publish(meta, (path) => writeFile(path, JSON.stringify({ contentType })))
       } else {
         await ignoreMissing(unlink(meta))
       }
@@ -93,6 +126,7 @@ export function createFsStorage(rootDir: string): Storage {
       const { file, meta } = locate(key)
       let size: number
       try {
+        await contained(objectsDir, file)
         const found = await stat(file)
         if (!found.isFile()) return null
         size = found.size
@@ -100,29 +134,21 @@ export function createFsStorage(rootDir: string): Storage {
         if (isMissing(error)) return null
         throw error
       }
-      const stored = await readFile(meta, 'utf8').then(
-        (text) => {
-          try {
-            return metadataSchema.safeParse(JSON.parse(text))
-          } catch {
-            return null
-          }
-        },
-        (error) => {
-          if (isMissing(error)) return null
-          throw error
-        },
-      )
+      const stored = await readMetadata(meta)
       return {
         body: Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>,
         size,
-        ...(stored?.success ? { contentType: stored.data.contentType } : {}),
+        ...(stored ? { contentType: stored.contentType } : {}),
       }
     },
     async delete(key) {
       const { file, meta } = locate(key)
-      await ignoreMissing(unlink(file))
-      await ignoreMissing(unlink(meta))
+      for (const [base, path] of [
+        [objectsDir, file],
+        [metaDir, meta],
+      ] as const) {
+        await ignoreMissing(contained(base, dirname(path)).then(() => unlink(path)))
+      }
     },
     async signedUrl(key, options: SignedUrlOptions = {}) {
       parseKey(key)
@@ -144,7 +170,7 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
 `
 
 export const fsStorageTestFile =
-  () => `import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+  () => `import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -228,6 +254,7 @@ describe('fs storage', () => {
 
     expect(await storage.get('bad.bin')).toBeNull()
     expect(await readdir(join(root, 'objects'))).toEqual([])
+    expect(await readdir(join(root, 'tmp'))).toEqual([])
   })
 
   it.each([
@@ -261,6 +288,31 @@ describe('fs storage', () => {
     await expect(storage.put('../../escape.txt', text('x'))).rejects.toThrow('Invalid storage key')
 
     expect((await readdir(sandbox)).sort()).toEqual(['objects', 'secret.txt'])
+  })
+
+  it('rejects a symlinked directory that points outside the root', async () => {
+    const storage = createFsStorage(root)
+    const outside = join(sandbox, 'outside')
+    await mkdir(outside)
+    await writeFile(join(outside, 'secret.txt'), 'secret')
+    await storage.put('seed.txt', text('x'))
+    await symlink(outside, join(root, 'objects', 'link'))
+
+    await expect(storage.get('link/secret.txt')).rejects.toThrow('escapes the storage root')
+    await expect(storage.put('link/new.txt', text('x'))).rejects.toThrow('escapes the storage root')
+    await expect(storage.delete('link/secret.txt')).rejects.toThrow('escapes the storage root')
+
+    expect(await readdir(outside)).toEqual(['secret.txt'])
+    expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('secret')
+  })
+
+  it('rejects a symlinked file that points outside the root', async () => {
+    const storage = createFsStorage(root)
+    await writeFile(join(sandbox, 'secret.txt'), 'secret')
+    await storage.put('seed.txt', text('x'))
+    await symlink(join(sandbox, 'secret.txt'), join(root, 'objects', 'leak.txt'))
+
+    await expect(storage.get('leak.txt')).rejects.toThrow('escapes the storage root')
   })
 
   it('cannot presign urls', async () => {
