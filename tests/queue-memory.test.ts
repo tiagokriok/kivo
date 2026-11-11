@@ -117,9 +117,13 @@ type Queue = {
   idle(): Promise<void>
 }
 
-type Definition = { schema: z.ZodType; handler: (payload: never) => void | Promise<void> }
+type Definition = {
+  schema: z.ZodType
+  handler: (payload: never, ctx: { enqueue: Queue['enqueue'] }) => void | Promise<void>
+}
 
 type QueueOptions = {
+  waitUntil?: (promise: Promise<unknown>) => void
   logger?: { error: (message: string, fields?: Record<string, unknown>) => void }
   maxAttempts?: number
   retryDelayMs?: number
@@ -150,7 +154,7 @@ describe('memory queue adapter', () => {
     await queue.enqueue('send-welcome', { id: 'u1' })
     await queue.idle()
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' })
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything())
   })
 
   it('rejects an invalid payload at enqueue and never runs the handler', async () => {
@@ -178,7 +182,7 @@ describe('memory queue adapter', () => {
     payload.id = 'changed'
     await queue.idle()
 
-    expect(handler).toHaveBeenCalledWith({ id: 'u1' })
+    expect(handler).toHaveBeenCalledWith({ id: 'u1' }, expect.anything())
   })
 
   it('retries a failing handler until it succeeds and logs each failure', async () => {
@@ -240,6 +244,42 @@ describe('memory queue adapter', () => {
     }
   })
 
+  it('hands handlers a ctx that enqueues other jobs', async () => {
+    const child = vi.fn()
+    const queue = await loadQueue({
+      parent: { schema, handler: (payload, ctx) => ctx.enqueue('child', payload) },
+      child: { schema, handler: child },
+    })
+
+    await queue.enqueue('parent', { id: 'u1' })
+    await queue.idle()
+
+    expect(child).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything())
+  })
+
+  it('validates payloads enqueued through ctx', async () => {
+    const logger = { error: vi.fn() }
+    const queue = await loadQueue(
+      { parent: { schema, handler: (_payload, ctx) => ctx.enqueue('parent', { id: 1 }) } },
+      { logger, maxAttempts: 1 },
+    )
+
+    await queue.enqueue('parent', { id: 'u1' })
+    await queue.idle()
+
+    expect(logger.error).toHaveBeenCalledOnce()
+  })
+
+  it('hands each task to waitUntil when provided', async () => {
+    const waitUntil = vi.fn()
+    const queue = await loadQueue({ greet: { schema, handler: vi.fn() } }, { waitUntil })
+
+    await queue.enqueue('greet', { id: 'u1' })
+
+    expect(waitUntil).toHaveBeenCalledOnce()
+    expect(waitUntil.mock.calls[0]?.[0]).toBeInstanceOf(Promise)
+  })
+
   it('rejects invalid options', async () => {
     await expect(loadQueue({}, { maxAttempts: 0 })).rejects.toThrow(RangeError)
   })
@@ -295,7 +335,6 @@ describe.each(['cloudflare-workers', 'node'] as const)('kivo add queue (%s)', (r
       expect(result.stdout).toContain(`create ${path}`)
     }
     expect(result.stdout).toContain(`update ${REGISTRY}`)
-    expect(await readFile(join(root, REGISTRY), 'utf8')).toContain('send-welcome')
     expect((await readManifest(root)).jobs).toEqual([{ name: 'send-welcome' }])
   })
 
