@@ -54,7 +54,23 @@ kivo g resource notes --crud --adapter db --protected
 
 `--adapter db` generates a database repository for the resource, `--protected` puts its routes behind `requireAuth` (documented with a bearer security scheme when `openapi` is installed). Kivo prints hints for dependencies, config and migrations and never runs them. See [`add`](commands.md#add), [`--adapter db`](commands.md#--adapter-db) and [`--protected`](commands.md#--protected).
 
-To target Node, run `kivo create my-api --runtime node`, or switch later with `kivo set runtime node` and apply the printed hints. `logger --provider pino` is node only.
+### Async infrastructure
+
+```bash
+kivo add events --provider memory
+kivo add cache --provider kv               # node: redis | memory
+kivo add queue --provider cloudflare-queues  # node: bullmq | memory
+kivo add scheduler --provider native
+kivo add mail --provider resend            # node: smtp
+kivo add storage --provider r2-binding     # node: fs | s3
+kivo g listener user-created
+kivo g job send-welcome
+kivo g schedule cleanup --cron "0 * * * *"
+```
+
+Each provider generates a port, an adapter and tests, and Kivo prints the hints for bindings, env and packages. See [`add`](commands.md#add) and the `generate` commands in [commands](commands.md).
+
+To target Node, run `kivo create my-api --runtime node`, or switch later with `kivo set runtime node` and apply the printed hints. Providers tied to one runtime (`logger` `pino`, `cache` `kv` or `redis`, `queue` `cloudflare-queues` or `bullmq`, `storage` `r2-binding` or `fs`, `mail` `smtp`) get a warning with the provider to switch to.
 
 ## 5. Build by hand
 

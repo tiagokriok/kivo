@@ -41,7 +41,7 @@ Optional top-level keys, omitted when empty:
 
 - `snippet`: added when `g controller` could not rewire an edited module.
 - `hints`: strings for steps you apply yourself (`kivo add`: `install: <pm> add <packages>`; `set runtime`: dependency, script, `tsconfig.json`, `biome.json` and `.gitignore` changes). Also printed as plain lines.
-- `warnings`: from `set runtime`, for installed providers the new runtime does not support and for `wrangler.jsonc` bindings or vars that `--force` would delete. Also printed as `warning:` on stderr. Exit stays `0`.
+- `warnings`: from `set runtime`, for installed providers the new runtime does not support (every capability, including cache, queue, storage and mail, with a `Switch with: kivo add <capability> --provider <name>` suggestion) and for `wrangler.jsonc` bindings or vars that `--force` would delete. Also printed as `warning:` on stderr. Exit stays `0`.
 
  `--json` with `--force` requires `--yes`.
 

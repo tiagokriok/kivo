@@ -37,9 +37,17 @@
 - `set runtime` warns about db and auth providers that do not support the target runtime
 - End-to-end integration on Workers (`drizzle-d1`) and Node (`drizzle-sqlite`) with every v0.2 capability, better-auth, openapi and a protected db resource (#62)
 
-## v0.4: async infrastructure
+## v0.4: async infrastructure (shipped)
 
-`queue`, `scheduler` (cron), `events`, `mail`, `storage`, `cache`
+- `cache`: `memory` on both runtimes, `kv` on workers, `redis` on node (#76, #77, #78)
+- `queue`: `memory` on both runtimes, `cloudflare-queues` on workers, `bullmq` on node with a separate worker entry. `g job` (#79, #80, #81)
+- `scheduler`: `native` cron (Cron Triggers on workers, `croner` on node). `g schedule --cron` (#82)
+- `events`: typed in-process event bus, `g listener` (#75)
+- `mail`: `resend` on both runtimes, `smtp` on node (#83, #84)
+- `storage`: `s3` on both runtimes, `r2-binding` on workers, `fs` on node (#85, #86, #87)
+- Managed Workers entry (`src/handlers.generated.ts`) with `queue` and `scheduled` handlers (#74)
+- `set runtime` warns about every installed provider that does not support the target runtime and suggests its alternative
+- End-to-end integration on Workers (`kv`, `cloudflare-queues`, `r2-binding`, `resend`) and Node (`memory` cache and queue, `fs`, `smtp`) with the v0.3 stack, events and scheduler (#88)
 
 ## v0.5+
 

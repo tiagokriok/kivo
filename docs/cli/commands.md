@@ -217,7 +217,7 @@ Files Kivo writes once are never touched: `package.json`, `tsconfig.json`, `biom
 - `tsconfig.json` `compilerOptions.types` and `include`, `biome.json` `files.includes`, `.gitignore`.
 - to `node`: delete `worker-configuration.d.ts`. To `cloudflare-workers`: run `<pm> run cf-typegen` after updating scripts and installing.
 
-Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`, db `drizzle-d1` on `node`, or db `drizzle-sqlite`, `drizzle-postgres` and `prisma` on `cloudflare-workers`) produce a `warning:` on stderr and a `warnings` array in `--json`. Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`. Switching to `node` also warns when `wrangler.jsonc` has bindings or vars (`kv_namespaces`, `d1_databases`, `vars`, ...), since `--force` deletes the file.
+Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`, db `drizzle-d1` on `node`, db `drizzle-sqlite`, `drizzle-postgres` and `prisma` on `cloudflare-workers`, cache `kv` or `redis`, queue `cloudflare-queues` or `bullmq`, storage `r2-binding` or `fs`, mail `smtp`) produce a `warning:` on stderr and a `warnings` array in `--json`. The warning suggests the provider's declared alternative for the target runtime (`kv` to `redis` and back, `cloudflare-queues` to `bullmq` and back, `r2-binding` to `fs`), or else the first provider that supports it (`fs` to `s3`, `smtp` to `resend`). Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`. Switching to `node` also warns when `wrangler.jsonc` has bindings or vars (`kv_namespaces`, `d1_databases`, `vars`, ...), since `--force` deletes the file.
 
 ## add
 
