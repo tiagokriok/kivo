@@ -29,6 +29,7 @@ export const versions = {
   nodemailer: '10.2.1',
   ioredis: '6.0.0',
   croner: '11.0.0',
+  bullmq: '6.5.0',
 } as const
 
 export const compatibilityDate = '2026-11-01'

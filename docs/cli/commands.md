@@ -247,7 +247,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `cache` | `memory`, `kv`, `redis` | `memory`: workers, node. `kv`: workers only. `redis`: node only | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values). `memory` is a bounded in-process adapter. `kv` (needs `config`) stores in a Cloudflare KV namespace. See below. |
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
-| `queue` | `memory`, `cloudflare-queues` (workers only, needs `config`) | workers, node | Typed job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. `memory` is in-process, `cloudflare-queues` runs on Cloudflare Queues. See below. |
+| `queue` | `memory`, `cloudflare-queues`, `bullmq` | `memory`: workers, node. `cloudflare-queues`: workers only. `bullmq`: node only | Typed job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. `memory` is in-process, `cloudflare-queues` (needs `config`) runs on Cloudflare Queues, `bullmq` (needs `config`) runs jobs on Redis in a separate worker process. See below. |
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
@@ -378,6 +378,25 @@ Create the queues with `wrangler queues create jobs` and `wrangler queues create
 - Retries: a failed message is retried with exponential backoff (`2^attempts` seconds, capped at 600) until Cloudflare `max_retries` (default 3) is spent. Then it goes to `dead_letter_queue`, or is dropped when none is set. An unknown job retries too, so a deploy that lags behind a producer does not lose it. An invalid payload (Zod failure) or a message that is not a job envelope is logged and acked, never retried.
 - Delivery is at least once. Make jobs idempotent.
 - Test locally with `wrangler dev` (local queues): a job enqueued from a route is consumed by the same worker.
+
+### queue (bullmq)
+
+`kivo add queue --provider bullmq` (node only, needs `config`, adds `bullmq`, `ioredis` and `zod` if missing) keeps the same `Queue` port, `dispatchJob`, `jobs.generated.ts` and job files, so `g job` and existing jobs keep working after a swap from `memory` (through the plan, and back). It generates, all managed, on top of the shared port, dispatch, registry and memory adapter:
+
+- `src/shared/adapters/bullmq-queue.adapter.ts` (+ `.test.ts`): `createBullmqQueue(jobs, producer)` validates with `assertJobPayload` and adds the job to the BullMQ queue, `createJobProcessor(jobs, ctx)` consumes by job name with `dispatchJob`, `logJobFailure`, and `defaultJobOptions`.
+- `src/shared/queue/client.ts`: `getQueue(env = process.env)` returns one producer per env. Producer connections fail fast (`enableOfflineQueue: false`): `enqueue` rejects while Redis is down. Generated job tests use `createMemoryQueue`, so they need no Redis.
+- `src/shared/queue/worker.ts`: `startWorker(env, { logger?, concurrency? })` (default `concurrency: 1`) returns `{ close() }`.
+- `src/worker.ts`: the worker entry, a separate process from the app. Handles `SIGTERM` and `SIGINT` by finishing active jobs, closing the connections and exiting `0`. A second signal, or 10s without closing, forces exit `1`.
+
+Behavior:
+
+- Config key `redisUrl` from `REDIS_URL` (default `redis://localhost:6379` outside production), required with `APP_ENV=production`. It shares the key with `cache --provider redis`: with both installed `config.ts` has one `REDIS_URL` entry and one production check, in either install order.
+- Redis must run with `maxmemory-policy noeviction`. Jobs enqueued while the worker is down wait in Redis. With Redis unreachable at boot the worker keeps retrying and logs connection errors in a loop until it is back.
+- Defaults (`defaultJobOptions` in the adapter): 3 attempts, exponential backoff starting at 1s, last 100 completed and last 1000 failed jobs kept. Every failed attempt is logged (`job attempt failed`, then `job failed` after the last, with `{ job, attempt, maxAttempts, error }`). An exhausted job stays in the failed set, there is no separate dead-letter queue. An invalid payload or unknown job fails the same way when consumed.
+- The payload is stored as JSON, so values such as `Date` arrive as strings and are parsed again by the job schema.
+- Package scripts are not edited, `add` prints the hint: `"worker": "tsx watch src/worker.ts"`, `"build:worker": "esbuild src/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/worker.js"`, `"start:worker": "node dist/worker.js"`.
+- `set runtime cloudflare-workers` on a bullmq project points at `kivo add queue --provider cloudflare-queues`.
+- The repo CI runs a `redis` service container and the integration test (`tests/integration/queue-bullmq.test.ts`) enqueues from the app, consumes (with a retry) in the worker process and checks the `SIGTERM` exit against `REDIS_URL` (default `redis://localhost:6379`). It skips with a message when Redis is unreachable locally and fails in CI.
 
 ### scheduler
 
