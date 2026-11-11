@@ -123,6 +123,7 @@ import {
   prismaSchemaFile,
   prismaTestFile,
 } from './prisma-templates.js'
+import { bullmqProviderHints, bullmqQueueFiles } from './queue-bullmq-templates.js'
 import {
   CLOUDFLARE_QUEUE_ADAPTER_PATH,
   CLOUDFLARE_QUEUE_TEST_PATH,
@@ -300,7 +301,7 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: r2ConfigSchema(),
       mapping: r2ConfigMapping(),
     },
-    installed.cache?.provider === 'redis' && {
+    (installed.cache?.provider === 'redis' || installed.queue?.provider === 'bullmq') && {
       schema: redisConfigSchema(),
       mapping: redisConfigMapping(),
       refine: redisConfigRefine(),
@@ -772,6 +773,18 @@ export const capabilities: CapabilityRegistry = {
             expression: 'queueHandler',
           },
         ],
+      },
+      bullmq: {
+        runtimes: ['node'],
+        runtimeAlternative: { 'cloudflare-workers': 'cloudflare-queues' },
+        dependencies: [
+          `bullmq@${versions.bullmq}`,
+          `ioredis@${versions.ioredis}`,
+          `zod@${versions.zod}`,
+        ],
+        hints: bullmqProviderHints,
+        requires: { capabilities: ['config'] },
+        files: bullmqQueueFiles,
       },
     },
   },

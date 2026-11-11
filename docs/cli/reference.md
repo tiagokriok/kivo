@@ -146,6 +146,7 @@ kivo add storage --provider fs          # node only, needs config
 kivo add events --provider memory
 kivo add queue --provider memory
 kivo add queue --provider cloudflare-queues  # workers only, needs config
+kivo add queue --provider bullmq        # node only, needs config
 kivo add scheduler --provider native
 ```
 
@@ -155,6 +156,7 @@ demo/
 │   └── manifest.json                      source of truth, file hashes
 ├── src/
 │   ├── index.ts                           runtime entry (Workers or Node)
+│   ├── worker.ts                          kivo add queue --provider bullmq (node)
 │   ├── handlers.generated.ts              managed Workers handlers (fetch, queue, scheduled)
 │   ├── env.ts                             env type (runtime-specific)
 │   ├── app.ts                             Hono app, /health, mounts modules
