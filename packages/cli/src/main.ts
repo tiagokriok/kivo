@@ -41,7 +41,7 @@ Commands:
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, requires config], events [memory])
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, requires config], events [memory])
 
 Options:
   --dry-run  Print the plan, write nothing

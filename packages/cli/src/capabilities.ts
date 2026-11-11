@@ -32,6 +32,17 @@ import {
   kvProviderHints,
 } from './cache-kv-templates.js'
 import {
+  REDIS_CACHE_ADAPTER_PATH,
+  REDIS_CACHE_TEST_PATH,
+  redisCacheAdapter,
+  redisCacheClientFile,
+  redisCacheTestFile,
+  redisConfigMapping,
+  redisConfigRefine,
+  redisConfigSchema,
+  redisProviderHints,
+} from './cache-redis-templates.js'
+import {
   CACHE_CLIENT_PATH,
   CACHE_PORT_PATH,
   cacheClientFile,
@@ -168,6 +179,7 @@ export type Provider = {
     resourceValidation?: Manifest['validation']
   }
   middleware?: MiddlewareSnippet
+  runtimeAlternative?: Partial<Record<Runtime, string>>
   files?: (manifest: Manifest) => Record<string, string>
   entryHandlers?: (manifest: Manifest) => EntryHandlerSnippet[]
 }
@@ -265,6 +277,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
     installed.storage?.provider === 'r2-binding' && {
       schema: r2ConfigSchema(),
       mapping: r2ConfigMapping(),
+    },
+    installed.cache?.provider === 'redis' && {
+      schema: redisConfigSchema(),
+      mapping: redisConfigMapping(),
+      refine: redisConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -600,6 +617,7 @@ export const capabilities: CapabilityRegistry = {
       },
       kv: {
         runtimes: ['cloudflare-workers'],
+        runtimeAlternative: { node: 'redis' },
         dependencies: [],
         hints: kvProviderHints,
         requires: { capabilities: ['config'] },
@@ -608,6 +626,19 @@ export const capabilities: CapabilityRegistry = {
           [KV_CACHE_ADAPTER_PATH]: kvCacheAdapter(),
           [CACHE_CLIENT_PATH]: kvCacheClientFile(),
           [KV_CACHE_TEST_PATH]: kvCacheTestFile(),
+        }),
+      },
+      redis: {
+        runtimes: ['node'],
+        runtimeAlternative: { 'cloudflare-workers': 'kv' },
+        dependencies: [`ioredis@${versions.ioredis}`],
+        hints: redisProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [CACHE_PORT_PATH]: cachePort(),
+          [REDIS_CACHE_ADAPTER_PATH]: redisCacheAdapter(),
+          [CACHE_CLIENT_PATH]: redisCacheClientFile(),
+          [REDIS_CACHE_TEST_PATH]: redisCacheTestFile(),
         }),
       },
     },
