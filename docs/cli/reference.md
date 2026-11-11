@@ -130,6 +130,7 @@ kivo add logger --provider console
 kivo add rate-limit --provider memory
 kivo add cache --provider memory
 kivo add cache --provider kv           # workers only, needs config
+kivo add cache --provider redis        # node only, needs config
 kivo add db --provider drizzle-sqlite   # node only
 kivo add db --provider drizzle-postgres # node only
 kivo add db --provider drizzle-d1       # workers only

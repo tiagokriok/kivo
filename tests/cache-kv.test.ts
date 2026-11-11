@@ -270,7 +270,7 @@ describe('kivo add cache --provider kv', () => {
     const result = await kivo(root, 'set', 'runtime', 'node', '--dry-run')
 
     expect(result.stderr + result.stdout).toContain(
-      'cache provider "kv" does not support node. Switch with: kivo add cache --provider memory',
+      'cache provider "kv" does not support node. Switch with: kivo add cache --provider redis',
     )
   })
 })
