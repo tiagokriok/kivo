@@ -81,6 +81,20 @@ Needs the `events` capability (`kivo add events --provider memory`), otherwise e
 
 The listener is recorded in the manifest as `listeners: [{ name, event }]`. Rerunning is a no-op. Edited files are never overwritten by generating another listener.
 
+## generate job
+
+```bash
+kivo g job send-welcome
+```
+
+Needs the `queue` capability (`kivo add queue --provider memory`), otherwise exits `2` with that hint. The job name is lowercase letters, digits and `-`, starting with a letter (invalid or extra arguments: exit `2`). Two jobs that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/jobs/send-welcome.job.ts`: the Zod payload schema `sendWelcomeSchema` (starts as `{ id: z.string() }`, edit it), `SendWelcomePayload` and `sendWelcomeJob`, whose `handler(payload)` is empty for you to fill.
+- `src/jobs/send-welcome.job.test.ts`: runs the job end to end on the memory adapter, invalid payloads at enqueue and at consume, and consumer failure with retries.
+- Updates the managed `src/jobs.generated.ts` (the `jobs` map).
+
+The job is recorded in the manifest as `jobs: [{ name }]`. Rerunning is a no-op. Edited files are never overwritten by generating another job.
+
 ## generate resource
 
 ```bash
@@ -219,6 +233,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `cache` | `memory`, `kv`, `redis` | `memory`: workers, node. `kv`: workers only. `redis`: node only | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values). `memory` is a bounded in-process adapter. `kv` (needs `config`) stores in a Cloudflare KV namespace. See below. |
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
+| `queue` | `memory` | workers, node | Typed in-process job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -302,6 +317,26 @@ Behavior:
 - Listeners run concurrently and `publish` resolves when all settled. A listener that throws or rejects is logged (`logger.error('event listener failed', { event, error })`, `console.error` by default) and does not affect the caller or the other listeners.
 - The bus lives in one process. On Workers every isolate has its own bus and it is lost on recycle, so events are not delivered across isolates. Do not rely on it for durable work, use a queue.
 - Events exist once a listener is generated with `kivo g listener <event>`. Swap the transport by implementing `EventBus` and returning it from `getEventBus`.
+
+### queue
+
+`kivo add queue --provider memory` (both runtimes, adds `zod` if missing, no config fields) generates, all managed:
+
+- `src/shared/ports/queue.port.ts`: `JobDefinition` (`schema` plus `handler(payload)`), `JobMap` and `Queue<J>` with `enqueue(job, payload) => Promise<void>`. Job names and payload types come from the map of definitions.
+- `src/shared/queue/dispatch.ts`: `assertJobPayload` and `dispatchJob(jobs, job, payload)`. Providers share it: `enqueue` validates with `assertJobPayload`, the consumer calls `dispatchJob`, which looks the job up by name, parses the payload again and runs the handler.
+- `src/shared/adapters/memory-queue.adapter.ts`: `createMemoryQueue(jobs, { logger?, maxAttempts?, retryDelayMs? })`, which also exposes `idle()` to await pending work (tests).
+- `src/shared/adapters/memory-queue.adapter.test.ts`: enqueue, validation, retry and give-up.
+- `src/jobs.generated.ts`: the `jobs` map, rendered from the manifest `jobs`.
+- `src/shared/queue/client.ts`: `getQueue(env)` returns one shared queue per process with every job registered.
+
+Behavior:
+
+- `enqueue` parses the payload with the job schema first. An invalid payload or an unknown job rejects (the Zod error, or `unknown job`) and nothing is queued. The payload is cloned (`structuredClone`), so later mutation by the caller has no effect, and parsed again when consumed.
+- `enqueue` resolves once queued. The handler runs afterwards, never inside `enqueue`.
+- A failing handler is logged (`logger.error('job attempt failed', { job, attempt, maxAttempts, error })`, `console.error` by default) and retried. Defaults: `maxAttempts: 3` (total runs, including the first) and `retryDelayMs: 0` (retry right away, no backoff). After the last attempt it logs `job failed` and the job is dropped: no dead-letter store. A failing job never affects the caller or other jobs.
+- The queue lives in one process. Jobs are lost on restart, and on Workers every isolate has its own queue and work may stop when the isolate is recycled. Use it for development and tests, not durable work.
+- Consumers for other transports plug in through the same contract: validate with the job schema on enqueue, dispatch by job name with `dispatchJob` when consuming, and keep the same retry and failure logging defaults. Swap by implementing `Queue` and returning it from `getQueue`.
+- A handler that imports `getQueue` makes an import cycle with `src/jobs.generated.ts`. It works when the app or `src/jobs.generated.ts` is imported first. In a test, import `src/jobs.generated` or `src/shared/queue/client` before the job file.
 
 ### db
 

@@ -17,6 +17,7 @@ import {
   validateModuleName,
   validateName,
 } from './generate.js'
+import { generateJob } from './generate-job.js'
 import { generateListener } from './generate-listener.js'
 import { type CliIo, DependencyConflictError, DriftError, ExitCode, UsageError } from './io.js'
 import type { Manifest } from './manifest.js'
@@ -37,11 +38,12 @@ Commands:
   generate adapter <module>/<name> [--port <port>]
   generate controller <module>
   generate listener <event>   (requires events: kivo add events --provider memory)
+  generate job <name>   (requires queue: kivo add queue --provider memory)
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>] [--protected]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory])
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory])
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -65,7 +67,7 @@ type Result = {
 }
 
 type Request =
-  | { kind: 'module' | 'controller' | 'listener'; name: string }
+  | { kind: 'module' | 'controller' | 'listener' | 'job'; name: string }
   | { kind: 'resource'; name: string; input: ResourceInput }
   | { kind: 'port' | 'use-case' | 'adapter'; block: BuildingBlock }
 
@@ -169,13 +171,14 @@ async function runGenerator(
     kind !== 'module' &&
     kind !== 'controller' &&
     kind !== 'listener' &&
+    kind !== 'job' &&
     kind !== 'resource' &&
     kind !== 'port' &&
     kind !== 'use-case' &&
     kind !== 'adapter'
   ) {
     throw new UsageError(
-      'unknown or missing generator (expected: module, controller, listener, resource, port, use-case, adapter)',
+      'unknown or missing generator (expected: module, controller, listener, job, resource, port, use-case, adapter)',
     )
   }
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
@@ -213,19 +216,21 @@ async function runGenerator(
             protected: values.protected ? true : undefined,
           },
         }
-      : kind === 'listener'
-        ? ({ kind, name: validateName('event', name) } as const)
-        : kind === 'module' || kind === 'controller'
-          ? ({ kind, name: validateModuleName(name) } as const)
-          : ({
-              kind,
-              block: buildBlock(
+      : kind === 'job'
+        ? ({ kind, name: validateName('job', name) } as const)
+        : kind === 'listener'
+          ? ({ kind, name: validateName('event', name) } as const)
+          : kind === 'module' || kind === 'controller'
+            ? ({ kind, name: validateModuleName(name) } as const)
+            : ({
                 kind,
-                parseTarget(kind, name),
-                parseList('port', values.uses),
-                values.port === undefined ? null : validateName('port', values.port),
-              ),
-            } as const)
+                block: buildBlock(
+                  kind,
+                  parseTarget(kind, name),
+                  parseList('port', values.uses),
+                  values.port === undefined ? null : validateName('port', values.port),
+                ),
+              } as const)
   const { root, manifest } = await findProject(io.cwd)
   const session = newSession(parsed, io)
   const { changes, snippet, message, hints } = await plan(
@@ -348,6 +353,9 @@ async function plan(
   }
   if (request.kind === 'listener') {
     return { changes: await generateListener(root, manifest, request.name, options, io) }
+  }
+  if (request.kind === 'job') {
+    return { changes: await generateJob(root, manifest, request.name, options, io) }
   }
   if (request.kind === 'controller') {
     return generateController(root, manifest, request.name, options, io)

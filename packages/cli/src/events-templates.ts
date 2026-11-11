@@ -11,7 +11,7 @@ export const eventFilePath = (event: string) => `src/events/${event}.event.ts`
 export const listenerFilePath = (event: string) => `src/listeners/${event}.listener.ts`
 export const listenerTestFilePath = (event: string) => `src/listeners/${event}.listener.test.ts`
 
-const eventKey = (event: string) => (/^[A-Za-z_$][\w$]*$/.test(event) ? event : `'${event}'`)
+export const eventKey = (event: string) => (/^[A-Za-z_$][\w$]*$/.test(event) ? event : `'${event}'`)
 
 const camelCase = (event: string) => {
   const pascal = toPascalCase(event)
@@ -160,7 +160,7 @@ export function getEventBus(_env: object = {}): EventBus<typeof events> {
 }
 `
 
-const wrapSignature = (head: string, param: string, tail: string) => {
+export const wrapSignature = (head: string, param: string, tail: string) => {
   const line = `${head}(${param})${tail}`
   return line.length <= 100 ? line : `${head}(\n  ${param},\n)${tail}`
 }
@@ -227,7 +227,7 @@ describe('${event} listener', () => {
 `
 }
 
-const byBiomeOrder = (left: string, right: string) =>
+export const byBiomeOrder = (left: string, right: string) =>
   `${left}_`.localeCompare(`${right}_`, 'en', { numeric: true })
 
 export const eventsRegistryFile = (listeners: Manifest['listeners']) => {

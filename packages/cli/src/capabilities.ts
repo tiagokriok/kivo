@@ -123,6 +123,7 @@ import {
   prismaSchemaFile,
   prismaTestFile,
 } from './prisma-templates.js'
+import { queueFiles, queueProviderHints } from './queue-templates.js'
 import {
   MEMORY_RATE_LIMIT_ADAPTER_PATH,
   memoryRateLimitAdapter,
@@ -726,6 +727,16 @@ export const capabilities: CapabilityRegistry = {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`zod@${versions.zod}`],
         files: eventsFiles,
+      },
+    },
+  },
+  queue: {
+    providers: {
+      memory: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`zod@${versions.zod}`],
+        hints: queueProviderHints,
+        files: queueFiles,
       },
     },
   },
