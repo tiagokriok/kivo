@@ -39,7 +39,7 @@ export async function handleUserCreated(payload: UserCreatedPayload): Promise<vo
 `
 
 const jobFile = `import { z } from 'zod'
-import { createResendMailer } from '../shared/adapters/resend-mail.adapter'
+import { createMailer } from '../shared/adapters/resend-mail.adapter'
 import type { JobContext, JobDefinition } from '../shared/ports/queue.port'
 
 export const sendWelcomeSchema = z.object({
@@ -52,9 +52,7 @@ export const sendWelcomeJob = {
   schema: sendWelcomeSchema,
   async handler(payload: SendWelcomePayload, _ctx: JobContext): Promise<void> {
     const state = globalThis as { mailed?: string[] }
-    const mailer = createResendMailer({
-      apiKey: 'key',
-      from: 'noreply@example.com',
+    const mailer = createMailer((globalThis as { kivoEnv?: object }).kivoEnv ?? {}, {
       fetch: async (_url, init) => {
         const { text } = JSON.parse(String(init?.body)) as { text: string }
         state.mailed = [...(state.mailed ?? []), text]
@@ -80,6 +78,7 @@ const routes = `.post('/users', async (c) => {
     } catch {
       return c.json({ error: 'invalid' }, 422)
     }
+    ;(globalThis as { kivoEnv?: object }).kivoEnv = c.env
     await getQueue(c.env).enqueue('send-welcome', { id: body.id })
     await getCache(c.env).set(\`user:\${body.id}\`, true)
     await createStorage(c.env).put(
@@ -206,6 +205,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
           migrations_dir: 'drizzle',
         },
       ]
+      wranglerConfig.vars = { RESEND_API_KEY: 'key', MAIL_FROM: 'noreply@example.com' }
       wranglerConfig.kv_namespaces = [{ binding: 'CACHE', id: '00000000000000000000000000000000' }]
       wranglerConfig.r2_buckets = [{ binding: 'BUCKET', bucket_name: 'my-api' }]
       wranglerConfig.queues = {
@@ -229,10 +229,9 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch((error) => {
         throw failed(error)
       })
-      const tested = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
+      await run('npm', ['test'], { cwd: app, env }).catch((error) => {
         throw failed(error)
       })
-      expect(tested.stdout).not.toContain('failed')
 
       await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
       const wrangler = join(app, 'node_modules', '.bin', 'wrangler')

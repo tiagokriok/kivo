@@ -440,9 +440,11 @@ describe('set runtime warnings over the registry', () => {
       expect(warning !== undefined).toBe(!supported)
       if (warning !== undefined) {
         const [fallback] = supporting(name, to)
-        expect(warning).toContain(
-          `Switch with: kivo add ${name} --provider ${alternative ?? fallback}`,
-        )
+        if (fallback === undefined) expect(warning).not.toContain('Switch with')
+        else
+          expect(warning).toContain(
+            `Switch with: kivo add ${name} --provider ${alternative ?? fallback}`,
+          )
       }
       expect((await manifestOf(root)).capabilities[name].provider).toBe(provider)
     },
