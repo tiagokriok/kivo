@@ -124,6 +124,7 @@ kivo g use-case billing/charge-customer --uses payment-gateway
 kivo g adapter billing/stripe-gateway --port payment-gateway
 kivo g controller billing
 kivo g listener user-created            # needs events
+kivo g job send-welcome                 # needs queue
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -142,6 +143,7 @@ kivo add storage --provider s3          # needs config
 kivo add storage --provider r2-binding  # workers only, needs config
 kivo add storage --provider fs          # node only, needs config
 kivo add events --provider memory
+kivo add queue --provider memory
 ```
 
 ```text
@@ -179,6 +181,10 @@ demo/
 │   │       └── adapters/
 │   │           ├── inbound/billing.controller.ts
 │   │           └── outbound/stripe-gateway.adapter.ts
+│   ├── jobs.generated.ts                  kivo add queue, g job
+│   ├── jobs/                              g job
+│   │   ├── send-welcome.job.ts
+│   │   └── send-welcome.job.test.ts
 │   ├── events.generated.ts                kivo add events, g listener
 │   ├── events/                            g listener
 │   │   └── user-created.event.ts
@@ -191,17 +197,22 @@ demo/
 │       │   ├── logger.port.ts
 │       │   ├── rate-limit.port.ts
 │       │   ├── event-bus.port.ts          kivo add events
+│       │   ├── queue.port.ts              kivo add queue
 │       │   └── storage.port.ts            kivo add storage
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
 │       │   ├── memory-event-bus.adapter.ts (+ .test.ts) kivo add events
+│       │   ├── memory-queue.adapter.ts    (+ .test.ts) kivo add queue
 │       │   ├── memory-rate-limit.adapter.ts
 │       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
 │       ├── events/
 │       │   └── client.ts                  getEventBus(env), kivo add events
+│       ├── queue/
+│       │   ├── client.ts                  getQueue(env), kivo add queue
+│       │   └── dispatch.ts                dispatchJob, kivo add queue
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
