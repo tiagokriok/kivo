@@ -224,6 +224,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
 | `storage` | `r2-binding` | workers | Requires `config`. Same `Storage` port over a Cloudflare R2 binding, no access keys. `signedUrl` is unsupported. See below. |
+| `storage` | `fs` | node | Requires `config`. Same `Storage` port over a local directory (`STORAGE_DIR`), safe against path traversal. `signedUrl` is unsupported. See below. |
 
 ### mail
 
@@ -266,13 +267,24 @@ Behavior:
 
 #### storage --provider r2-binding
 
-`kivo add storage --provider r2-binding` (workers only, needs `config`) reuses the same `Storage` port and swaps the adapter (`kivo add storage --provider s3` swaps back). `kivo set runtime node` warns that the provider does not support node and suggests `kivo add storage --provider s3`.
+`kivo add storage --provider r2-binding` (workers only, needs `config`) reuses the same `Storage` port and swaps the adapter (`kivo add storage --provider s3` swaps back). `kivo set runtime node` warns that the provider does not support node and suggests `kivo add storage --provider fs`.
 
 - `src/shared/adapters/r2-storage.adapter.ts`: `createStorage(env)` reads the binding named by `config` from `env` and throws `R2 binding "<name>" not found` when it is missing. `createR2Storage(bucket, { maxBufferBytes? })` is the pure factory over an `R2Bucket`. Keys are validated like the s3 adapter.
 - `src/shared/adapters/r2-storage.adapter.test.ts`: tests against a local R2 through `miniflare` (dev dependency, pinned, install it with your package manager).
 - `config` gains `R2_BINDING` (default `BUCKET`, `r2Binding`). No access keys and nothing required in production. Declare the binding in `wrangler.jsonc`: `"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "<bucket_name>" }]` (create it with `wrangler r2 bucket create <bucket_name>`), and set `R2_BINDING` under `vars` for another binding name.
 - `put(key, stream, { contentLength })` streams through `FixedLengthStream` (R2 needs a known length). A stream without `contentLength` is buffered up to `maxBufferBytes` (default 10 MiB) and throws `Storage put "<key>" body exceeds <n> bytes` beyond that.
 - `signedUrl` always rejects with `SignedUrlUnsupportedError` (exported by the adapter): R2 bindings cannot presign URLs. Invalid keys and options are still rejected first. Route uploads and downloads through your API with `put` and `get`, or use `--provider s3` with R2 access keys for presigned URLs.
+
+#### storage --provider fs
+
+`kivo add storage --provider fs` (node only, needs `config`, no dependencies) reuses the same `Storage` port and swaps the adapter (`kivo add storage --provider s3` swaps back). `kivo set runtime cloudflare-workers` warns that the provider does not support workers and suggests `kivo add storage --provider s3`.
+
+- `src/shared/adapters/fs-storage.adapter.ts`: `createStorage(env)` reads `storageDir` from `config` (one shared instance per env object, `createStorage()` reads `process.env`). `createFsStorage(rootDir)` is the pure factory. Objects are stored as files under `<rootDir>/objects/<key>` and their content type under `<rootDir>/meta/<key>.json`.
+- `src/shared/adapters/fs-storage.adapter.test.ts`: tests against a temporary directory.
+- `config` gains `STORAGE_DIR` (`storageDir`, default `./.storage` in development). Required with `APP_ENV=production`. Point it at a persistent volume and ignore it in git.
+- Path traversal is impossible: keys go through the shared `storageKeySchema` (no `..`, `.` or empty segments, no leading `/`, backslashes or control characters) and the resolved path must stay under the root, otherwise `Invalid storage key` is thrown before any file access. Symbolic links inside `STORAGE_DIR` are followed, so do not place untrusted links there.
+- `put` streams bodies to a temporary file and renames it, so readers never see a partial object. `get` answers `null` for a missing key or a key that is a prefix of other keys. `delete` is idempotent.
+- `signedUrl` always rejects with `SignedUrlUnsupportedError` (exported by the adapter). Invalid keys and options are still rejected first. Route uploads and downloads through your API with `put` and `get`, or use `--provider s3` for presigned URLs.
 
 ### events
 

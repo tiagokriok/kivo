@@ -132,6 +132,16 @@ import {
   rateLimitPort,
 } from './rate-limit-templates.js'
 import {
+  FS_STORAGE_ADAPTER_PATH,
+  FS_STORAGE_TEST_PATH,
+  fsConfigMapping,
+  fsConfigRefine,
+  fsConfigSchema,
+  fsProviderHints,
+  fsStorageAdapter,
+  fsStorageTestFile,
+} from './storage-fs-templates.js'
+import {
   R2_STORAGE_ADAPTER_PATH,
   R2_STORAGE_TEST_PATH,
   r2ConfigMapping,
@@ -282,6 +292,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: redisConfigSchema(),
       mapping: redisConfigMapping(),
       refine: redisConfigRefine(),
+    },
+    installed.storage?.provider === 'fs' && {
+      schema: fsConfigSchema(),
+      mapping: fsConfigMapping(),
+      refine: fsConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -684,11 +699,23 @@ export const capabilities: CapabilityRegistry = {
         dependencies: [],
         devDependencies: [`miniflare@${versions.miniflare}`],
         hints: r2ProviderHints,
+        runtimeAlternative: { node: 'fs' },
         requires: { capabilities: ['config'] },
         files: () => ({
           [STORAGE_PORT_PATH]: storagePort(),
           [R2_STORAGE_ADAPTER_PATH]: r2StorageAdapter(),
           [R2_STORAGE_TEST_PATH]: r2StorageTestFile(),
+        }),
+      },
+      fs: {
+        runtimes: ['node'],
+        dependencies: [],
+        hints: fsProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [STORAGE_PORT_PATH]: storagePort(),
+          [FS_STORAGE_ADAPTER_PATH]: fsStorageAdapter(),
+          [FS_STORAGE_TEST_PATH]: fsStorageTestFile(),
         }),
       },
     },
