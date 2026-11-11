@@ -71,6 +71,10 @@ export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions 
         message.ack()
       } catch (error) {
         logger.error('job failed', { job, attempts: message.attempts, error })
+        if (error instanceof z.ZodError) {
+          message.ack()
+          continue
+        }
         message.retry({ delaySeconds: retryDelaySeconds(message.attempts) })
       }
     }
@@ -155,7 +159,7 @@ describe('cloudflare queue consumer', () => {
     expect(logger.error).toHaveBeenCalledOnce()
   })
 
-  it('retries an invalid payload or unknown job so the dead letter queue can take it', async () => {
+  it('logs and acks an invalid payload, retries an unknown job', async () => {
     const logger = { error: vi.fn() }
     const consume = createQueueConsumer({ greet: { schema, handler: vi.fn() } }, { logger })
     const invalid = message({ job: 'greet', payload: { id: 1 } })
@@ -163,8 +167,10 @@ describe('cloudflare queue consumer', () => {
 
     await consume({ messages: [invalid.value, unknown.value] }, ctx)
 
-    expect(invalid.retry).toHaveBeenCalledOnce()
+    expect(invalid.ack).toHaveBeenCalledOnce()
+    expect(invalid.retry).not.toHaveBeenCalled()
     expect(unknown.retry).toHaveBeenCalledOnce()
+    expect(logger.error).toHaveBeenCalledTimes(2)
   })
 
   it('drops a message that is not a job envelope', async () => {
@@ -195,7 +201,6 @@ import {
   createQueueConsumer,
   type QueueProducer,
 } from '../adapters/cloudflare-queue.adapter'
-import { createMemoryQueue } from '../adapters/memory-queue.adapter'
 import type { JobMap, Queue } from '../ports/queue.port'
 
 const producerSchema = z.custom<QueueProducer>(
@@ -203,21 +208,16 @@ const producerSchema = z.custom<QueueProducer>(
 )
 
 const queues = new WeakMap<object, Queue<typeof jobs>>()
-let memoryQueue: Queue<typeof jobs> | undefined
 
 export function getQueue(env: object = {}): Queue<typeof jobs> {
   const cached = queues.get(env)
   if (cached) return cached
-  const { appEnv, queueBinding } = getConfig(env)
+  const { queueBinding } = getConfig(env)
   const binding = producerSchema.safeParse((env as Record<string, unknown>)[queueBinding])
   if (!binding.success) {
-    if (appEnv === 'production') {
-      throw new Error(
-        \`Queue binding "\${queueBinding}" not found. Declare it under queues.producers in wrangler.jsonc\`,
-      )
-    }
-    memoryQueue ??= createMemoryQueue(jobs)
-    return memoryQueue
+    throw new Error(
+      \`Queue binding "\${queueBinding}" not found. Declare it under queues.producers in wrangler.jsonc\`,
+    )
   }
   const queue = createCloudflareQueue(jobs, binding.data)
   queues.set(env, queue)
@@ -245,5 +245,5 @@ export const cloudflareQueueHints = () => [
   `wrangler.jsonc: add "queues": { "producers": [{ "binding": "${CLOUDFLARE_QUEUE_DEFAULT_BINDING}", "queue": "${CLOUDFLARE_QUEUE_DEFAULT_NAME}" }], "consumers": [{ "queue": "${CLOUDFLARE_QUEUE_DEFAULT_NAME}", "max_retries": 3, "dead_letter_queue": "${CLOUDFLARE_QUEUE_DEFAULT_NAME}-dlq" }] }, create them with: wrangler queues create ${CLOUDFLARE_QUEUE_DEFAULT_NAME} and wrangler queues create ${CLOUDFLARE_QUEUE_DEFAULT_NAME}-dlq`,
   `the producer binding name is read from QUEUE_BINDING (default ${CLOUDFLARE_QUEUE_DEFAULT_BINDING}); set it under "vars" in wrangler.jsonc if you use another name`,
   'queue: every job shares one queue and the managed queue handler dispatches by job name. Failed jobs are retried with exponential backoff (2s up to 10 minutes) until Cloudflare max_retries (default 3) is spent, then go to dead_letter_queue, or are dropped when none is set. Delivery is at least once, so make jobs idempotent. Payloads must be JSON',
-  'queue: without the binding, getQueue falls back to the in-process memory queue unless APP_ENV=production, so tests and a plain node run keep working',
+  'queue: getQueue throws when the producer binding is missing. Job tests use the memory adapter directly',
 ]

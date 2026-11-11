@@ -256,10 +256,14 @@ ${handler}
 
 export const jobTestFile = (job: string) => {
   const { job: definition } = jobNames(job)
+  const rejectsLine = `    await expect(createMemoryQueue(jobs).enqueue('${job}', {} as never)).rejects.toThrow()`
+  const rejectsInvalid =
+    rejectsLine.length <= 100
+      ? rejectsLine
+      : `    await expect(\n      createMemoryQueue(jobs).enqueue('${job}', {} as never),\n    ).rejects.toThrow()`
   return `import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jobs } from '../jobs.generated'
 import { createMemoryQueue } from '../shared/adapters/memory-queue.adapter'
-import { getQueue } from '../shared/queue/client'
 import { dispatchJob } from '../shared/queue/dispatch'
 import { ${definition} } from './${job}.job'
 
@@ -271,7 +275,7 @@ describe('${job} job', () => {
   it('runs end to end through the shared queue', async () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
-    await getQueue().enqueue('${job}', { id: 'job_1' })
+    await createMemoryQueue(jobs).enqueue('${job}', { id: 'job_1' })
 
     await vi.waitFor(() =>
       expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'job_1' }, expect.anything()),
@@ -281,7 +285,7 @@ describe('${job} job', () => {
   it('rejects an invalid payload at enqueue', async () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
-    await expect(getQueue().enqueue('${job}', {} as never)).rejects.toThrow()
+${rejectsInvalid}
 
     expect(handler).not.toHaveBeenCalled()
   })

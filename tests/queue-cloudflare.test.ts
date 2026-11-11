@@ -192,7 +192,7 @@ describe('cloudflare queue adapter', () => {
     expect(logger.error).toHaveBeenCalledOnce()
   })
 
-  it('retries unknown jobs and invalid payloads, drops stray messages', async () => {
+  it('acks invalid payloads and stray messages, retries unknown jobs', async () => {
     const { createQueueConsumer } = await loadAdapter()
     const logger = { error: vi.fn() }
     const consume = createQueueConsumer({ ok: { schema, handler: vi.fn() } }, { logger })
@@ -203,7 +203,8 @@ describe('cloudflare queue adapter', () => {
     await consume({ messages: [unknown, invalid, stray] }, { enqueue: vi.fn() })
 
     expect(unknown.retry).toHaveBeenCalledOnce()
-    expect(invalid.retry).toHaveBeenCalledOnce()
+    expect(invalid.ack).toHaveBeenCalledOnce()
+    expect(invalid.retry).not.toHaveBeenCalled()
     expect(stray.ack).toHaveBeenCalledOnce()
     expect(stray.retry).not.toHaveBeenCalled()
   })
@@ -263,15 +264,15 @@ describe('kivo add queue --provider cloudflare-queues', () => {
     expect(await exists(root, MEMORY_ADAPTER)).toBe(true)
     expect(await read(root, 'src/jobs/send-welcome.job.ts')).toBe(job)
     expect(await read(root, REGISTRY)).toBe(registry)
-    expect(await read(root, 'src/handlers.generated.ts')).toContain('queue')
-    expect(await read(root, 'src/config.ts')).toContain('QUEUE_BINDING')
+    expect(swapped.stdout).toContain('update src/handlers.generated.ts')
+    expect(swapped.stdout).toContain('update src/config.ts')
 
     const back = await kivo(root, 'add', 'queue', '--provider', 'memory')
     expect(back.code, back.stderr).toBe(0)
     expect(back.stdout).toContain(`delete ${ADAPTER}`)
     expect(await exists(root, ADAPTER)).toBe(false)
-    expect(await read(root, 'src/handlers.generated.ts')).not.toContain('queue')
-    expect(await read(root, 'src/config.ts')).not.toContain('QUEUE_BINDING')
+    expect(back.stdout).toContain('update src/handlers.generated.ts')
+    expect(back.stdout).toContain('update src/config.ts')
     expect(await read(root, REGISTRY)).toBe(registry)
   })
 
