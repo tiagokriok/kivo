@@ -123,7 +123,17 @@ import {
   prismaSchemaFile,
   prismaTestFile,
 } from './prisma-templates.js'
-import { queueFiles, queueProviderHints } from './queue-templates.js'
+import {
+  CLOUDFLARE_QUEUE_ADAPTER_PATH,
+  CLOUDFLARE_QUEUE_TEST_PATH,
+  cloudflareQueueAdapter,
+  cloudflareQueueClientFile,
+  cloudflareQueueConfigMapping,
+  cloudflareQueueConfigSchema,
+  cloudflareQueueHints,
+  cloudflareQueueTestFile,
+} from './queue-cloudflare-templates.js'
+import { QUEUE_CLIENT_PATH, queueFiles, queueProviderHints } from './queue-templates.js'
 import {
   MEMORY_RATE_LIMIT_ADAPTER_PATH,
   memoryRateLimitAdapter,
@@ -299,6 +309,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: fsConfigSchema(),
       mapping: fsConfigMapping(),
       refine: fsConfigRefine(),
+    },
+    installed.queue?.provider === 'cloudflare-queues' && {
+      schema: cloudflareQueueConfigSchema(),
+      mapping: cloudflareQueueConfigMapping(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -738,6 +752,26 @@ export const capabilities: CapabilityRegistry = {
         dependencies: [`zod@${versions.zod}`],
         hints: queueProviderHints,
         files: queueFiles,
+      },
+      'cloudflare-queues': {
+        runtimes: ['cloudflare-workers'],
+        runtimeAlternative: { node: 'bullmq' },
+        dependencies: [`zod@${versions.zod}`],
+        hints: cloudflareQueueHints,
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          ...queueFiles(manifest),
+          [CLOUDFLARE_QUEUE_ADAPTER_PATH]: cloudflareQueueAdapter(),
+          [CLOUDFLARE_QUEUE_TEST_PATH]: cloudflareQueueTestFile(),
+          [QUEUE_CLIENT_PATH]: cloudflareQueueClientFile(),
+        }),
+        entryHandlers: () => [
+          {
+            handler: 'queue',
+            imports: ["import { queueHandler } from './shared/queue/client'"],
+            expression: 'queueHandler',
+          },
+        ],
       },
     },
   },

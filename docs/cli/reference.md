@@ -145,6 +145,7 @@ kivo add storage --provider r2-binding  # workers only, needs config
 kivo add storage --provider fs          # node only, needs config
 kivo add events --provider memory
 kivo add queue --provider memory
+kivo add queue --provider cloudflare-queues  # workers only, needs config
 kivo add scheduler --provider native
 ```
 
@@ -210,6 +211,7 @@ demo/
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
 │       │   ├── memory-event-bus.adapter.ts (+ .test.ts) kivo add events
 │       │   ├── memory-queue.adapter.ts    (+ .test.ts) kivo add queue
+│       │   ├── cloudflare-queue.adapter.ts (+ .test.ts) kivo add queue --provider cloudflare-queues
 │       │   ├── memory-rate-limit.adapter.ts
 │       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
 │       ├── cache/
