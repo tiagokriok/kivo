@@ -146,7 +146,7 @@ describe('storage r2-binding provider', () => {
 
     expect(result.code, result.stderr).toBe(0)
     expect(result.stderr).toContain(
-      'warning: storage provider "r2-binding" does not support node. Switch with: kivo add storage --provider s3',
+      'warning: storage provider "r2-binding" does not support node. Switch with: kivo add storage --provider fs',
     )
   })
 
