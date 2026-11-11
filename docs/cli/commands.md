@@ -247,8 +247,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `rate-limit` | `memory` | workers, node | Fixed window per client. Over the limit answers `429` with `Retry-After` (seconds). Workers key on `cf-connecting-ip`. Node keys on the socket address (`@hono/node-server/conninfo`), or the right-most `x-forwarded-for` entry when `TRUST_PROXY` is `true` (only behind a proxy you control). Requests without a key are not limited. |
 | `cache` | `memory`, `kv`, `redis` | `memory`: workers, node. `kv`: workers only. `redis`: node only | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values). `memory` is a bounded in-process adapter. `kv` (needs `config`) stores in a Cloudflare KV namespace. See below. |
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
-| `queue` | `memory` | workers, node | Typed in-process job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. See below. |
-| `queue` | `cloudflare-queues` | workers only, needs `config` | Jobs on Cloudflare Queues: producer binding plus the managed `queue` handler. See `queue (cloudflare-queues)` below. |
+| `queue` | `memory`, `cloudflare-queues` (workers only, needs `config`) | workers, node | Typed job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. `memory` is in-process, `cloudflare-queues` runs on Cloudflare Queues. See below. |
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
@@ -362,7 +361,7 @@ Behavior:
 - `src/shared/adapters/cloudflare-queue.adapter.ts` (+ `.test.ts`): `createCloudflareQueue(jobs, producer)` validates with `assertJobPayload` and sends `{ job, payload }`. `createQueueConsumer(jobs, { logger?, retryDelaySeconds? })` dispatches each message by job name with `dispatchJob`, then `ack()`s it, or `retry({ delaySeconds })`s it on failure (logged as `job failed`). A bad message never fails the rest of the batch.
 - `src/shared/queue/client.ts`: `getQueue(env)` reads the producer binding named by `QUEUE_BINDING` (default `QUEUE`) and exports `queueHandler`, wired into the managed `src/handlers.generated.ts` as `queue`.
 - `QUEUE_BINDING` is added to `src/config.ts` as `queueBinding`.
-- The memory adapter stays, because generated job tests use it and `getQueue` falls back to it when the binding is missing and `APP_ENV` is not `production` (in production it throws).
+- The memory adapter stays rendered because generated job tests use it directly. `getQueue(env)` throws when the producer binding is missing.
 
 `wrangler.jsonc` (printed as a hint, not edited):
 
@@ -376,7 +375,7 @@ Behavior:
 Create the queues with `wrangler queues create jobs` and `wrangler queues create jobs-dlq`.
 
 - All jobs share one queue. Messages are `{ job, payload }`, JSON only.
-- Retries: a failed message is retried with exponential backoff (`2^attempts` seconds, capped at 600) until Cloudflare `max_retries` (default 3) is spent. Then it goes to `dead_letter_queue`, or is dropped when none is set. Unknown jobs and invalid payloads retry too, so a deploy that lags behind a producer does not lose them. A message that is not a job envelope is logged and acked.
+- Retries: a failed message is retried with exponential backoff (`2^attempts` seconds, capped at 600) until Cloudflare `max_retries` (default 3) is spent. Then it goes to `dead_letter_queue`, or is dropped when none is set. An unknown job retries too, so a deploy that lags behind a producer does not lose it. An invalid payload (Zod failure) or a message that is not a job envelope is logged and acked, never retried.
 - Delivery is at least once. Make jobs idempotent.
 - Test locally with `wrangler dev` (local queues): a job enqueued from a route is consumed by the same worker.
 
