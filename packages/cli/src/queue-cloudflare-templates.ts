@@ -233,10 +233,7 @@ export const queueHandler: ExportedHandlerQueueHandler<CloudflareBindings> = asy
 `
 
 export const cloudflareQueueConfigSchema = () => `
-    QUEUE_BINDING: z.preprocess(
-      blankToUndefined,
-      z.string().trim().min(1).default('${CLOUDFLARE_QUEUE_DEFAULT_BINDING}'),
-    ),`
+    QUEUE_BINDING: z.preprocess(blankToUndefined, z.string().trim().min(1).default('${CLOUDFLARE_QUEUE_DEFAULT_BINDING}')),`
 
 export const cloudflareQueueConfigMapping = () => `
     queueBinding: env.QUEUE_BINDING,`
