@@ -16,6 +16,7 @@ import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { addResource, hashContents } from './render.js'
 import { installHint } from './set.js'
+import { NODE_ENTRY_PATH, nodeIndexTs } from './templates.js'
 import { detectPackageManager } from './verify.js'
 
 const MAX_ATTEMPTS = 3
@@ -142,6 +143,33 @@ async function adoptStarterEnv(
   return { ...manifest, files: { ...manifest.files, [ENV_PATH]: hashContents(current) } }
 }
 
+async function nodeEntryState(
+  root: string,
+  manifest: Manifest,
+  io: CliIo,
+): Promise<{ wired: boolean; manifest: Manifest }> {
+  const current = await readIfExists(join(root, NODE_ENTRY_PATH))
+  if (current === null) return { wired: false, manifest }
+  const withScheduler = {
+    ...manifest,
+    capabilities: { ...manifest.capabilities, scheduler: { provider: 'native' } },
+  }
+  const starters = { start: nodeIndexTs(manifest), wired: nodeIndexTs(withScheduler) }
+  const formatted = await formatRendered(await detectFormatter(root), root, starters, io)
+  const recorded = manifest.files[NODE_ENTRY_PATH]
+  const unedited =
+    [starters.start, starters.wired, formatted.start, formatted.wired].includes(current) ||
+    recorded === hashContents(current)
+  if (!unedited) return { wired: false, manifest }
+  return {
+    wired: true,
+    manifest: {
+      ...manifest,
+      files: { ...manifest.files, [NODE_ENTRY_PATH]: hashContents(current) },
+    },
+  }
+}
+
 export async function addCapability(
   root: string,
   manifest: Manifest,
@@ -149,7 +177,7 @@ export async function addCapability(
   providerName: string,
   options: GenerateOptions,
   io: CliIo,
-): Promise<{ changes: PlannedChange[]; message: string; hints: string[] }> {
+): Promise<{ changes: PlannedChange[]; message: string; hints: string[]; warnings: string[] }> {
   const capability = requireCapability(name, io.capabilities)
   const provider = Object.hasOwn(capability.providers, providerName)
     ? capability.providers[providerName]
@@ -181,7 +209,20 @@ export async function addCapability(
   }
   const next = name === 'db' && current !== providerName ? renameDbResources(swapped) : swapped
   const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]
-  const adopted = await adoptStarterEnv(root, manifest, next, io)
+  let adopted = await adoptStarterEnv(root, manifest, next, io)
+  const warnings: string[] = []
+  let wireEntry = false
+  if (name === 'scheduler' && manifest.runtime === 'node') {
+    const entry = await nodeEntryState(root, adopted, io)
+    adopted = entry.manifest
+    wireEntry = entry.wired
+    if (!wireEntry && (await readIfExists(join(root, NODE_ENTRY_PATH))) !== null) {
+      warnings.push(
+        'src/index.ts has edits, not wired. Import startScheduler from "./shared/scheduler/client" and call startScheduler() after serve()',
+      )
+    }
+  }
+  if (wireEntry) targets.push(NODE_ENTRY_PATH)
   const { changes } = await applyGenerated(
     root,
     adopted,
@@ -189,11 +230,21 @@ export async function addCapability(
     targets,
     options,
     io,
+    [],
+    (current): Record<string, string> =>
+      wireEntry ? { [NODE_ENTRY_PATH]: nodeIndexTs(current) } : {},
   )
-  if (changes.some((change) => change.type === 'conflict')) return { changes, message: '', hints }
+  if (changes.some((change) => change.type === 'conflict')) {
+    return { changes, message: '', hints, warnings }
+  }
   const written = changes.some((change) => change.type !== 'skip')
   if (current === providerName && !written) {
-    return { changes, message: `${name} is already installed with ${providerName}`, hints }
+    return {
+      changes,
+      message: `${name} is already installed with ${providerName}`,
+      hints,
+      warnings,
+    }
   }
   const what = current ? `${name} from ${current} to ${providerName}` : `${name} (${providerName})`
   const verbs = !current
@@ -202,5 +253,5 @@ export async function addCapability(
       ? ['restore', 'restored']
       : ['swap', 'swapped']
   const verb = options.dryRun ? `would ${verbs[0]}` : verbs[1]
-  return { changes, message: `${verb} ${what}`, hints }
+  return { changes, message: `${verb} ${what}`, hints, warnings }
 }

@@ -163,15 +163,20 @@ const workerConfigurationStub = () => `/* eslint-disable */
 interface CloudflareBindings {}
 `
 
-const nodeIndexTs = () => `import { serve } from '@hono/node-server'
-import { app } from './app'
+export const NODE_ENTRY_PATH = 'src/index.ts'
+
+export const nodeIndexTs = (manifest?: Manifest) => {
+  const scheduled = Boolean(manifest?.capabilities.scheduler)
+  return `import { serve } from '@hono/node-server'
+import { app } from './app'${scheduled ? "\nimport { startScheduler } from './shared/scheduler/client'" : ''}
 
 const port = Number(process.env.PORT ?? 3000)
 
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(\`Listening on http://localhost:\${info.port}\`)
 })
-`
+${scheduled ? '\nstartScheduler()\n' : ''}`
+}
 
 const appTs = () => `import { Hono } from 'hono'
 import type { AppEnv } from './env'
@@ -205,7 +210,7 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         'package.json': nodePackageJson(options),
         'tsconfig.json': nodeTsconfig(),
         [ENV_PATH]: renderEnv(options.manifest),
-        'src/index.ts': nodeIndexTs(),
+        'src/index.ts': nodeIndexTs(options.manifest),
       }
     : {
         '.gitignore': gitignore(),

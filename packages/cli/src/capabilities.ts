@@ -132,6 +132,7 @@ import {
   rateLimitMiddleware,
   rateLimitPort,
 } from './rate-limit-templates.js'
+import { schedulerFiles, schedulerHints } from './scheduler-templates.js'
 import {
   FS_STORAGE_ADAPTER_PATH,
   FS_STORAGE_TEST_PATH,
@@ -737,6 +738,26 @@ export const capabilities: CapabilityRegistry = {
         dependencies: [`zod@${versions.zod}`],
         hints: queueProviderHints,
         files: queueFiles,
+      },
+    },
+  },
+  scheduler: {
+    providers: {
+      native: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`croner@${versions.croner}`],
+        hints: schedulerHints,
+        files: schedulerFiles,
+        entryHandlers: (manifest) =>
+          manifest.runtime === 'cloudflare-workers'
+            ? [
+                {
+                  handler: 'scheduled',
+                  imports: ["import { scheduledHandler } from './shared/scheduler/client'"],
+                  expression: 'scheduledHandler',
+                },
+              ]
+            : [],
       },
     },
   },

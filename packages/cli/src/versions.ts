@@ -28,6 +28,7 @@ export const versions = {
   aws4fetch: '1.0.20',
   nodemailer: '10.2.1',
   ioredis: '6.0.0',
+  croner: '11.0.0',
 } as const
 
 export const compatibilityDate = '2026-11-01'
