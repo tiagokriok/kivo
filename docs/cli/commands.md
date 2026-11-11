@@ -248,6 +248,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `cache` | `memory`, `kv`, `redis` | `memory`: workers, node. `kv`: workers only. `redis`: node only | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values). `memory` is a bounded in-process adapter. `kv` (needs `config`) stores in a Cloudflare KV namespace. See below. |
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
 | `queue` | `memory` | workers, node | Typed in-process job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. See below. |
+| `queue` | `cloudflare-queues` | workers only, needs `config` | Jobs on Cloudflare Queues: producer binding plus the managed `queue` handler. See `queue (cloudflare-queues)` below. |
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
@@ -353,6 +354,31 @@ Behavior:
 - Consumers for other transports plug in through the same contract: validate with the job schema on enqueue, dispatch by job name with `dispatchJob` when consuming, and keep the same retry and failure logging defaults. Swap by implementing `Queue` and returning it from `getQueue`.
 - Handlers receive `ctx: { enqueue }` as their second argument and enqueue other jobs through it. Job files never import the queue client, so there is no import cycle. `dispatchJob(jobs, job, payload, ctx)` supplies the `ctx`, so every provider shares this shape.
 - On Workers, jobs run fire-and-forget after the response and may be cut off when the isolate ends. `createMemoryQueue` accepts `waitUntil` (for example `ctx.waitUntil.bind(ctx)` from the `ExecutionContext`) to keep them alive. `getQueue(env)` returns the `Queue` port only, `idle()` exists on `createMemoryQueue` for tests.
+
+### queue (cloudflare-queues)
+
+`kivo add queue --provider cloudflare-queues` (workers only, needs `config`, `node` is rejected and `set runtime node` suggests `bullmq`). Swaps with `memory` through the plan. It reuses the `Queue` port, `dispatchJob`, job files and `src/jobs.generated.ts` unchanged, so existing jobs keep working. Adds:
+
+- `src/shared/adapters/cloudflare-queue.adapter.ts` (+ `.test.ts`): `createCloudflareQueue(jobs, producer)` validates with `assertJobPayload` and sends `{ job, payload }`. `createQueueConsumer(jobs, { logger?, retryDelaySeconds? })` dispatches each message by job name with `dispatchJob`, then `ack()`s it, or `retry({ delaySeconds })`s it on failure (logged as `job failed`). A bad message never fails the rest of the batch.
+- `src/shared/queue/client.ts`: `getQueue(env)` reads the producer binding named by `QUEUE_BINDING` (default `QUEUE`) and exports `queueHandler`, wired into the managed `src/handlers.generated.ts` as `queue`.
+- `QUEUE_BINDING` is added to `src/config.ts` as `queueBinding`.
+- The memory adapter stays, because generated job tests use it and `getQueue` falls back to it when the binding is missing and `APP_ENV` is not `production` (in production it throws).
+
+`wrangler.jsonc` (printed as a hint, not edited):
+
+```jsonc
+"queues": {
+  "producers": [{ "binding": "QUEUE", "queue": "jobs" }],
+  "consumers": [{ "queue": "jobs", "max_retries": 3, "dead_letter_queue": "jobs-dlq" }]
+}
+```
+
+Create the queues with `wrangler queues create jobs` and `wrangler queues create jobs-dlq`.
+
+- All jobs share one queue. Messages are `{ job, payload }`, JSON only.
+- Retries: a failed message is retried with exponential backoff (`2^attempts` seconds, capped at 600) until Cloudflare `max_retries` (default 3) is spent. Then it goes to `dead_letter_queue`, or is dropped when none is set. Unknown jobs and invalid payloads retry too, so a deploy that lags behind a producer does not lose them. A message that is not a job envelope is logged and acked.
+- Delivery is at least once. Make jobs idempotent.
+- Test locally with `wrangler dev` (local queues): a job enqueued from a route is consumed by the same worker.
 
 ### scheduler
 
