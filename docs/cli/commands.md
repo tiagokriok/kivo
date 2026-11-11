@@ -95,6 +95,20 @@ Needs the `queue` capability (`kivo add queue --provider memory`), otherwise exi
 
 The job is recorded in the manifest as `jobs: [{ name }]`. Rerunning is a no-op. Edited files are never overwritten by generating another job.
 
+## generate schedule
+
+```bash
+kivo g schedule cleanup --cron "0 * * * *"
+```
+
+Needs the `scheduler` capability (`kivo add scheduler --provider native`), otherwise exits `2` with that hint. `--cron` is required and is validated with the same `croner` parser the Node provider runs. An invalid expression exits `2`. On `cloudflare-workers` it must also have exactly five fields (Cron Triggers take no seconds or `@daily` nicknames). The name is lowercase letters, digits and `-`, starting with a letter. Two names that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/schedules/cleanup.schedule.ts`: `runCleanup(env)`, an empty task for you to fill.
+- `src/schedules/cleanup.schedule.test.ts`: registration and dispatch by cron, and a next run on a pinned clock.
+- Updates the managed `src/schedules.generated.ts` (the `schedules` registry).
+
+The schedule is recorded in the manifest as `schedules: [{ name, cron }]`. Rerunning with the same cron is a no-op. Rerunning with another cron updates the registry and the manifest and keeps your edited task file. On Workers the output also prints the `triggers.crons` list to put in `wrangler.jsonc`.
+
 ## generate resource
 
 ```bash
@@ -234,6 +248,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `cache` | `memory`, `kv`, `redis` | `memory`: workers, node. `kv`: workers only. `redis`: node only | `Cache` port (`get`, `set` with `ttlSeconds`, `delete`; JSON values). `memory` is a bounded in-process adapter. `kv` (needs `config`) stores in a Cloudflare KV namespace. See below. |
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
 | `queue` | `memory` | workers, node | Typed in-process job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. See below. |
+| `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -338,6 +353,24 @@ Behavior:
 - Consumers for other transports plug in through the same contract: validate with the job schema on enqueue, dispatch by job name with `dispatchJob` when consuming, and keep the same retry and failure logging defaults. Swap by implementing `Queue` and returning it from `getQueue`.
 - Handlers receive `ctx: { enqueue }` as their second argument and enqueue other jobs through it. Job files never import the queue client, so there is no import cycle. `dispatchJob(jobs, job, payload, ctx)` supplies the `ctx`, so every provider shares this shape.
 - On Workers, jobs run fire-and-forget after the response and may be cut off when the isolate ends. `createMemoryQueue` accepts `waitUntil` (for example `ctx.waitUntil.bind(ctx)` from the `ExecutionContext`) to keep them alive. `getQueue(env)` returns the `Queue` port only, `idle()` exists on `createMemoryQueue` for tests.
+
+### scheduler
+
+`kivo add scheduler --provider native` (both runtimes, adds `croner`, no config fields) generates, all managed:
+
+- `src/shared/ports/scheduler.port.ts`: `ScheduledTask` (`name`, `cron`, `run(env)`) and `Scheduler` with `dispatch(cron, env)`.
+- `src/shared/adapters/native-scheduler.adapter.ts`: `createNativeScheduler(tasks, { logger? })`.
+- `src/shared/adapters/native-scheduler.adapter.test.ts`: dispatch by cron, failure isolation and registry sanity on a pinned clock.
+- `src/schedules.generated.ts`: the `schedules` registry, rendered from the manifest `schedules`.
+- `src/shared/scheduler/client.ts`: `getScheduler(env)`. Workers also export `scheduledHandler`, wired into the managed `src/handlers.generated.ts` as `scheduled`. Node exports `startScheduler(env?)`, which returns a stop function.
+
+Behavior:
+
+- `dispatch(cron, env)` runs every task registered with that exact cron string, concurrently. A task that throws or rejects is logged (`logger.error('scheduled task failed', { task, error })`) and does not stop the others. After all settled, `dispatch` rejects with an `AggregateError` so Workers records the invocation as failed.
+- Workers: the `scheduled` handler dispatches by `controller.cron`. Add every cron to `wrangler.jsonc` (`"triggers": { "crons": ["0 * * * *"] }`, printed as a hint by `kivo add scheduler` and `kivo g schedule`). Test locally with `wrangler dev --test-scheduled` and `curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=0+*+*+*+*"`.
+- Node: `kivo add scheduler` rewires `src/index.ts` to import `startScheduler` and call it after `serve()`, but only when the file still equals the generated starter (raw or formatter-normalized). The file is then tracked like the Workers entry, and rerunning or `set runtime` is idempotent. If you edited it, it is left untouched and a warning tells you to add the import and the `startScheduler()` call yourself. `startScheduler` starts one `croner` job per distinct cron with overlap protection, in UTC (`timezone: 'UTC'`) like Cron Triggers. Cron expressions may have a seconds field on Node.
+- Cron syntax differences: Node uses `croner`, which accepts more than Cloudflare Cron Triggers: a seconds field, `@daily` style nicknames, and the `L` (last day), `W` (nearest weekday) and `#` (nth weekday) modifiers. Cloudflare supports exactly five fields and its own set of those modifiers, so keep crons portable if you may switch runtime. `g schedule` only rejects what `croner` rejects, plus anything other than five fields on Workers. Name aliases (`MON`, `JAN`) work on both but check the modifiers against the Cloudflare cron docs.
+- Multi-replica caveat: on Node every replica runs every task, so scaled-out deployments run each task once per replica. Run a single instance for scheduled work or guard tasks with a lock. On Workers a Cron Trigger can fire more than once for the same time, so make tasks idempotent.
 
 ### db
 

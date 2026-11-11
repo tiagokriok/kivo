@@ -125,6 +125,7 @@ kivo g adapter billing/stripe-gateway --port payment-gateway
 kivo g controller billing
 kivo g listener user-created            # needs events
 kivo g job send-welcome                 # needs queue
+kivo g schedule cleanup --cron "0 * * * *"  # needs scheduler
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -144,6 +145,7 @@ kivo add storage --provider r2-binding  # workers only, needs config
 kivo add storage --provider fs          # node only, needs config
 kivo add events --provider memory
 kivo add queue --provider memory
+kivo add scheduler --provider native
 ```
 
 ```text
@@ -185,6 +187,10 @@ demo/
 │   ├── jobs/                              g job
 │   │   ├── send-welcome.job.ts
 │   │   └── send-welcome.job.test.ts
+│   ├── schedules.generated.ts             kivo add scheduler, g schedule
+│   ├── schedules/                         g schedule
+│   │   ├── cleanup.schedule.ts
+│   │   └── cleanup.schedule.test.ts
 │   ├── events.generated.ts                kivo add events, g listener
 │   ├── events/                            g listener
 │   │   └── user-created.event.ts
@@ -213,6 +219,8 @@ demo/
 │       ├── queue/
 │       │   ├── client.ts                  getQueue(env), kivo add queue
 │       │   └── dispatch.ts                dispatchJob, kivo add queue
+│       ├── scheduler/
+│       │   └── client.ts                  getScheduler(env), kivo add scheduler
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
