@@ -370,44 +370,80 @@ describe('set runtime', () => {
 describe('set runtime warnings over the registry', () => {
   type Runtime = 'cloudflare-workers' | 'node'
   const runtimes: Runtime[] = ['cloudflare-workers', 'node']
-  const dbFor: Record<Runtime, string> = {
-    'cloudflare-workers': 'drizzle-d1',
-    node: 'drizzle-sqlite',
-  }
 
-  const cases = ['db', 'auth'].flatMap((name) =>
+  const supporting = (name: string, runtime: Runtime) =>
+    Object.entries(capabilities[name]?.providers ?? {})
+      .filter(([, entry]) => entry.runtimes.includes(runtime))
+      .map(([provider]) => provider)
+
+  const cases = Object.keys(capabilities).flatMap((name) =>
     Object.entries(capabilities[name]?.providers ?? {}).flatMap(([provider, entry]) =>
       entry.runtimes.flatMap((from) =>
         runtimes
           .filter((to) => to !== from)
-          .map((to) => ({ name, provider, from, to, supported: entry.runtimes.includes(to) })),
+          .map((to) => ({
+            name,
+            provider,
+            from,
+            to,
+            supported: entry.runtimes.includes(to),
+            alternative: entry.runtimeAlternative?.[to],
+          })),
       ),
     ),
   )
 
-  async function install(from: Runtime, name: string, provider: string) {
-    const root = await makeProject(from)
-    await kivo(root, 'add', 'config', '--provider', 'zod')
-    if (name === 'auth' && provider === 'better-auth') {
-      await kivo(root, 'add', 'db', '--provider', dbFor[from])
+  async function addWithRequirements(
+    root: string,
+    runtime: Runtime,
+    name: string,
+    provider: string,
+  ) {
+    const requires = capabilities[name]?.providers[provider]?.requires
+    for (const required of requires?.capabilities ?? []) {
+      if (required in (await manifestOf(root)).capabilities) continue
+      const [first] = supporting(required, runtime)
+      await addWithRequirements(root, runtime, required, first as string)
+    }
+    if (requires?.validation) {
+      const set = await kivo(root, 'set', 'validation', requires.validation)
+      expect(set.code, set.stderr).toBe(0)
     }
     const added = await kivo(root, 'add', name, '--provider', provider)
-    expect(added.code, added.stderr).toBe(0)
+    expect(added.code, `${name} ${provider}\n${added.stderr}`).toBe(0)
+  }
+
+  async function install(from: Runtime, name: string, provider: string) {
+    const root = await makeProject(from)
+    await addWithRequirements(root, from, name, provider)
     return root
   }
 
+  it('covers every async capability in the registry', () => {
+    const names = new Set(cases.map((entry) => entry.name))
+    for (const name of ['cache', 'queue', 'storage', 'mail', 'events', 'scheduler']) {
+      expect(names.has(name), name).toBe(true)
+    }
+  })
+
   it.each(cases)(
     '$name $provider from $from to $to (supported: $supported)',
-    async ({ name, provider, to, from, supported }) => {
+    async ({ name, provider, to, from, supported, alternative }) => {
       const root = await install(from, name, provider)
 
       const result = await kivo(root, 'set', 'runtime', to, '--json')
 
-      expect(result.code).toBe(0)
-      const warned = (jsonOf(result).warnings ?? []).some((text) =>
+      expect(result.code, result.stdout + result.stderr).toBe(0)
+      const warning = (jsonOf(result).warnings ?? []).find((text) =>
         text.includes(`${name} provider "${provider}" does not support ${to}`),
       )
-      expect(warned).toBe(!supported)
+      expect(warning !== undefined).toBe(!supported)
+      if (warning !== undefined) {
+        const [fallback] = supporting(name, to)
+        expect(warning).toContain(
+          `Switch with: kivo add ${name} --provider ${alternative ?? fallback}`,
+        )
+      }
       expect((await manifestOf(root)).capabilities[name].provider).toBe(provider)
     },
     60_000,
