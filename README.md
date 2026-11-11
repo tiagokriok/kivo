@@ -29,6 +29,14 @@ pnpm dlx @tiagokriok/kivo add db --provider drizzle-d1           # node: drizzle
 pnpm dlx @tiagokriok/kivo add auth --provider better-auth        # or clerk | workos
 pnpm dlx @tiagokriok/kivo add openapi --provider zod-openapi     # /openapi.json and /docs
 pnpm dlx @tiagokriok/kivo g resource notes --crud --adapter db --protected
+pnpm dlx @tiagokriok/kivo add cache --provider kv                # node: redis | memory
+pnpm dlx @tiagokriok/kivo add queue --provider cloudflare-queues # node: bullmq | memory
+pnpm dlx @tiagokriok/kivo add storage --provider r2-binding      # node: fs | s3
+pnpm dlx @tiagokriok/kivo add mail --provider resend             # node: smtp
+pnpm dlx @tiagokriok/kivo add events --provider memory
+pnpm dlx @tiagokriok/kivo add scheduler --provider native
+pnpm dlx @tiagokriok/kivo g job send-welcome
+pnpm dlx @tiagokriok/kivo g schedule cleanup --cron "0 * * * *"
 pnpm test
 ```
 
