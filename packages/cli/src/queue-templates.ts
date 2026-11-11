@@ -25,9 +25,13 @@ export const jobNames = (job: string) => {
 
 export const queuePort = () => `import type { z } from 'zod'
 
+export type JobContext = {
+  enqueue(job: string, payload: unknown): Promise<void>
+}
+
 export type JobDefinition<S extends z.ZodType = z.ZodType> = {
   schema: S
-  handler(payload: z.output<S>): void | Promise<void>
+  handler(payload: z.output<S>, ctx: JobContext): void | Promise<void>
 }
 
 export type JobMap = Record<string, JobDefinition>
@@ -37,7 +41,8 @@ export type Queue<J extends JobMap> = {
 }
 `
 
-export const queueDispatchFile = () => `import type { JobMap } from '../ports/queue.port'
+export const queueDispatchFile =
+  () => `import type { JobContext, JobMap } from '../ports/queue.port'
 
 const lookup = (jobs: JobMap, job: string) => {
   const definition = Object.hasOwn(jobs, job) ? jobs[job] : undefined
@@ -49,9 +54,14 @@ export function assertJobPayload(jobs: JobMap, job: string, payload: unknown): v
   lookup(jobs, job).schema.parse(payload)
 }
 
-export async function dispatchJob(jobs: JobMap, job: string, payload: unknown): Promise<void> {
+export async function dispatchJob(
+  jobs: JobMap,
+  job: string,
+  payload: unknown,
+  ctx: JobContext,
+): Promise<void> {
   const definition = lookup(jobs, job)
-  await definition.handler(definition.schema.parse(payload))
+  await definition.handler(definition.schema.parse(payload), ctx)
 }
 `
 
@@ -72,6 +82,7 @@ export type MemoryQueueOptions = {
   logger?: QueueLogger
   maxAttempts?: number
   retryDelayMs?: number
+  waitUntil?: (promise: Promise<unknown>) => void
 }
 
 export type MemoryQueue<J extends JobMap> = Queue<J> & { idle(): Promise<void> }
@@ -84,6 +95,7 @@ export function createMemoryQueue<J extends JobMap>(
     logger = consoleErrorLogger,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
     retryDelayMs = 0,
+    waitUntil,
   } = options
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError('maxAttempts must be a positive integer')
@@ -96,7 +108,7 @@ export function createMemoryQueue<J extends JobMap>(
   const consume = async (job: string, payload: unknown) => {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        await dispatchJob(jobs, job, payload)
+        await dispatchJob(jobs, job, payload, ctx)
         return
       } catch (error) {
         const exhausted = attempt === maxAttempts
@@ -113,14 +125,18 @@ export function createMemoryQueue<J extends JobMap>(
     }
   }
 
+  const enqueue = async (job: string, payload: unknown) => {
+    assertJobPayload(jobs, job, payload)
+    const message = structuredClone(payload)
+    const task = Promise.resolve().then(() => consume(job, message))
+    pending.add(task)
+    void task.then(() => pending.delete(task))
+    waitUntil?.(task)
+  }
+  const ctx = { enqueue }
+
   return {
-    async enqueue(job, payload) {
-      assertJobPayload(jobs, job, payload)
-      const message = structuredClone(payload)
-      const task = Promise.resolve().then(() => consume(job, message))
-      pending.add(task)
-      void task.then(() => pending.delete(task))
-    },
+    enqueue,
     async idle() {
       while (pending.size > 0) await Promise.all([...pending])
     },
@@ -142,7 +158,7 @@ describe('memory queue', () => {
     await queue.enqueue('greet', { id: 'u1' })
     await queue.idle()
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' })
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything())
   })
 
   it('rejects an invalid payload at enqueue without running the handler', async () => {
@@ -170,6 +186,19 @@ describe('memory queue', () => {
     expect(logger.error).toHaveBeenCalledOnce()
   })
 
+  it('hands the handler a ctx that enqueues other jobs', async () => {
+    const child = vi.fn()
+    const queue = createMemoryQueue({
+      parent: { schema, handler: (payload, ctx) => ctx.enqueue('child', payload) },
+      child: { schema, handler: child },
+    })
+
+    await queue.enqueue('parent', { id: 'u1' })
+    await queue.idle()
+
+    expect(child).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything())
+  })
+
   it('gives up after maxAttempts and keeps the queue working', async () => {
     const logger = { error: vi.fn() }
     const failing = vi.fn().mockRejectedValue(new Error('failure'))
@@ -191,11 +220,12 @@ describe('memory queue', () => {
 `
 
 export const queueClientFile = () => `import { jobs } from '../../jobs.generated'
-import { createMemoryQueue, type MemoryQueue } from '../adapters/memory-queue.adapter'
+import { createMemoryQueue } from '../adapters/memory-queue.adapter'
+import type { Queue } from '../ports/queue.port'
 
-let queue: MemoryQueue<typeof jobs> | undefined
+let queue: Queue<typeof jobs> | undefined
 
-export function getQueue(_env: object = {}): MemoryQueue<typeof jobs> {
+export function getQueue(_env: object = {}): Queue<typeof jobs> {
   queue ??= createMemoryQueue(jobs)
   return queue
 }
@@ -203,13 +233,13 @@ export function getQueue(_env: object = {}): MemoryQueue<typeof jobs> {
 
 export const jobFile = (job: string) => {
   const { schema, job: definition, payload } = jobNames(job)
-  const handlerLine = `  async handler(_payload: ${payload}): Promise<void> {},`
+  const handlerLine = `  async handler(_payload: ${payload}, _ctx: JobContext): Promise<void> {},`
   const handler =
     handlerLine.length <= 100
       ? handlerLine
-      : `  async handler(\n    _payload: ${payload},\n  ): Promise<void> {},`
+      : `  async handler(\n    _payload: ${payload},\n    _ctx: JobContext,\n  ): Promise<void> {},`
   return `import { z } from 'zod'
-import type { JobDefinition } from '../shared/ports/queue.port'
+import type { JobContext, JobDefinition } from '../shared/ports/queue.port'
 
 export const ${schema} = z.object({
   id: z.string(),
@@ -242,16 +272,16 @@ describe('${job} job', () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
     await getQueue().enqueue('${job}', { id: 'job_1' })
-    await getQueue().idle()
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'job_1' })
+    await vi.waitFor(() =>
+      expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'job_1' }, expect.anything()),
+    )
   })
 
   it('rejects an invalid payload at enqueue', async () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
     await expect(getQueue().enqueue('${job}', {} as never)).rejects.toThrow()
-    await getQueue().idle()
 
     expect(handler).not.toHaveBeenCalled()
   })
@@ -259,9 +289,30 @@ describe('${job} job', () => {
   it('rejects an invalid payload at consume', async () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
-    await expect(dispatchJob(jobs, '${job}', {})).rejects.toThrow()
+    const consumed = dispatchJob(jobs, '${job}', {}, { enqueue: vi.fn() })
+
+    await expect(consumed).rejects.toThrow()
 
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('lets a handler enqueue another job through ctx', async () => {
+    const child = vi.fn()
+    const queue = createMemoryQueue({
+      parent: {
+        schema: ${definition}.schema,
+        handler: (payload, ctx) => ctx.enqueue('child', payload),
+      },
+      child: {
+        schema: ${definition}.schema,
+        handler: child,
+      },
+    })
+
+    await queue.enqueue('parent', { id: 'job_1' })
+    await queue.idle()
+
+    expect(child).toHaveBeenCalledExactlyOnceWith({ id: 'job_1' }, expect.anything())
   })
 
   it('logs a failing consumer and retries up to maxAttempts', async () => {
@@ -314,5 +365,5 @@ export const jobFiles = (job: string): Record<string, string> => ({
 })
 
 export const queueProviderHints = () => [
-  'queue: the memory provider runs jobs in-process. Jobs are lost on restart or isolate recycle and retried up to 3 times with no delay. Use it for development and tests',
+  'queue: the memory provider runs jobs in-process. Jobs are lost on restart or isolate recycle and retried up to 3 times with no delay. On Workers they run fire-and-forget after the response and may be cut off when the isolate ends. Use it for development and tests',
 ]

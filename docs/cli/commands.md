@@ -89,7 +89,7 @@ kivo g job send-welcome
 
 Needs the `queue` capability (`kivo add queue --provider memory`), otherwise exits `2` with that hint. The job name is lowercase letters, digits and `-`, starting with a letter (invalid or extra arguments: exit `2`). Two jobs that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
 
-- `src/jobs/send-welcome.job.ts`: the Zod payload schema `sendWelcomeSchema` (starts as `{ id: z.string() }`, edit it), `SendWelcomePayload` and `sendWelcomeJob`, whose `handler(payload)` is empty for you to fill.
+- `src/jobs/send-welcome.job.ts`: the Zod payload schema `sendWelcomeSchema` (starts as `{ id: z.string() }`, edit it), `SendWelcomePayload` and `sendWelcomeJob`, whose `handler(payload, ctx)` is empty for you to fill.
 - `src/jobs/send-welcome.job.test.ts`: runs the job end to end on the memory adapter, invalid payloads at enqueue and at consume, and consumer failure with retries.
 - Updates the managed `src/jobs.generated.ts` (the `jobs` map).
 
@@ -322,9 +322,9 @@ Behavior:
 
 `kivo add queue --provider memory` (both runtimes, adds `zod` if missing, no config fields) generates, all managed:
 
-- `src/shared/ports/queue.port.ts`: `JobDefinition` (`schema` plus `handler(payload)`), `JobMap` and `Queue<J>` with `enqueue(job, payload) => Promise<void>`. Job names and payload types come from the map of definitions.
+- `src/shared/ports/queue.port.ts`: `JobDefinition` (`schema` plus `handler(payload, ctx)`), `JobContext`, `JobMap` and `Queue<J>` with `enqueue(job, payload) => Promise<void>`. Job names and payload types come from the map of definitions.
 - `src/shared/queue/dispatch.ts`: `assertJobPayload` and `dispatchJob(jobs, job, payload)`. Providers share it: `enqueue` validates with `assertJobPayload`, the consumer calls `dispatchJob`, which looks the job up by name, parses the payload again and runs the handler.
-- `src/shared/adapters/memory-queue.adapter.ts`: `createMemoryQueue(jobs, { logger?, maxAttempts?, retryDelayMs? })`, which also exposes `idle()` to await pending work (tests).
+- `src/shared/adapters/memory-queue.adapter.ts`: `createMemoryQueue(jobs, { logger?, maxAttempts?, retryDelayMs?, waitUntil? })`, which also exposes `idle()` to await pending work (tests).
 - `src/shared/adapters/memory-queue.adapter.test.ts`: enqueue, validation, retry and give-up.
 - `src/jobs.generated.ts`: the `jobs` map, rendered from the manifest `jobs`.
 - `src/shared/queue/client.ts`: `getQueue(env)` returns one shared queue per process with every job registered.
@@ -336,7 +336,8 @@ Behavior:
 - A failing handler is logged (`logger.error('job attempt failed', { job, attempt, maxAttempts, error })`, `console.error` by default) and retried. Defaults: `maxAttempts: 3` (total runs, including the first) and `retryDelayMs: 0` (retry right away, no backoff). After the last attempt it logs `job failed` and the job is dropped: no dead-letter store. A failing job never affects the caller or other jobs.
 - The queue lives in one process. Jobs are lost on restart, and on Workers every isolate has its own queue and work may stop when the isolate is recycled. Use it for development and tests, not durable work.
 - Consumers for other transports plug in through the same contract: validate with the job schema on enqueue, dispatch by job name with `dispatchJob` when consuming, and keep the same retry and failure logging defaults. Swap by implementing `Queue` and returning it from `getQueue`.
-- A handler that imports `getQueue` makes an import cycle with `src/jobs.generated.ts`. It works when the app or `src/jobs.generated.ts` is imported first. In a test, import `src/jobs.generated` or `src/shared/queue/client` before the job file.
+- Handlers receive `ctx: { enqueue }` as their second argument and enqueue other jobs through it. Job files never import the queue client, so there is no import cycle. `dispatchJob(jobs, job, payload, ctx)` supplies the `ctx`, so every provider shares this shape.
+- On Workers, jobs run fire-and-forget after the response and may be cut off when the isolate ends. `createMemoryQueue` accepts `waitUntil` (for example `ctx.waitUntil.bind(ctx)` from the `ExecutionContext`) to keep them alive. `getQueue(env)` returns the `Queue` port only, `idle()` exists on `createMemoryQueue` for tests.
 
 ### db
 

@@ -43,9 +43,9 @@ describe('queue through a request', () => {
     const handler = vi.spyOn(sendWelcomeJob, 'handler')
 
     expect((await post({ id: 'u1' })).status).toBe(202)
-    await getQueue().idle()
-
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' })
+    await vi.waitFor(() =>
+      expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything()),
+    )
   })
 
   it('rejects an invalid payload', async () => {
