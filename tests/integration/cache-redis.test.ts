@@ -36,6 +36,9 @@ const reachable = (url: string) =>
   })
 
 const available = await reachable(redisUrl)
+if (!available && process.env.CI) {
+  throw new Error(`cache redis (integration): Redis not reachable at ${redisUrl} in CI`)
+}
 if (!available) {
   console.warn(
     `cache redis (integration) skipped: Redis not reachable at ${redisUrl}. Start one (docker run -p 6379:6379 redis:7) or set REDIS_URL`,

@@ -48,7 +48,8 @@ const exists = (root: string, path: string) =>
     () => true,
     () => false,
   )
-const read = (root: string, path: string) => readFile(join(root, path), 'utf8')
+const manifestOf = async (root: string) =>
+  JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8'))
 
 const fakeRedis = () => {
   const store = new Map<string, string>()
@@ -209,9 +210,9 @@ describe('kivo add cache --provider redis', () => {
 
     expect(result.code, result.stderr).toBe(0)
     expect(result.stdout).toContain('added cache (redis)')
-    expect(result.stdout).toContain('REDIS_URL')
+    expect(result.stdout).toContain(`update ${CONFIG}`)
     for (const path of PATHS) expect(await exists(root, path)).toBe(true)
-    expect(await read(root, CONFIG)).toContain('REDIS_URL')
+    expect((await manifestOf(root)).capabilities.cache).toEqual({ provider: 'redis' })
     const rerun = await kivo(root, 'add', 'cache', '--provider', 'redis')
     expect(rerun.code).toBe(0)
     expect(rerun.stdout).not.toMatch(/^(create|update|delete) /m)
@@ -233,7 +234,8 @@ describe('kivo add cache --provider redis', () => {
     expect(back.code, back.stderr).toBe(0)
     expect(await exists(root, MEMORY_ADAPTER)).toBe(true)
     expect(await exists(root, ADAPTER)).toBe(false)
-    expect(await read(root, CONFIG)).not.toContain('REDIS_URL')
+    expect(back.stdout).toContain(`update ${CONFIG}`)
+    expect((await manifestOf(root)).capabilities.cache).toEqual({ provider: 'memory' })
   })
 
   it('set runtime workers warns and points at kv', async () => {

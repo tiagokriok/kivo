@@ -38,10 +38,11 @@ export function createRedisCache(redis: RedisClient): Cache {
       }
     },
     async set(key, value, setOptions = {}) {
-      if (JSON.stringify(value) === undefined) {
+      const serialized = JSON.stringify(value)
+      if (serialized === undefined) {
         throw new TypeError('value is not JSON serializable')
       }
-      const json = JSON.stringify({ v: value })
+      const json = \`{"v":\${serialized}}\`
       const milliseconds = validTtl(setOptions)
       if (milliseconds === undefined) {
         await redis.set(key, json)
@@ -67,7 +68,9 @@ export function getCache(env: NodeJS.ProcessEnv = process.env): Cache {
   const cached = caches.get(env)
   if (cached) return cached
   const { redisUrl } = getConfig(env)
-  const cache = createRedisCache(new Redis(redisUrl ?? '${REDIS_DEFAULT_URL}'))
+  const client = new Redis(redisUrl ?? '${REDIS_DEFAULT_URL}', { maxRetriesPerRequest: 1 })
+  client.on('error', (error) => console.error('redis cache error:', error.message))
+  const cache = createRedisCache(client)
   caches.set(env, cache)
   return cache
 }
