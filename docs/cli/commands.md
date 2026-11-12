@@ -504,13 +504,13 @@ Spans:
 
 - Name `METHOD /route/:template` (the Hono route pattern, never the raw URL), or just `METHOD` when no route matched. Unknown methods become `_OTHER`.
 - Attributes: `http.request.method`, `http.route`, `http.response.status_code`, plus `error.type` (the error class name only) and ERROR status for thrown errors and `5xx`. Bodies, query strings, headers (including `authorization` and `cookie`) and exception messages are never recorded.
-- The incoming W3C `traceparent` is the parent. The middleware runs the request inside the span context and stores it as `c.get('otelContext')` (typed in `AppEnv`), so your own child spans use `tracer.startSpan(name, {}, c.get('otelContext'))` on both runtimes. Queue, scheduler and events spans are described under Async work below. Http client and logger spans are not instrumented. There is no global tracer provider or OpenTelemetry context manager.
+- The incoming W3C `traceparent` is the parent. The middleware runs the request inside the span context and stores it as `c.get('otelContext')` (typed in `AppEnv`), so your own child spans use `tracer.startSpan(name, {}, c.get('otelContext'))` on both runtimes. Queue, scheduler and events spans are described under Async work below. Http client spans are described under Http calls below, logger spans are not instrumented. There is no global tracer provider or OpenTelemetry context manager.
 
 Runtimes:
 
 - Node: `kivo add telemetry` rewires `src/index.ts` to import `startTelemetry` and call it before `serve()`, only when the file still equals the generated starter (same rule as `scheduler`, any order of the two). It builds the telemetry eagerly, so a production boot without an endpoint fails before listening, and registers `SIGTERM` and `SIGINT` handlers that flush pending spans and then re-raise the signal for the default exit (unless you registered other `SIGTERM` listeners, which then own the exit). If you edited `src/index.ts`, a warning tells you to add the import and the call.
 - The bullmq `src/worker.ts` process builds the telemetry at boot and flushes it after the worker closes on `SIGTERM` (see Async work).
-- Workers: the managed `src/handlers.generated.ts` wraps the handlers in `withTelemetry(...)`, which flushes with `ctx.waitUntil` after every `fetch`, `queue` and `scheduled` invocation. Set the headers with `wrangler secret put OTEL_EXPORTER_OTLP_HEADERS` and the endpoint in `vars` or `.dev.vars`. No compatibility flag is needed unless `queue`, `scheduler` or `events` is installed too (see Async work). The provider is created on the first request and cached per isolate. The Workers clock only advances on I/O, so CPU-bound spans can show close to `0ms`.
+- Workers: the managed `src/handlers.generated.ts` wraps the handlers in `withTelemetry(...)`, which flushes with `ctx.waitUntil` after every `fetch`, `queue` and `scheduled` invocation. Set the headers with `wrangler secret put OTEL_EXPORTER_OTLP_HEADERS` and the endpoint in `vars` or `.dev.vars`. No compatibility flag is needed unless `queue`, `scheduler`, `events` or `http` is installed too (see Async work and Http calls). The provider is created on the first request and cached per isolate. The Workers clock only advances on I/O, so CPU-bound spans can show close to `0ms`.
 - Export is best effort: a failing collector never fails a request, spans in the queue (2048) are dropped when full, and each export times out after 10s.
 - `src/shared/ports/telemetry.port.ts` and the others are managed, edits need `--force`.
 
@@ -518,7 +518,7 @@ Async work (installed together with `queue`, `scheduler` or `events`, in any ord
 
 Installing `telemetry` re-renders the managed files of the capabilities already installed, and installing them later renders them already traced, so both orders give the same files. A hand-edited managed file conflicts as usual (exit `3`). Without `telemetry` those files contain no OpenTelemetry code. Ports, job files, schedule files and listener files do not change. Managed files added next to the adapters:
 
-- `src/shared/telemetry/tracing.ts`: `traceEnqueue`, `traceConsume`, `traceTask`, `traceListener`, plus `injectTraceContext` and `extractTraceContext` (W3C `traceparent` and `tracestate`). The request span is kept in an `AsyncLocalStorage` (`activeContext()`, `runInContext()`), which is how `queue.enqueue` and `bus.publish` find the surrounding request without a parameter. `telemetry` without these capabilities does not render this file.
+- `src/shared/telemetry/tracing.ts`: `traceEnqueue`, `traceConsume`, `traceTask`, `traceListener`, plus `injectTraceContext` and `extractTraceContext` (W3C `traceparent` and `tracestate`). The request span is kept in an `AsyncLocalStorage` (`activeContext()`, `runInContext()`), which is how `queue.enqueue` and `bus.publish` find the surrounding request without a parameter. `telemetry` without these capabilities (or `http`) does not render this file.
 - `src/shared/telemetry/memory-exporter.ts` (a recording exporter for tests) and `tracing.test.ts`, plus a `*.tracing.test.ts` next to each traced adapter.
 
 Spans, all with the error class name only (never messages, payloads or job data):
@@ -539,12 +539,21 @@ Where the trace context travels:
 
 Notes:
 
-- **Workers: `compatibility_flags` is required.** With `telemetry` plus `queue`, `scheduler` or `events` on Workers, add `"compatibility_flags": ["nodejs_als"]` (or `nodejs_compat`) to `wrangler.jsonc`. The CLI never edits `wrangler.jsonc` (it is hand-edited JSONC), so it prints this as a hint. Without the flag the Worker fails to start because `node:async_hooks` cannot be resolved. A managed `src/shared/telemetry/async-hooks.d.ts` types it, since the Workers `tsconfig` has no Node types. It can coexist with `@types/node` (tested with `"node"` added to `types`).
+- **Workers: `compatibility_flags` is required.** With `telemetry` plus `queue`, `scheduler`, `events` or `http` on Workers, add `"compatibility_flags": ["nodejs_als"]` (or `nodejs_compat`) to `wrangler.jsonc`. The CLI never edits `wrangler.jsonc` (it is hand-edited JSONC), so it prints this as a hint. Without the flag the Worker fails to start because `node:async_hooks` cannot be resolved. A managed `src/shared/telemetry/async-hooks.d.ts` types it, since the Workers `tsconfig` has no Node types. It can coexist with `@types/node` (tested with `"node"` added to `types`).
 - `activeContext()` (exported by `src/shared/telemetry/client.ts`) returns the current OpenTelemetry context for your own child spans: `tracer.startSpan(name, {}, activeContext())`. `context.active()` from `@opentelemetry/api` returns the root context, because no global context manager is registered.
 - `getEventBus(env)` and `getQueue(env)` (memory providers) build one shared instance and resolve telemetry from the latest `env` they were given at each publish or enqueue, so a first call without `env` on Workers does not leave it untraced.
 - BullMQ: do not set the BullMQ `Queue` `telemetry` option (for example `bullmq-otel`) in `createProducer`. It overwrites `opts.telemetry.metadata` and breaks the link between enqueue and consume.
 - With telemetry disabled (no endpoint) nothing is traced and the queue messages are the same as without telemetry.
 - Retries of a Cloudflare queue message or a BullMQ job after a failure produce a new `consume` span per attempt, all children of the same `enqueue`.
+
+Http calls (installed together with `http`, in any order):
+
+- Every call of `getHttpClient(env, name?)` (the default client and the named ones from `g http-client`) is a `client` span named `<METHOD> <host>`, child of the active span (the request, a consumed job, a scheduled task). Attributes: `http.request.method`, `server.address` (host only, never the path or query), `http.response.status_code` when the upstream answered, and on failure `error.type` (the `HttpError` code: `http_status`, `network`, `timeout`, `invalid_body`, `circuit_open`, or the error class name) with the error status. Messages, urls, headers and bodies are never recorded.
+- W3C `traceparent` (and `tracestate`) of the client span is sent on the outbound request. A `traceparent` or `tracestate` you pass in `headers` is overwritten by the client span's context.
+- With `resilience` the span covers the logical call: retries, back-off waits and a circuit-open rejection all happen inside one span, and every attempt carries the same `traceparent`, so the upstream sees one parent per call. The attempts are not separate spans.
+- A call made outside any span (and with telemetry enabled) starts a trace of its own. With telemetry disabled (no endpoint) nothing is traced and no header is added.
+- `src/shared/telemetry/http.ts` holds `traceHttpCall` and `injectTraceHeaders`, and `http.test.ts` tests them. Installing `telemetry` re-renders `fetch-http.adapter.ts` and `client.ts`, and installing `http` later renders them already traced, so both orders give the same files. Without `telemetry` those files contain no OpenTelemetry code. `createFetchHttpClient({ telemetry })` takes a `Telemetry` or a function returning one, resolved at each call.
+- Workers: `http` with `telemetry` needs the same `compatibility_flags` entry as the async capabilities (the hint is printed), because the request span reaches the client through `AsyncLocalStorage`.
 
 ### db
 

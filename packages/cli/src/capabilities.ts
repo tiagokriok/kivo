@@ -202,6 +202,7 @@ import {
   storagePort,
 } from './storage-templates.js'
 import { tracingAsyncHints, tracingFiles } from './telemetry-async-templates.js'
+import { httpTracingFiles, tracesHttp } from './telemetry-http-templates.js'
 import {
   OTEL_TELEMETRY_ADAPTER_PATH,
   OTEL_TELEMETRY_TEST_PATH,
@@ -906,7 +907,11 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [HTTP_PORT_PATH]: httpPort(manifest),
           [FETCH_HTTP_ADAPTER_PATH]: fetchHttpAdapter(manifest),
-          [HTTP_CLIENT_PATH]: httpClientFile(manifest.runtime, httpClientsOf(manifest)),
+          [HTTP_CLIENT_PATH]: httpClientFile(
+            manifest.runtime,
+            httpClientsOf(manifest),
+            tracesHttp(manifest),
+          ),
           [FETCH_HTTP_TEST_PATH]: fetchHttpTestFile(manifest),
         }),
       },
@@ -938,6 +943,7 @@ export const capabilities: CapabilityRegistry = {
           [TELEMETRY_CLIENT_PATH]: telemetryClientFile(manifest),
           [ENV_PATH]: renderEnv(manifest),
           ...tracingFiles(manifest),
+          ...httpTracingFiles(manifest),
         }),
         entryWrappers: (manifest) =>
           manifest.runtime === 'cloudflare-workers'

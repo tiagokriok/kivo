@@ -1,5 +1,7 @@
 import type { Manifest } from './manifest.js'
 import { eventKey, toPascalCase } from './render.js'
+import { tracingAsyncHints } from './telemetry-async-templates.js'
+import { tracesHttp } from './telemetry-http-templates.js'
 
 export const HTTP_PORT_PATH = 'src/shared/ports/http.port.ts'
 export const FETCH_HTTP_ADAPTER_PATH = 'src/shared/adapters/fetch-http.adapter.ts'
@@ -129,7 +131,13 @@ export class HttpError extends Error {
 
 export const fetchHttpAdapter = (manifest: Manifest) => {
   const resilient = hasResilience(manifest)
-  const clientKeys = resilient ? "'fetch' | 'headers' | 'retry' | 'breaker'" : "'fetch' | 'headers'"
+  const traced = tracesHttp(manifest)
+  const call = traced ? 'request' : 'send'
+  const clientKeys = `'fetch' | 'headers'${resilient ? " | 'retry' | 'breaker'" : ''}${traced ? " | 'telemetry'" : ''}`
+  const clientOptions =
+    resilient && traced
+      ? `Pick<\n    FetchHttpClientOptions,\n    ${clientKeys}\n  >`
+      : `Pick<FetchHttpClientOptions, ${clientKeys}>`
   return `import type { z } from 'zod'
 import { getConfig } from '../../config'
 import {
@@ -149,6 +157,17 @@ import {
   retry as withRetry,
 } from '../resilience'`
       : ''
+  }${
+    traced
+      ? `
+import {
+  type HttpTelemetry,
+  injectTraceHeaders,
+  recordHttpStatus,
+  resolveHttpTelemetry,
+  traceHttpCall,
+} from '../telemetry/http'`
+      : ''
   }
 
 export const DEFAULT_TIMEOUT_MS = ${HTTP_DEFAULT_TIMEOUT_MS}
@@ -157,7 +176,7 @@ export type FetchHttpClientOptions = {
   baseUrl?: string
   timeoutMs?: number
   headers?: Record<string, string>
-  fetch?: typeof fetch${
+  fetch?: typeof fetch${traced ? '\n  telemetry?: HttpTelemetry' : ''}${
     resilient
       ? `
   retry?: false | RetryOptions
@@ -188,7 +207,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     baseUrl,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     headers: defaultHeaders = {},
-    fetch: fetchImpl = (input, init) => globalThis.fetch(input, init),${
+    fetch: fetchImpl = (input, init) => globalThis.fetch(input, init),${traced ? '\n    telemetry,' : ''}${
       resilient
         ? `
     retry: retryOption = {},
@@ -209,7 +228,19 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     return url.toString()
   }
 
-  async function ${resilient ? 'attempt' : 'send'}(
+${
+  resilient || traced
+    ? `  const locate = (target: string, query: HttpQuery | undefined) => {
+    try {
+      return buildUrl(target, query)
+    } catch {
+      return target
+    }
+  }
+
+`
+    : ''
+}  async function ${resilient ? 'attempt' : 'send'}(
     method: HttpMethod,
     target: string,
     body: unknown,
@@ -219,7 +250,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     for (const [name, value] of Object.entries(defaultHeaders)) headers.set(name, value)
     for (const [name, value] of Object.entries(requestOptions.headers ?? {})) {
       headers.set(name, value)
-    }
+    }${traced ? '\n    injectTraceHeaders(headers)' : ''}
     const details = { method, url: target, headers: Object.fromEntries(headers) }
 
     let payload: string | undefined
@@ -248,7 +279,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
       : timeout
 
     try {
-      const response = await fetchImpl(url, { method, headers, body: payload, signal })
+      const response = await fetchImpl(url, { method, headers, body: payload, signal })${traced ? '\n      recordHttpStatus(response.status)' : ''}
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined)
         throw new HttpError('http_status', \`responded \${response.status}\`, {
@@ -310,14 +341,6 @@ ${
           ...breakerOption,
         })
 
-  const locate = (target: string, query: HttpQuery | undefined) => {
-    try {
-      return buildUrl(target, query)
-    } catch {
-      return target
-    }
-  }
-
   const retryPolicy = (
     method: HttpMethod,
     perCall: HttpRequestOptions<z.ZodType>['retry'],
@@ -364,12 +387,24 @@ ${
 
 `
     : ''
+}${
+  traced
+    ? `  const request: typeof send = (method, target, body, requestOptions) =>
+    traceHttpCall(
+      resolveHttpTelemetry(telemetry),
+      method,
+      locate(target, requestOptions?.query),
+      () => send(method, target, body, requestOptions),
+    )
+
+`
+    : ''
 }  return {
-    get: (url, options) => send('GET', url, undefined, options as never) as never,
-    post: (url, body, options) => send('POST', url, body, options as never) as never,
-    put: (url, body, options) => send('PUT', url, body, options as never) as never,
-    patch: (url, body, options) => send('PATCH', url, body, options as never) as never,
-    delete: (url, options) => send('DELETE', url, undefined, options as never) as never,
+    get: (url, options) => ${call}('GET', url, undefined, options as never) as never,
+    post: (url, body, options) => ${call}('POST', url, body, options as never) as never,
+    put: (url, body, options) => ${call}('PUT', url, body, options as never) as never,
+    patch: (url, body, options) => ${call}('PATCH', url, body, options as never) as never,
+    delete: (url, options) => ${call}('DELETE', url, undefined, options as never) as never,
   }
 }
 
@@ -377,11 +412,11 @@ ${
   manifest.runtime === 'node'
     ? `export function createHttpClient(
   env: NodeJS.ProcessEnv = process.env,
-  options: Pick<FetchHttpClientOptions, ${clientKeys}> = {},
+  options: ${clientOptions} = {},
 ): HttpClient {`
     : `export function createHttpClient(
   env: object,
-  options: Pick<FetchHttpClientOptions, ${clientKeys}> = {},
+  options: ${clientOptions} = {},
 ): HttpClient {`
 }
   const { httpBaseUrl, httpTimeoutMs } = getConfig(env)
@@ -469,8 +504,9 @@ ${loop}
 
 const plainHttpClientFile = (
   runtime: Manifest['runtime'],
+  traced: boolean,
 ) => `import { createHttpClient } from '../adapters/fetch-http.adapter'
-import type { HttpClient } from '../ports/http.port'
+import type { HttpClient } from '../ports/http.port'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
 const clients = new WeakMap<object, HttpClient>()
 
@@ -479,32 +515,42 @@ export function getHttpClient(${
 }): HttpClient {
   const cached = clients.get(env)
   if (cached) return cached
-  const client = createHttpClient(env)
+  const client = createHttpClient(env${traced ? ', { telemetry: () => getTelemetry(env) }' : ''})
   clients.set(env, client)
   return client
 }
 `
 
-export const httpClientFile = (runtime: Manifest['runtime'], clients: HttpClientEntry[] = []) => {
-  if (clients.length === 0) return plainHttpClientFile(runtime)
+export const httpClientFile = (
+  runtime: Manifest['runtime'],
+  clients: HttpClientEntry[] = [],
+  traced = false,
+) => {
+  if (clients.length === 0) return plainHttpClientFile(runtime, traced)
   const entries = clients.map(
-    ({ name }) => `  ${eventKey(name)}: (config: Config) =>
+    ({
+      name,
+    }) => `  ${eventKey(name)}: (config: Config${traced ? ', telemetry: HttpTelemetry' : ''}) =>
     createFetchHttpClient({
       baseUrl: config.${configPrefix(name)}BaseUrl,
       timeoutMs: config.httpTimeoutMs,
-      headers: authorization(config.${configPrefix(name)}Token),
+      headers: authorization(config.${configPrefix(name)}Token),${traced ? '\n      telemetry,' : ''}
     }),
 `,
   )
   return `import { type Config, getConfig } from '../../config'
 import { createFetchHttpClient, createHttpClient } from '../adapters/fetch-http.adapter'
-import type { HttpClient } from '../ports/http.port'
+import type { HttpClient } from '../ports/http.port'${traced ? "\nimport { getTelemetry } from '../telemetry/client'\nimport type { HttpTelemetry } from '../telemetry/http'" : ''}
 
 const authorization = (token: string | undefined): Record<string, string> =>
   token ? { authorization: \`Bearer \${token}\` } : {}
 
 const namedClients = {
-${entries.join('')}} satisfies Record<string, (config: Config) => HttpClient>
+${entries.join('')}}${
+    traced
+      ? ' satisfies Record<string, (config: Config, telemetry: HttpTelemetry) => HttpClient>'
+      : ' satisfies Record<string, (config: Config) => HttpClient>'
+  }
 
 export type NamedHttpClient = keyof typeof namedClients
 
@@ -523,7 +569,14 @@ ${
   const key = name ?? ''
   const cached = perEnv.get(key)
   if (cached) return cached
-  const client = name ? namedClients[name](getConfig(env)) : createHttpClient(env)
+${
+  traced
+    ? `  const telemetry = () => getTelemetry(env)
+  const client = name
+    ? namedClients[name](getConfig(env), telemetry)
+    : createHttpClient(env, { telemetry })`
+    : '  const client = name ? namedClients[name](getConfig(env)) : createHttpClient(env)'
+}
   perEnv.set(key, client)
   return client
 }
@@ -741,6 +794,7 @@ export const httpConfigMapping = () => `
 
 export const httpProviderHints = (_packageManager: string, manifest: Manifest) => [
   'http: import getHttpClient from src/shared/http/client (not the provider adapter) so swapping providers keeps your imports working',
+  ...tracingAsyncHints(manifest),
   `http: optional config HTTP_BASE_URL (prefix for relative urls) and HTTP_TIMEOUT_MS (default ${HTTP_DEFAULT_TIMEOUT_MS}); pass { timeoutMs } per call to override`,
   ...(hasResilience(manifest)
     ? [
