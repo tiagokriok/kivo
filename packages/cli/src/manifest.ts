@@ -1,5 +1,13 @@
 import { z } from 'zod'
 
+export const moduleNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+
+const httpUrl = z.url().refine((value) => {
+  if (!URL.canParse(value)) return false
+  const url = new URL(value)
+  return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
+}, 'must be http(s) without credentials')
+
 export const runtimes = z.enum(['cloudflare-workers', 'node'])
 
 export const resourceAdapters = z.enum(['memory', 'db'])
@@ -38,6 +46,9 @@ export const manifestSchema = z.object({
   jobs: z.array(z.object({ name: z.string() })).default([]),
   schedules: z.array(z.object({ name: z.string(), cron: z.string() })).default([]),
   listeners: z.array(z.object({ name: z.string(), event: z.string() })).default([]),
+  httpClients: z
+    .array(z.object({ name: z.string().regex(moduleNamePattern), baseUrl: httpUrl }))
+    .default([]),
 })
 
 export type Manifest = z.infer<typeof manifestSchema>

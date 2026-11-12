@@ -31,6 +31,7 @@ const manifestFor = (runtime: Manifest['runtime'], installed = true): Manifest =
   jobs: [],
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

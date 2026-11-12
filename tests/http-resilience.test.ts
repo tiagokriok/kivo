@@ -33,6 +33,7 @@ const manifestFor = (runtime: Manifest['runtime'], resilience: boolean): Manifes
   jobs: [],
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

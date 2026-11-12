@@ -47,6 +47,7 @@ const baseManifest: Manifest = {
   jobs: [],
   schedules: [],
   listeners: [],
+  httpClients: [],
 }
 
 describe('manifest capabilities', () => {

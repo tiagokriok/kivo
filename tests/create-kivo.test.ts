@@ -75,6 +75,7 @@ describe('create-kivo with defaults', () => {
       jobs: [],
       schedules: [],
       listeners: [],
+      httpClients: [],
     })
   })
 

@@ -1,4 +1,5 @@
 import type { Manifest } from './manifest.js'
+import { eventKey, toPascalCase } from './render.js'
 
 export const HTTP_PORT_PATH = 'src/shared/ports/http.port.ts'
 export const FETCH_HTTP_ADAPTER_PATH = 'src/shared/adapters/fetch-http.adapter.ts'
@@ -389,7 +390,84 @@ ${
 `
 }
 
-export const httpClientFile = (
+export type HttpClientEntry = Manifest['httpClients'][number]
+
+export const httpClientsOf = (manifest: Manifest): HttpClientEntry[] => manifest.httpClients
+
+export const MAX_HTTP_CLIENT_NAME = 24
+
+const MAX_LINE = 100
+
+const envPrefix = (name: string) => `HTTP_${name.toUpperCase().replaceAll('-', '_')}`
+const configPrefix = (name: string) => `http${toPascalCase(name)}`
+
+export const httpClientNames = (name: string) => {
+  const pascal = toPascalCase(name)
+  return {
+    schema: `${pascal.charAt(0).toLowerCase()}${pascal.slice(1)}ExampleSchema`,
+    type: `${pascal}Example`,
+    call: `fetch${pascal}Example`,
+  }
+}
+
+export const httpClientExamplePath = (name: string) => `src/http/${name}.client.ts`
+export const httpClientExampleTestPath = (name: string) => `src/http/${name}.client.test.ts`
+
+export const quote = (value: string) => `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
+
+const defaultUrlExpression = (baseUrl: string) => {
+  const flat = `z.url().default(${quote(baseUrl)})`
+  if (`      ${flat},`.length <= MAX_LINE) return { flat, wrapped: `      ${flat}` }
+  const call = `        .default(${quote(baseUrl)})`
+  const chained =
+    `${call},`.length <= MAX_LINE
+      ? call
+      : `        .default(\n          ${quote(baseUrl)},\n        )`
+  return { flat, wrapped: `      z\n        .url()\n${chained}` }
+}
+
+const preprocessLine = (key: string, expression: { flat: string; wrapped: string }) => {
+  const single = `    ${key}: z.preprocess(blankToUndefined, ${expression.flat}),`
+  if (single.length <= MAX_LINE) return single
+  return `    ${key}: z.preprocess(\n      blankToUndefined,\n${expression.wrapped},\n    ),`
+}
+
+const plain = (flat: string) => ({ flat, wrapped: `      ${flat}` })
+
+export const httpClientsConfigSchema = (clients: HttpClientEntry[]) =>
+  `\n${clients
+    .flatMap(({ name, baseUrl }) => [
+      preprocessLine(`${envPrefix(name)}_BASE_URL`, defaultUrlExpression(baseUrl)),
+      preprocessLine(`${envPrefix(name)}_TOKEN`, plain('z.string().min(1).optional()')),
+    ])
+    .join('\n')}`
+
+export const httpClientsConfigMapping = (clients: HttpClientEntry[]) =>
+  `\n${clients
+    .flatMap(({ name }) => [
+      `    ${configPrefix(name)}BaseUrl: env.${envPrefix(name)}_BASE_URL,`,
+      `    ${configPrefix(name)}Token: env.${envPrefix(name)}_TOKEN,`,
+    ])
+    .join('\n')}`
+
+export const httpClientsConfigRefine = (clients: HttpClientEntry[]) => {
+  const keys = clients.map(({ name }) => quote(`${envPrefix(name)}_TOKEN`))
+  const single = `    for (const key of [${keys.join(', ')}] as const) {`
+  const loop =
+    single.length <= MAX_LINE
+      ? single
+      : `    for (const key of [\n${keys.map((key) => `      ${key},`).join('\n')}\n    ] as const) {`
+  return `
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV !== 'production') return
+${loop}
+      if (!env[key])
+        ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' })
+    }
+  })`
+}
+
+const plainHttpClientFile = (
   runtime: Manifest['runtime'],
 ) => `import { createHttpClient } from '../adapters/fetch-http.adapter'
 import type { HttpClient } from '../ports/http.port'
@@ -406,6 +484,105 @@ export function getHttpClient(${
   return client
 }
 `
+
+export const httpClientFile = (runtime: Manifest['runtime'], clients: HttpClientEntry[] = []) => {
+  if (clients.length === 0) return plainHttpClientFile(runtime)
+  const entries = clients.map(
+    ({ name }) => `  ${eventKey(name)}: (config: Config) =>
+    createFetchHttpClient({
+      baseUrl: config.${configPrefix(name)}BaseUrl,
+      timeoutMs: config.httpTimeoutMs,
+      headers: authorization(config.${configPrefix(name)}Token),
+    }),
+`,
+  )
+  return `import { type Config, getConfig } from '../../config'
+import { createFetchHttpClient, createHttpClient } from '../adapters/fetch-http.adapter'
+import type { HttpClient } from '../ports/http.port'
+
+const authorization = (token: string | undefined): Record<string, string> =>
+  token ? { authorization: \`Bearer \${token}\` } : {}
+
+const namedClients = {
+${entries.join('')}} satisfies Record<string, (config: Config) => HttpClient>
+
+export type NamedHttpClient = keyof typeof namedClients
+
+const clients = new WeakMap<object, Map<string, HttpClient>>()
+
+${
+  runtime === 'node'
+    ? `export function getHttpClient(
+  env: NodeJS.ProcessEnv = process.env,
+  name?: NamedHttpClient,
+): HttpClient {`
+    : 'export function getHttpClient(env: object, name?: NamedHttpClient): HttpClient {'
+}
+  const perEnv = clients.get(env) ?? new Map<string, HttpClient>()
+  clients.set(env, perEnv)
+  const key = name ?? ''
+  const cached = perEnv.get(key)
+  if (cached) return cached
+  const client = name ? namedClients[name](getConfig(env)) : createHttpClient(env)
+  perEnv.set(key, client)
+  return client
+}
+`
+}
+
+export const httpClientExampleFile = (name: string) => {
+  const { schema, type, call } = httpClientNames(name)
+  return `import { z } from 'zod'
+import { getHttpClient } from '../shared/http/client'
+
+type Env = Parameters<typeof getHttpClient>[0]
+
+export const ${schema} = z.object({ ok: z.boolean() })
+
+export type ${type} = z.infer<typeof ${schema}>
+
+export function ${call}(env: Env) {
+  const http = getHttpClient(env, ${quote(name)})
+  return http.get('/', { schema: ${schema} })
+}
+`
+}
+
+export const httpClientExampleTestFile = (name: string) => {
+  const { call } = httpClientNames(name)
+  const prefix = envPrefix(name)
+  return `import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ${call} } from './${name}.client'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe(${quote(`${name} http client`)}, () => {
+  it('calls the configured base url with the token and parses the response', async () => {
+    const upstream = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      Response.json({ ok: true }),
+    )
+    vi.stubGlobal('fetch', upstream)
+
+    const result = await ${call}({
+      ${prefix}_BASE_URL: 'https://upstream.test',
+      ${prefix}_TOKEN: 'token',
+    })
+
+    const [url, init] = upstream.mock.calls[0] ?? []
+    expect(result).toEqual({ ok: true })
+    expect(String(url)).toBe('https://upstream.test/')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer token')
+  })
+})
+`
+}
+
+export const httpClientExampleFiles = (name: string): Record<string, string> => ({
+  [httpClientExamplePath(name)]: httpClientExampleFile(name),
+  [httpClientExampleTestPath(name)]: httpClientExampleTestFile(name),
+})
 
 export const fetchHttpTestFile = (
   manifest: Manifest,

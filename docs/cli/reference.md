@@ -77,6 +77,7 @@ Optional top-level keys, omitted when empty:
 - `modules`: inputs per module (ports, use cases with their `uses`, adapters with their `port`, controllers). `resource` appears only for `g resource` modules.
 - `capabilities`: installed capabilities by name, each with its `provider` and optional `options`. Optional in old manifests (defaults to `{}`).
 - `jobs`, `schedules`, `listeners`: generated jobs (`name`), scheduled tasks (`name`, `cron`) and event listeners (`name`, `event`). Empty by default, v0.3 manifests parse without them.
+- `httpClients`: named http clients from `g http-client` (`name`, `baseUrl`). Optional, absent until the first one.
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -126,6 +127,7 @@ kivo g controller billing
 kivo g listener user-created            # needs events
 kivo g job send-welcome                 # needs queue
 kivo g schedule cleanup --cron "0 * * * *"  # needs scheduler
+kivo g http-client github --base-url https://api.github.com  # needs http
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -239,7 +241,7 @@ demo/
 │       ├── resilience/
 │       │   └── retry.ts, timeout.ts, circuit-breaker.ts, errors.ts, index.ts (+ resilience.test.ts)  kivo add resilience
 │       ├── http/
-│       │   └── client.ts                  getHttpClient(env), kivo add http
+│       │   └── client.ts                  getHttpClient(env, name?), kivo add http, g http-client
 │       ├── telemetry/
 │       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
 │       │   └── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler or events

@@ -17,6 +17,7 @@ import {
   validateModuleName,
   validateName,
 } from './generate.js'
+import { generateHttpClient, validateHttpClientName } from './generate-http-client.js'
 import { generateJob } from './generate-job.js'
 import { generateListener } from './generate-listener.js'
 import { generateSchedule } from './generate-schedule.js'
@@ -41,6 +42,7 @@ Commands:
   generate listener <event>   (requires events: kivo add events --provider memory)
   generate job <name>   (requires queue: kivo add queue --provider memory)
   generate schedule <name> --cron "<expr>"   (requires scheduler: kivo add scheduler --provider native)
+  generate http-client <name> --base-url <url>   (requires http: kivo add http --provider fetch)
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>] [--protected]
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
@@ -71,6 +73,7 @@ type Result = {
 type Request =
   | { kind: 'module' | 'controller' | 'listener' | 'job'; name: string }
   | { kind: 'schedule'; name: string; cron: string | undefined }
+  | { kind: 'http-client'; name: string; baseUrl: string | undefined }
   | { kind: 'resource'; name: string; input: ResourceInput }
   | { kind: 'port' | 'use-case' | 'adapter'; block: BuildingBlock }
 
@@ -86,6 +89,7 @@ const options = {
   validation: { type: 'string' },
   provider: { type: 'string' },
   cron: { type: 'string' },
+  'base-url': { type: 'string' },
   'no-tests': { type: 'boolean' },
   crud: { type: 'boolean' },
   adapter: { type: 'string' },
@@ -177,13 +181,14 @@ async function runGenerator(
     kind !== 'listener' &&
     kind !== 'job' &&
     kind !== 'schedule' &&
+    kind !== 'http-client' &&
     kind !== 'resource' &&
     kind !== 'port' &&
     kind !== 'use-case' &&
     kind !== 'adapter'
   ) {
     throw new UsageError(
-      'unknown or missing generator (expected: module, controller, listener, job, schedule, resource, port, use-case, adapter)',
+      'unknown or missing generator (expected: module, controller, listener, job, schedule, http-client, resource, port, use-case, adapter)',
     )
   }
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
@@ -193,6 +198,9 @@ async function runGenerator(
   if (values.provider !== undefined) throw new UsageError('--provider is only valid for add')
   if (values.cron !== undefined && kind !== 'schedule') {
     throw new UsageError('--cron is only valid for schedule')
+  }
+  if (values['base-url'] !== undefined && kind !== 'http-client') {
+    throw new UsageError('--base-url is only valid for http-client')
   }
   if (values.port !== undefined && kind !== 'adapter') {
     throw new UsageError('--port is only valid for adapter')
@@ -230,17 +238,23 @@ async function runGenerator(
           ? ({ kind, name: validateName('event', name) } as const)
           : kind === 'schedule'
             ? ({ kind, name: validateName('schedule', name), cron: values.cron } as const)
-            : kind === 'module' || kind === 'controller'
-              ? ({ kind, name: validateModuleName(name) } as const)
-              : ({
+            : kind === 'http-client'
+              ? ({
                   kind,
-                  block: buildBlock(
-                    kind,
-                    parseTarget(kind, name),
-                    parseList('port', values.uses),
-                    values.port === undefined ? null : validateName('port', values.port),
-                  ),
+                  name: validateHttpClientName(name),
+                  baseUrl: values['base-url'],
                 } as const)
+              : kind === 'module' || kind === 'controller'
+                ? ({ kind, name: validateModuleName(name) } as const)
+                : ({
+                    kind,
+                    block: buildBlock(
+                      kind,
+                      parseTarget(kind, name),
+                      parseList('port', values.uses),
+                      values.port === undefined ? null : validateName('port', values.port),
+                    ),
+                  } as const)
   const { root, manifest } = await findProject(io.cwd)
   const session = newSession(parsed, io)
   const { changes, snippet, message, hints } = await plan(
@@ -322,6 +336,7 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
     'adapter',
     'protected',
     'cron',
+    'base-url',
   ] as const) {
     if (values[flag] !== undefined) throw new UsageError(`--${flag} is not valid for add`)
   }
@@ -365,6 +380,9 @@ async function plan(
   if (request.kind === 'schedule') {
     return generateSchedule(root, manifest, request.name, request.cron, options, io)
   }
+  if (request.kind === 'http-client') {
+    return generateHttpClient(root, manifest, request.name, request.baseUrl, options, io)
+  }
   if (request.kind === 'listener') {
     return { changes: await generateListener(root, manifest, request.name, options, io) }
   }
@@ -399,6 +417,7 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'crud',
     'adapter',
     'protected',
+    'base-url',
   ] as const
   for (const flag of invalid) {
     if (values[flag as keyof typeof values] !== undefined) {

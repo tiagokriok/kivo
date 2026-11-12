@@ -43,6 +43,7 @@ const manifestFor = (
   jobs: [{ name: 'send-welcome' }],
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 
