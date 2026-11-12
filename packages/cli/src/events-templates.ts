@@ -1,9 +1,12 @@
 import type { Manifest } from './manifest.js'
 import { toPascalCase } from './render.js'
+import { isTraced } from './telemetry-async-templates.js'
 
 export const EVENT_BUS_PORT_PATH = 'src/shared/ports/event-bus.port.ts'
 export const MEMORY_EVENT_BUS_ADAPTER_PATH = 'src/shared/adapters/memory-event-bus.adapter.ts'
 export const MEMORY_EVENT_BUS_TEST_PATH = 'src/shared/adapters/memory-event-bus.adapter.test.ts'
+export const MEMORY_EVENT_BUS_TRACING_TEST_PATH =
+  'src/shared/adapters/memory-event-bus.tracing.test.ts'
 export const EVENT_BUS_CLIENT_PATH = 'src/shared/events/client.ts'
 export const EVENTS_REGISTRY_PATH = 'src/events.generated.ts'
 
@@ -42,8 +45,9 @@ export type EventBus<E extends EventMap> = {
 }
 `
 
-export const memoryEventBusAdapter =
-  () => `import type { EventBus, EventListener, EventMap } from '../ports/event-bus.port'
+export const memoryEventBusAdapter = (
+  traced = false,
+) => `import type { EventBus, EventListener, EventMap } from '../ports/event-bus.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'\nimport { traceListener } from '../telemetry/tracing'" : ''}
 
 export type EventErrorLogger = {
   error(message: string, fields?: Record<string, unknown>): void
@@ -55,10 +59,12 @@ const consoleErrorLogger: EventErrorLogger = {
 
 export function createMemoryEventBus<E extends EventMap>(
   events: E,
-  options: { logger?: EventErrorLogger } = {},
+  options: {
+    logger?: EventErrorLogger${traced ? '\n    telemetry?: Telemetry | (() => Telemetry | undefined)' : ''}
+  } = {},
 ): EventBus<E> {
   const { logger = consoleErrorLogger } = options
-  const listeners = new Map<string, Set<EventListener<never>>>()
+  const listeners = new Map<string, Set<EventListener<never>>>()${traced ? "\n  const resolveTelemetry = () =>\n    typeof options.telemetry === 'function' ? options.telemetry() : options.telemetry" : ''}
 
   return {
     async publish(event, payload) {
@@ -68,7 +74,7 @@ export function createMemoryEventBus<E extends EventMap>(
       await Promise.all(
         handlers.map(async (handler) => {
           try {
-            await handler(parsed as never)
+            ${traced ? 'await traceListener(resolveTelemetry(), event, () => handler(parsed as never))' : 'await handler(parsed as never)'}
           } catch (error) {
             logger.error('event listener failed', { event, error })
           }
@@ -147,8 +153,9 @@ describe('memory event bus', () => {
 })
 `
 
-export const eventBusClientFile =
-  () => `import { events, registerListeners } from '../../events.generated'
+export const eventBusClientFile = (manifest?: Manifest) => {
+  if (!manifest || !isTraced(manifest)) {
+    return `import { events, registerListeners } from '../../events.generated'
 import { createMemoryEventBus } from '../adapters/memory-event-bus.adapter'
 import type { EventBus } from '../ports/event-bus.port'
 
@@ -158,6 +165,112 @@ registerListeners(bus)
 export function getEventBus(_env: object = {}): EventBus<typeof events> {
   return bus
 }
+`
+  }
+  const node = manifest.runtime === 'node'
+  return node
+    ? `import { events, registerListeners } from '../../events.generated'
+import { createMemoryEventBus } from '../adapters/memory-event-bus.adapter'
+import type { EventBus } from '../ports/event-bus.port'
+import { getTelemetry } from '../telemetry/client'
+
+let bus: EventBus<typeof events> | undefined
+
+export function getEventBus(_env: object = {}): EventBus<typeof events> {
+  if (!bus) {
+    bus = createMemoryEventBus(events, { telemetry: () => getTelemetry() })
+    registerListeners(bus)
+  }
+  return bus
+}
+`
+    : `import { events, registerListeners } from '../../events.generated'
+import { createMemoryEventBus } from '../adapters/memory-event-bus.adapter'
+import type { EventBus } from '../ports/event-bus.port'
+import { getTelemetry } from '../telemetry/client'
+
+let bus: EventBus<typeof events> | undefined
+let latestEnv: object = {}
+
+export function getEventBus(env?: object): EventBus<typeof events> {
+  if (env) latestEnv = env
+  if (!bus) {
+    bus = createMemoryEventBus(events, { telemetry: () => getTelemetry(latestEnv) })
+    registerListeners(bus)
+  }
+  return bus
+}
+`
+}
+
+export const memoryEventBusTracingTestFile =
+  () => `import { ROOT_CONTEXT, trace } from '@opentelemetry/api'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { createRecordingTelemetry, parentSpanId } from '../telemetry/memory-exporter'
+import { runInContext } from '../telemetry/tracing'
+import { createMemoryEventBus } from './memory-event-bus.adapter'
+
+const events = { 'user-created': z.object({ id: z.string() }) }
+
+describe('memory event bus tracing', () => {
+  it('records a listener span under the publishing trace', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const bus = createMemoryEventBus(events, { telemetry })
+    bus.subscribe('user-created', () => {})
+    const request = telemetry.tracer.startSpan('request')
+
+    await runInContext(trace.setSpan(ROOT_CONTEXT, request), () =>
+      bus.publish('user-created', { id: 'u1' }),
+    )
+    request.end()
+    await telemetry.flush()
+
+    expect(parentSpanId(named('listen user-created'))).toBe(named('request')?.spanContext().spanId)
+  })
+
+  it('marks a failing listener as an error and keeps isolating it', async () => {
+    const { telemetry, spans } = createRecordingTelemetry()
+    const bus = createMemoryEventBus(events, { telemetry, logger: { error: () => {} } })
+    bus.subscribe('user-created', () => {
+      throw new Error('secret-token')
+    })
+    bus.subscribe('user-created', () => {})
+
+    await expect(bus.publish('user-created', { id: 'u1' })).resolves.toBeUndefined()
+    await telemetry.flush()
+
+    const listeners = spans.filter((span) => span.name === 'listen user-created')
+    expect(listeners).toHaveLength(2)
+    expect(listeners.filter((span) => span.status.code === 2)).toHaveLength(1)
+    expect(JSON.stringify(listeners.map((span) => span.attributes))).not.toContain('secret-token')
+  })
+
+  it('resolves telemetry lazily so a later telemetry still traces', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    let current: typeof telemetry | undefined
+    const bus = createMemoryEventBus(events, { telemetry: () => current })
+    bus.subscribe('user-created', () => {})
+
+    await bus.publish('user-created', { id: 'u1' })
+    current = telemetry
+    await bus.publish('user-created', { id: 'u2' })
+    await telemetry.flush()
+
+    expect(named('listen user-created')).toBeDefined()
+  })
+
+  it('records no span for an invalid payload', async () => {
+    const { telemetry, spans } = createRecordingTelemetry()
+    const bus = createMemoryEventBus(events, { telemetry })
+    bus.subscribe('user-created', () => {})
+
+    await expect(bus.publish('user-created', { id: 1 } as never)).rejects.toThrow()
+    await telemetry.flush()
+
+    expect(spans).toHaveLength(0)
+  })
+})
 `
 
 export const wrapSignature = (head: string, param: string, tail: string) => {
@@ -259,10 +372,13 @@ export function registerListeners(${bus}: EventBus<typeof events>): void {${
 
 export const eventsFiles = (manifest: Manifest): Record<string, string> => ({
   [EVENT_BUS_PORT_PATH]: eventBusPort(),
-  [MEMORY_EVENT_BUS_ADAPTER_PATH]: memoryEventBusAdapter(),
+  [MEMORY_EVENT_BUS_ADAPTER_PATH]: memoryEventBusAdapter(isTraced(manifest)),
   [MEMORY_EVENT_BUS_TEST_PATH]: memoryEventBusTestFile(),
-  [EVENT_BUS_CLIENT_PATH]: eventBusClientFile(),
+  [EVENT_BUS_CLIENT_PATH]: eventBusClientFile(manifest),
   [EVENTS_REGISTRY_PATH]: eventsRegistryFile(manifest.listeners),
+  ...(isTraced(manifest)
+    ? { [MEMORY_EVENT_BUS_TRACING_TEST_PATH]: memoryEventBusTracingTestFile() }
+    : {}),
 })
 
 export const listenerFiles = (event: string): Record<string, string> => ({

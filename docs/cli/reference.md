@@ -241,7 +241,8 @@ demo/
 │       ├── http/
 │       │   └── client.ts                  getHttpClient(env), kivo add http
 │       ├── telemetry/
-│       │   └── client.ts                  getTelemetry(env), kivo add telemetry
+│       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
+│       │   └── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler or events
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
