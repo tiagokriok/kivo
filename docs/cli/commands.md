@@ -510,7 +510,7 @@ Runtimes:
 
 - Node: `kivo add telemetry` rewires `src/index.ts` to import `startTelemetry` and call it before `serve()`, only when the file still equals the generated starter (same rule as `scheduler`, any order of the two). It builds the telemetry eagerly, so a production boot without an endpoint fails before listening, and registers `SIGTERM` and `SIGINT` handlers that flush pending spans and then re-raise the signal for the default exit (unless you registered other `SIGTERM` listeners, which then own the exit). If you edited `src/index.ts`, a warning tells you to add the import and the call.
 - The bullmq `src/worker.ts` process builds the telemetry at boot and flushes it after the worker closes on `SIGTERM` (see Async work).
-- Workers: the managed `src/handlers.generated.ts` wraps the handlers in `withTelemetry(...)`, which flushes with `ctx.waitUntil` after every `fetch`, `queue` and `scheduled` invocation. Set the headers with `wrangler secret put OTEL_EXPORTER_OTLP_HEADERS` and the endpoint in `vars` or `.dev.vars`. No compatibility flag is needed unless `queue`, `scheduler`, `events` or `http` is installed too (see Async work and Http calls). The provider is created on the first request and cached per isolate. The Workers clock only advances on I/O, so CPU-bound spans can show close to `0ms`.
+- Workers: the managed `src/handlers.generated.ts` wraps the handlers in `withTelemetry(...)`, which flushes with `ctx.waitUntil` after every `fetch`, `queue` and `scheduled` invocation. Set the headers with `wrangler secret put OTEL_EXPORTER_OTLP_HEADERS` and the endpoint in `vars` or `.dev.vars`. No compatibility flag is needed unless `queue`, `scheduler`, `events`, `http` or `logger` is installed too (see Async work and Http calls). The provider is created on the first request and cached per isolate. The Workers clock only advances on I/O, so CPU-bound spans can show close to `0ms`.
 - Export is best effort: a failing collector never fails a request, spans in the queue (2048) are dropped when full, and each export times out after 10s.
 - `src/shared/ports/telemetry.port.ts` and the others are managed, edits need `--force`.
 
@@ -539,7 +539,7 @@ Where the trace context travels:
 
 Notes:
 
-- **Workers: `compatibility_flags` is required.** With `telemetry` plus `queue`, `scheduler`, `events` or `http` on Workers, add `"compatibility_flags": ["nodejs_als"]` (or `nodejs_compat`) to `wrangler.jsonc`. The CLI never edits `wrangler.jsonc` (it is hand-edited JSONC), so it prints this as a hint. Without the flag the Worker fails to start because `node:async_hooks` cannot be resolved. A managed `src/shared/telemetry/async-hooks.d.ts` types it, since the Workers `tsconfig` has no Node types. It can coexist with `@types/node` (tested with `"node"` added to `types`).
+- **Workers: `compatibility_flags` is required.** With `telemetry` plus `queue`, `scheduler`, `events`, `http` or `logger` on Workers, add `"compatibility_flags": ["nodejs_als"]` (or `nodejs_compat`) to `wrangler.jsonc`. The CLI never edits `wrangler.jsonc` (it is hand-edited JSONC), so it prints this as a hint. Without the flag the Worker fails to start because `node:async_hooks` cannot be resolved. A managed `src/shared/telemetry/async-hooks.d.ts` types it, since the Workers `tsconfig` has no Node types. It can coexist with `@types/node` (tested with `"node"` added to `types`).
 - `activeContext()` (exported by `src/shared/telemetry/client.ts`) returns the current OpenTelemetry context for your own child spans: `tracer.startSpan(name, {}, activeContext())`. `context.active()` from `@opentelemetry/api` returns the root context, because no global context manager is registered.
 - `getEventBus(env)` and `getQueue(env)` (memory providers) build one shared instance and resolve telemetry from the latest `env` they were given at each publish or enqueue, so a first call without `env` on Workers does not leave it untraced.
 - BullMQ: do not set the BullMQ `Queue` `telemetry` option (for example `bullmq-otel`) in `createProducer`. It overwrites `opts.telemetry.metadata` and breaks the link between enqueue and consume.
@@ -554,6 +554,13 @@ Http calls (installed together with `http`, in any order):
 - A call made outside any span (and with telemetry enabled) starts a trace of its own. With telemetry disabled (no endpoint) nothing is traced and no header is added.
 - `src/shared/telemetry/http.ts` holds `traceHttpCall` and `injectTraceHeaders`, and `http.test.ts` tests them. Installing `telemetry` re-renders `fetch-http.adapter.ts` and `client.ts`, and installing `http` later renders them already traced, so both orders give the same files. Without `telemetry` those files contain no OpenTelemetry code. `createFetchHttpClient({ telemetry })` takes a `Telemetry` or a function returning one, resolved at each call.
 - Workers: `http` with `telemetry` needs the same `compatibility_flags` entry as the async capabilities (the hint is printed), because the request span reaches the client through `AsyncLocalStorage`.
+
+Logger correlation (installed together with `logger`, in any order):
+
+- With `telemetry` and `logger` installed, every log line written while a span is active carries `trace_id` and `span_id` (lowercase hex, the W3C ids exported to the collector), so logs and traces join on the same id. `console` runs on both runtimes, `pino` on node. Lines logged with no active span (outside a request, or telemetry disabled by a missing endpoint) have neither field.
+- Installing either side renders the same files in any order: the logger adapter reads `traceFields()` from the managed `src/shared/telemetry/log-context.ts` (+ `log-context.test.ts`) and `src/shared/telemetry/tracing.ts` keeps the request span in an `AsyncLocalStorage`. Without `telemetry` the adapter has no OpenTelemetry code. Swapping `console` and `pino` keeps the correlation.
+- The `request` line logged by `requestLogger` is inside the request span, so it has the ids too. This relies on the telemetry middleware wrapping the logger middleware, which `MIDDLEWARE_ORDER` guarantees (telemetry first). `trace_id` and `span_id` win over fields of the same name passed to the logger.
+- Workers need the same `nodejs_als` (or `nodejs_compat`) compatibility flag as Async work above, and the same hint is printed.
 
 ### db
 

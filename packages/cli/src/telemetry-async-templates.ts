@@ -13,7 +13,8 @@ export const tracesAsyncWork = (manifest: Manifest) =>
     manifest.capabilities.queue ||
       manifest.capabilities.scheduler ||
       manifest.capabilities.events ||
-      manifest.capabilities.http,
+      manifest.capabilities.http ||
+      manifest.capabilities.logger,
   )
 
 export const ASYNC_LOCAL_STORAGE_HINT =
