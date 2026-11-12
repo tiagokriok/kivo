@@ -1,15 +1,18 @@
 import { REDIS_DEFAULT_URL } from './cache-redis-templates.js'
 import type { Manifest } from './manifest.js'
 import { QUEUE_CLIENT_PATH, queueFiles } from './queue-templates.js'
+import { isTraced } from './telemetry-async-templates.js'
 
 export const BULLMQ_QUEUE_ADAPTER_PATH = 'src/shared/adapters/bullmq-queue.adapter.ts'
 export const BULLMQ_QUEUE_TEST_PATH = 'src/shared/adapters/bullmq-queue.adapter.test.ts'
 export const BULLMQ_WORKER_RUNNER_PATH = 'src/shared/queue/worker.ts'
+export const BULLMQ_QUEUE_TRACING_TEST_PATH = 'src/shared/adapters/bullmq-queue.tracing.test.ts'
 export const BULLMQ_WORKER_ENTRY_PATH = 'src/worker.ts'
 
-export const bullmqQueueAdapter =
-  () => `import type { JobContext, JobMap, Queue } from '../ports/queue.port'
-import { assertJobPayload, dispatchJob } from '../queue/dispatch'
+export const bullmqQueueAdapter = (
+  traced = false,
+) => `import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
+import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport { parseTraceMetadata, traceConsume, traceEnqueue } from '../telemetry/tracing'" : ''}
 
 export const QUEUE_NAME = 'kivo'
 export const DEFAULT_MAX_ATTEMPTS = 3
@@ -30,13 +33,29 @@ export const consoleErrorLogger: QueueLogger = {
   error: (message, fields) => console.error(message, fields),
 }
 
+${
+  traced
+    ? `export type JobTelemetryOptions = { telemetry: { metadata: string } }
+
 export type JobProducer = {
+  add(name: string, data: unknown, opts?: JobTelemetryOptions): Promise<unknown>
+}
+
+export type ConsumedJob = {
+  name: string
+  data: unknown
+  opts?: { telemetry?: { metadata?: string } }
+}
+
+export type TracingOptions = { telemetry?: Telemetry }`
+    : `export type JobProducer = {
   add(name: string, data: unknown): Promise<unknown>
 }
 
 export type ConsumedJob = {
   name: string
   data: unknown
+}`
 }
 
 export type FailedJob = {
@@ -45,7 +64,36 @@ export type FailedJob = {
   opts: { attempts?: number }
 }
 
-export function createBullmqQueue<J extends JobMap>(
+${
+  traced
+    ? `export function createBullmqQueue<J extends JobMap>(
+  jobs: J,
+  producer: JobProducer,
+  options: TracingOptions = {},
+): Queue<J> & JobContext {
+  const enqueue = async (job: string, payload: unknown) => {
+    assertJobPayload(jobs, job, payload)
+    await traceEnqueue(options.telemetry, job, async (trace) => {
+      if (trace) {
+        await producer.add(job, payload, { telemetry: { metadata: JSON.stringify(trace) } })
+      } else {
+        await producer.add(job, payload)
+      }
+    })
+  }
+  return { enqueue }
+}
+
+export function createJobProcessor(jobs: JobMap, ctx: JobContext, options: TracingOptions = {}) {
+  return (job: ConsumedJob) =>
+    traceConsume(
+      options.telemetry,
+      job.name,
+      parseTraceMetadata(job.opts?.telemetry?.metadata),
+      () => dispatchJob(jobs, job.name, job.data, ctx),
+    )
+}`
+    : `export function createBullmqQueue<J extends JobMap>(
   jobs: J,
   producer: JobProducer,
 ): Queue<J> & JobContext {
@@ -58,6 +106,7 @@ export function createBullmqQueue<J extends JobMap>(
 
 export function createJobProcessor(jobs: JobMap, ctx: JobContext) {
   return (job: ConsumedJob) => dispatchJob(jobs, job.name, job.data, ctx)
+}`
 }
 
 export function logJobFailure(logger: QueueLogger, job: FailedJob | undefined, error: Error) {
@@ -116,7 +165,7 @@ describe('bullmq queue adapter', () => {
 })
 `
 
-export const bullmqClientFile = () => `import { Queue } from 'bullmq'
+export const bullmqClientFile = (traced = false) => `import { Queue } from 'bullmq'
 import { getConfig } from '../../config'
 import { jobs } from '../../jobs.generated'
 import {
@@ -125,7 +174,7 @@ import {
   defaultJobOptions,
   QUEUE_NAME,
 } from '../adapters/bullmq-queue.adapter'
-import type { Queue as JobQueue } from '../ports/queue.port'
+import type { Queue as JobQueue } from '../ports/queue.port'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
 export const connectionFor = (env: NodeJS.ProcessEnv) => ({
   url: getConfig(env).redisUrl ?? '${REDIS_DEFAULT_URL}',
@@ -145,13 +194,13 @@ const queues = new WeakMap<object, JobQueue<typeof jobs>>()
 export function getQueue(env: NodeJS.ProcessEnv = process.env): JobQueue<typeof jobs> {
   const cached = queues.get(env)
   if (cached) return cached
-  const queue = createBullmqQueue(jobs, createProducer(env))
+  const queue = createBullmqQueue(jobs, createProducer(env)${traced ? ', {\n    telemetry: getTelemetry(env),\n  }' : ''})
   queues.set(env, queue)
   return queue
 }
 `
 
-export const bullmqWorkerRunnerFile = () => `import { Worker } from 'bullmq'
+export const bullmqWorkerRunnerFile = (traced = false) => `import { Worker } from 'bullmq'
 import { jobs } from '../../jobs.generated'
 import {
   consoleErrorLogger,
@@ -161,7 +210,7 @@ import {
   QUEUE_NAME,
   type QueueLogger,
 } from '../adapters/bullmq-queue.adapter'
-import { connectionFor, createProducer } from './client'
+${traced ? "import { getTelemetry } from '../telemetry/client'\n" : ''}import { connectionFor, createProducer } from './client'
 
 export type WorkerOptions = {
   logger?: QueueLogger
@@ -171,7 +220,14 @@ export type WorkerOptions = {
 export function startWorker(env: NodeJS.ProcessEnv = process.env, options: WorkerOptions = {}) {
   const { logger = consoleErrorLogger, concurrency = 1 } = options
   const producer = createProducer(env)
-  const processor = createJobProcessor(jobs, createBullmqQueue(jobs, producer))
+${
+  traced
+    ? `  const telemetry = getTelemetry(env)
+  const processor = createJobProcessor(jobs, createBullmqQueue(jobs, producer, { telemetry }), {
+    telemetry,
+  })`
+    : `  const processor = createJobProcessor(jobs, createBullmqQueue(jobs, producer))`
+}
   const worker = new Worker(QUEUE_NAME, processor, { connection: connectionFor(env), concurrency })
   worker.on('failed', (job, error) => logJobFailure(logger, job, error))
   worker.on('error', (error) => logger.error('worker error', { error }))
@@ -184,9 +240,11 @@ export function startWorker(env: NodeJS.ProcessEnv = process.env, options: Worke
 }
 `
 
-export const bullmqWorkerEntryFile = () => `import { startWorker } from './shared/queue/worker'
+export const bullmqWorkerEntryFile = (
+  traced = false,
+) => `import { startWorker } from './shared/queue/worker'${traced ? "\nimport { getTelemetry } from './shared/telemetry/client'" : ''}
 
-const worker = startWorker()
+const worker = startWorker()${traced ? '\nconst telemetry = getTelemetry()' : ''}
 let closing = false
 
 const SHUTDOWN_TIMEOUT_MS = 10_000
@@ -202,13 +260,26 @@ const shutdown = (signal: NodeJS.Signals) => {
     process.exit(1)
   }, SHUTDOWN_TIMEOUT_MS).unref()
   console.log(\`\${signal} received, closing worker\`)
-  worker.close().then(
+${
+  traced
+    ? `  worker
+    .close()
+    .then(() => telemetry.shutdown())
+    .then(
+      () => process.exit(0),
+      (error) => {
+        console.error('worker shutdown failed:', error)
+        process.exit(1)
+      },
+    )`
+    : `  worker.close().then(
     () => process.exit(0),
     (error) => {
       console.error('worker shutdown failed:', error)
       process.exit(1)
     },
-  )
+  )`
+}
 }
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -218,17 +289,93 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 console.log('worker started')
 `
 
-export const bullmqQueueFiles = (manifest: Manifest): Record<string, string> => ({
-  ...queueFiles(manifest),
-  [BULLMQ_QUEUE_ADAPTER_PATH]: bullmqQueueAdapter(),
-  [BULLMQ_QUEUE_TEST_PATH]: bullmqQueueTestFile(),
-  [QUEUE_CLIENT_PATH]: bullmqClientFile(),
-  [BULLMQ_WORKER_RUNNER_PATH]: bullmqWorkerRunnerFile(),
-  [BULLMQ_WORKER_ENTRY_PATH]: bullmqWorkerEntryFile(),
+export const bullmqQueueTracingTestFile =
+  () => `import { ROOT_CONTEXT, trace } from '@opentelemetry/api'
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createRecordingTelemetry, parentSpanId } from '../telemetry/memory-exporter'
+import { runInContext } from '../telemetry/tracing'
+import { createBullmqQueue, createJobProcessor } from './bullmq-queue.adapter'
+
+const schema = z.object({ id: z.string() })
+
+describe('bullmq queue tracing', () => {
+  it('carries the trace in the job options and continues it when processed', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const handler = vi.fn()
+    const jobs = { greet: { schema, handler } }
+    const added: { name: string; data: unknown; opts?: { telemetry: { metadata: string } } }[] = []
+    const queue = createBullmqQueue(
+      jobs,
+      { add: async (name, data, opts) => void added.push({ name, data, opts }) },
+      { telemetry },
+    )
+    const ctx = { enqueue: vi.fn() }
+    const process = createJobProcessor(jobs, ctx, { telemetry })
+    const request = telemetry.tracer.startSpan('request')
+
+    await runInContext(trace.setSpan(ROOT_CONTEXT, request), () =>
+      queue.enqueue('greet', { id: 'u1' }),
+    )
+    await process(added[0] as (typeof added)[number])
+    request.end()
+    await telemetry.flush()
+
+    expect(added[0]?.data).toEqual({ id: 'u1' })
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(parentSpanId(named('consume greet'))).toBe(named('enqueue greet')?.spanContext().spanId)
+    expect(named('consume greet')?.spanContext().traceId).toBe(
+      named('request')?.spanContext().traceId,
+    )
+  })
+
+  it('adds no job options when telemetry is off', async () => {
+    const producer = { add: vi.fn() }
+    const queue = createBullmqQueue({ greet: { schema, handler: vi.fn() } }, producer)
+
+    await queue.enqueue('greet', { id: 'u1' })
+
+    expect(producer.add).toHaveBeenCalledExactlyOnceWith('greet', { id: 'u1' })
+  })
+
+  it('processes jobs with missing or unusable trace options', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const handler = vi.fn()
+    const process = createJobProcessor(
+      { greet: { schema, handler } },
+      { enqueue: vi.fn() },
+      { telemetry },
+    )
+
+    await process({ name: 'greet', data: { id: 'u1' } })
+    await process({ name: 'greet', data: { id: 'u2' }, opts: { telemetry: { metadata: 'nope' } } })
+    await telemetry.flush()
+
+    expect(handler).toHaveBeenCalledTimes(2)
+    expect(parentSpanId(named('consume greet'))).toBeUndefined()
+  })
 })
+`
+
+export const bullmqQueueFiles = (manifest: Manifest): Record<string, string> => {
+  const traced = isTraced(manifest)
+  return {
+    ...queueFiles(manifest),
+    [BULLMQ_QUEUE_ADAPTER_PATH]: bullmqQueueAdapter(traced),
+    [BULLMQ_QUEUE_TEST_PATH]: bullmqQueueTestFile(),
+    [QUEUE_CLIENT_PATH]: bullmqClientFile(traced),
+    [BULLMQ_WORKER_RUNNER_PATH]: bullmqWorkerRunnerFile(traced),
+    [BULLMQ_WORKER_ENTRY_PATH]: bullmqWorkerEntryFile(traced),
+    ...(traced ? { [BULLMQ_QUEUE_TRACING_TEST_PATH]: bullmqQueueTracingTestFile() } : {}),
+  }
+}
 
 export const bullmqProviderHints = () => [
   `REDIS_URL: connection url (default ${REDIS_DEFAULT_URL} outside production), required with APP_ENV=production. Redis must run with maxmemory-policy noeviction (docker run -p 6379:6379 redis:7 redis-server --maxmemory-policy noeviction)`,
   'package.json scripts: add "worker": "tsx watch src/worker.ts", "build:worker": "esbuild src/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/worker.js" and "start:worker": "node dist/worker.js". Run the worker as its own process next to the app. Jobs enqueued while it is down wait in Redis',
   'queue: bullmq retries a failing job up to 3 attempts with exponential backoff from 1s (defaultJobOptions in bullmq-queue.adapter.ts), logging every failure. A job that exhausts its attempts stays in the failed set (last 1000 kept). The worker closes gracefully on SIGTERM and SIGINT. A second signal or 10s without closing forces exit 1. With Redis unreachable the worker logs connection errors in a loop until it is back, and enqueue rejects right away',
+]
+
+export const bullmqTelemetryHints = () => [
+  'queue: with telemetry the trace context travels in the job option telemetry.metadata. Do not set the BullMQ Queue telemetry option (for example bullmq-otel) in createProducer, it overwrites that metadata and breaks the link between enqueue and consume',
 ]

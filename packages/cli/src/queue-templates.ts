@@ -1,11 +1,13 @@
 import { byBiomeOrder, eventKey as jobKey } from './events-templates.js'
 import type { Manifest } from './manifest.js'
 import { toPascalCase } from './render.js'
+import { isTraced } from './telemetry-async-templates.js'
 
 export const QUEUE_PORT_PATH = 'src/shared/ports/queue.port.ts'
 export const MEMORY_QUEUE_ADAPTER_PATH = 'src/shared/adapters/memory-queue.adapter.ts'
 export const MEMORY_QUEUE_TEST_PATH = 'src/shared/adapters/memory-queue.adapter.test.ts'
 export const QUEUE_DISPATCH_PATH = 'src/shared/queue/dispatch.ts'
+export const MEMORY_QUEUE_TRACING_TEST_PATH = 'src/shared/adapters/memory-queue.tracing.test.ts'
 export const QUEUE_CLIENT_PATH = 'src/shared/queue/client.ts'
 export const JOBS_REGISTRY_PATH = 'src/jobs.generated.ts'
 
@@ -65,8 +67,10 @@ export async function dispatchJob(
 }
 `
 
-export const memoryQueueAdapter = () => `import type { JobMap, Queue } from '../ports/queue.port'
-import { assertJobPayload, dispatchJob } from '../queue/dispatch'
+export const memoryQueueAdapter = (
+  traced = false,
+) => `import type { JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
+import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport { type TraceCarrier, traceConsume, traceEnqueue } from '../telemetry/tracing'" : ''}
 
 export type QueueLogger = {
   error(message: string, fields?: Record<string, unknown>): void
@@ -82,7 +86,7 @@ export type MemoryQueueOptions = {
   logger?: QueueLogger
   maxAttempts?: number
   retryDelayMs?: number
-  waitUntil?: (promise: Promise<unknown>) => void
+  waitUntil?: (promise: Promise<unknown>) => void${traced ? '\n  telemetry?: Telemetry | (() => Telemetry | undefined)' : ''}
 }
 
 export type MemoryQueue<J extends JobMap> = Queue<J> & { idle(): Promise<void> }
@@ -95,9 +99,9 @@ export function createMemoryQueue<J extends JobMap>(
     logger = consoleErrorLogger,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
     retryDelayMs = 0,
-    waitUntil,
+    waitUntil,${traced ? '\n    telemetry,' : ''}
   } = options
-  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+${traced ? "  const resolveTelemetry = () => (typeof telemetry === 'function' ? telemetry() : telemetry)\n" : ''}  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError('maxAttempts must be a positive integer')
   }
   if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) {
@@ -105,10 +109,10 @@ export function createMemoryQueue<J extends JobMap>(
   }
   const pending = new Set<Promise<void>>()
 
-  const consume = async (job: string, payload: unknown) => {
+  const consume = async (job: string, payload: unknown${traced ? ', trace?: TraceCarrier' : ''}) => {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        await dispatchJob(jobs, job, payload, ctx)
+        ${traced ? 'await traceConsume(resolveTelemetry(), job, trace, () =>\n          dispatchJob(jobs, job, payload, ctx),\n        )' : 'await dispatchJob(jobs, job, payload, ctx)'}
         return
       } catch (error) {
         const exhausted = attempt === maxAttempts
@@ -128,10 +132,19 @@ export function createMemoryQueue<J extends JobMap>(
   const enqueue = async (job: string, payload: unknown) => {
     assertJobPayload(jobs, job, payload)
     const message = structuredClone(payload)
-    const task = Promise.resolve().then(() => consume(job, message))
+${
+  traced
+    ? `    await traceEnqueue(resolveTelemetry(), job, async (trace) => {
+      const task = Promise.resolve().then(() => consume(job, message, trace))
+      pending.add(task)
+      void task.then(() => pending.delete(task))
+      waitUntil?.(task)
+    })`
+    : `    const task = Promise.resolve().then(() => consume(job, message))
     pending.add(task)
     void task.then(() => pending.delete(task))
-    waitUntil?.(task)
+    waitUntil?.(task)`
+}
   }
   const ctx = { enqueue }
 
@@ -219,7 +232,10 @@ describe('memory queue', () => {
 })
 `
 
-export const queueClientFile = () => `import { jobs } from '../../jobs.generated'
+export const queueClientFile = (manifest?: Manifest) => {
+  const traced = manifest ? isTraced(manifest) : false
+  if (!traced) {
+    return `import { jobs } from '../../jobs.generated'
 import { createMemoryQueue } from '../adapters/memory-queue.adapter'
 import type { Queue } from '../ports/queue.port'
 
@@ -229,6 +245,140 @@ export function getQueue(_env: object = {}): Queue<typeof jobs> {
   queue ??= createMemoryQueue(jobs)
   return queue
 }
+`
+  }
+  const node = manifest?.runtime === 'node'
+  return node
+    ? `import { jobs } from '../../jobs.generated'
+import { createMemoryQueue } from '../adapters/memory-queue.adapter'
+import type { Queue } from '../ports/queue.port'
+import { getTelemetry } from '../telemetry/client'
+
+let queue: Queue<typeof jobs> | undefined
+
+export function getQueue(_env: object = {}): Queue<typeof jobs> {
+  queue ??= createMemoryQueue(jobs, { telemetry: () => getTelemetry() })
+  return queue
+}
+`
+    : `import { jobs } from '../../jobs.generated'
+import { createMemoryQueue } from '../adapters/memory-queue.adapter'
+import type { Queue } from '../ports/queue.port'
+import { getTelemetry } from '../telemetry/client'
+
+let queue: Queue<typeof jobs> | undefined
+let latestEnv: object = {}
+
+export function getQueue(env?: object): Queue<typeof jobs> {
+  if (env) latestEnv = env
+  queue ??= createMemoryQueue(jobs, { telemetry: () => getTelemetry(latestEnv) })
+  return queue
+}
+`
+}
+
+export const memoryQueueTracingTestFile =
+  () => `import { ROOT_CONTEXT, trace } from '@opentelemetry/api'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { createRecordingTelemetry, parentSpanId } from '../telemetry/memory-exporter'
+import { runInContext } from '../telemetry/tracing'
+import { createMemoryQueue } from './memory-queue.adapter'
+
+const schema = z.object({ id: z.string() })
+
+describe('memory queue tracing', () => {
+  it('continues the enqueuing trace in the consume span', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const queue = createMemoryQueue({ greet: { schema, handler: () => {} } }, { telemetry })
+    const request = telemetry.tracer.startSpan('request')
+
+    await runInContext(trace.setSpan(ROOT_CONTEXT, request), () =>
+      queue.enqueue('greet', { id: 'u1' }),
+    )
+    await queue.idle()
+    request.end()
+    await telemetry.flush()
+
+    expect(parentSpanId(named('consume greet'))).toBe(named('enqueue greet')?.spanContext().spanId)
+    expect(parentSpanId(named('enqueue greet'))).toBe(named('request')?.spanContext().spanId)
+    expect(named('consume greet')?.spanContext().traceId).toBe(
+      named('request')?.spanContext().traceId,
+    )
+  })
+
+  it('links a job enqueued by a handler to the job that enqueued it', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const queue = createMemoryQueue(
+      {
+        parent: { schema, handler: (payload, ctx) => ctx.enqueue('child', payload) },
+        child: { schema, handler: () => {} },
+      },
+      { telemetry },
+    )
+
+    await queue.enqueue('parent', { id: 'u1' })
+    await queue.idle()
+    await telemetry.flush()
+
+    expect(parentSpanId(named('enqueue child'))).toBe(named('consume parent')?.spanContext().spanId)
+    expect(named('consume child')?.spanContext().traceId).toBe(
+      named('consume parent')?.spanContext().traceId,
+    )
+  })
+
+  it('records one failing consume span per attempt', async () => {
+    const { telemetry, spans } = createRecordingTelemetry()
+    const queue = createMemoryQueue(
+      {
+        flaky: {
+          schema,
+          handler: () => {
+            throw new Error('failure')
+          },
+        },
+      },
+      { telemetry, maxAttempts: 2, logger: { error: () => {} } },
+    )
+
+    await queue.enqueue('flaky', { id: 'u1' })
+    await queue.idle()
+    await telemetry.flush()
+
+    const attempts = spans.filter((span) => span.name === 'consume flaky')
+    expect(attempts).toHaveLength(2)
+    for (const span of attempts) expect(span.status.code).toBe(2)
+  })
+
+  it('resolves telemetry lazily so a later telemetry still traces', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    let current: typeof telemetry | undefined
+    const queue = createMemoryQueue(
+      { greet: { schema, handler: () => {} } },
+      { telemetry: () => current },
+    )
+
+    await queue.enqueue('greet', { id: 'u1' })
+    await queue.idle()
+    current = telemetry
+    await queue.enqueue('greet', { id: 'u2' })
+    await queue.idle()
+    await telemetry.flush()
+
+    expect(named('enqueue greet')).toBeDefined()
+    expect(named('consume greet')).toBeDefined()
+  })
+
+  it('does not enqueue a span for a payload that fails validation', async () => {
+    const { telemetry, spans } = createRecordingTelemetry()
+    const queue = createMemoryQueue({ greet: { schema, handler: () => {} } }, { telemetry })
+
+    await expect(queue.enqueue('greet', { id: 1 } as never)).rejects.toThrow()
+    await telemetry.flush()
+
+    expect(spans).toHaveLength(0)
+  })
+})
 `
 
 export const jobFile = (job: string) => {
@@ -356,11 +506,12 @@ ${entries.join('')}}
 
 export const queueFiles = (manifest: Manifest): Record<string, string> => ({
   [QUEUE_PORT_PATH]: queuePort(),
-  [MEMORY_QUEUE_ADAPTER_PATH]: memoryQueueAdapter(),
+  [MEMORY_QUEUE_ADAPTER_PATH]: memoryQueueAdapter(isTraced(manifest)),
   [MEMORY_QUEUE_TEST_PATH]: memoryQueueTestFile(),
   [QUEUE_DISPATCH_PATH]: queueDispatchFile(),
-  [QUEUE_CLIENT_PATH]: queueClientFile(),
+  [QUEUE_CLIENT_PATH]: queueClientFile(manifest),
   [JOBS_REGISTRY_PATH]: jobsRegistryFile(manifest.jobs),
+  ...(isTraced(manifest) ? { [MEMORY_QUEUE_TRACING_TEST_PATH]: memoryQueueTracingTestFile() } : {}),
 })
 
 export const jobFiles = (job: string): Record<string, string> => ({

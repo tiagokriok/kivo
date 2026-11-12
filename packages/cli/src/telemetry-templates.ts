@@ -1,4 +1,5 @@
 import type { Manifest } from './manifest.js'
+import { tracesAsyncWork, tracingAsyncHints } from './telemetry-async-templates.js'
 
 export const TELEMETRY_PORT_PATH = 'src/shared/ports/telemetry.port.ts'
 export const OTEL_TELEMETRY_ADAPTER_PATH = 'src/shared/adapters/otel-telemetry.adapter.ts'
@@ -129,13 +130,14 @@ export function createTelemetry(
 
 export const telemetryMiddleware = (manifest: Manifest) => {
   const node = manifest.runtime === 'node'
-  return `import { context, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api'
+  const traced = tracesAsyncWork(manifest)
+  return `import { ${traced ? '' : 'context, '}SpanKind, SpanStatusCode, trace } from '@opentelemetry/api'
 import { W3CTraceContextPropagator } from '@opentelemetry/core'
 import type { MiddlewareHandler } from 'hono'
 import { routePath } from 'hono/route'
 import type { AppEnv } from '../../env'
 import type { Telemetry } from '../ports/telemetry.port'
-import { getTelemetry } from '../telemetry/client'
+import { getTelemetry } from '../telemetry/client'${traced ? "\nimport { activeContext, runInContext } from '../telemetry/tracing'" : ''}
 
 const KNOWN_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
 const propagator = new W3CTraceContextPropagator()
@@ -154,7 +156,7 @@ export function requestTelemetry(
     const telemetry = options.telemetry ?? getTelemetry(${node ? '' : 'c.env'})
     if (!telemetry.enabled) return next()
     const method = KNOWN_METHODS.has(c.req.method) ? c.req.method : '_OTHER'
-    const parent = propagator.extract(context.active(), c.req.raw.headers, headerGetter)
+    const parent = propagator.extract(${traced ? 'activeContext()' : 'context.active()'}, c.req.raw.headers, headerGetter)
     const span = telemetry.tracer.startSpan(
       method,
       { kind: SpanKind.SERVER, attributes: { 'http.request.method': method } },
@@ -163,7 +165,7 @@ export function requestTelemetry(
     const spanContext = trace.setSpan(parent, span)
     c.set('otelContext', spanContext)
     try {
-      await context.with(spanContext, next)
+      await ${traced ? 'runInContext' : 'context.with'}(spanContext, next)
     } catch (error) {
       span.setAttribute('error.type', error instanceof Error ? error.name : 'Error')
       span.setStatus({ code: SpanStatusCode.ERROR })
@@ -186,7 +188,17 @@ export function requestTelemetry(
 `
 }
 
-export const telemetryClientFile = (runtime: Manifest['runtime']) =>
+export const telemetryClientFile = (manifest: Manifest) => {
+  const file = telemetryClientBase(manifest.runtime)
+  return tracesAsyncWork(manifest)
+    ? file.replace(
+        "import type { Telemetry } from '../ports/telemetry.port'\n",
+        "import type { Telemetry } from '../ports/telemetry.port'\n\nexport { activeContext } from './tracing'\n",
+      )
+    : file
+}
+
+const telemetryClientBase = (runtime: Manifest['runtime']) =>
   runtime === 'node'
     ? `import { getConfig } from '../../config'
 import { createTelemetry } from '../adapters/otel-telemetry.adapter'
@@ -327,6 +339,7 @@ export const telemetryConfigMapping = () => `
     otelSamplingRatio: env.OTEL_TRACES_SAMPLER_ARG,`
 
 export const telemetryProviderHints = (_packageManager: string, manifest: Manifest) => [
+  ...tracingAsyncHints(manifest),
   'telemetry: OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP base URL, required with APP_ENV=production, no-op without it elsewhere), OTEL_EXPORTER_OTLP_HEADERS (name=value pairs, a secret), OTEL_SERVICE_NAME and OTEL_TRACES_SAMPLER_ARG (ratio from 0 to 1, default 1)',
   manifest.runtime === 'node'
     ? 'telemetry: src/index.ts calls startTelemetry() before serve() so a misconfigured production boot fails fast and SIGTERM flushes pending spans'

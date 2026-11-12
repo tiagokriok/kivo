@@ -141,18 +141,18 @@ import {
   prismaSchemaFile,
   prismaTestFile,
 } from './prisma-templates.js'
-import { bullmqProviderHints, bullmqQueueFiles } from './queue-bullmq-templates.js'
 import {
-  CLOUDFLARE_QUEUE_ADAPTER_PATH,
-  CLOUDFLARE_QUEUE_TEST_PATH,
-  cloudflareQueueAdapter,
-  cloudflareQueueClientFile,
+  bullmqProviderHints,
+  bullmqQueueFiles,
+  bullmqTelemetryHints,
+} from './queue-bullmq-templates.js'
+import {
   cloudflareQueueConfigMapping,
   cloudflareQueueConfigSchema,
+  cloudflareQueueFiles,
   cloudflareQueueHints,
-  cloudflareQueueTestFile,
 } from './queue-cloudflare-templates.js'
-import { QUEUE_CLIENT_PATH, queueFiles, queueProviderHints } from './queue-templates.js'
+import { queueFiles, queueProviderHints } from './queue-templates.js'
 import {
   MEMORY_RATE_LIMIT_ADAPTER_PATH,
   memoryRateLimitAdapter,
@@ -197,6 +197,7 @@ import {
   storageConfigSchema,
   storagePort,
 } from './storage-templates.js'
+import { tracingAsyncHints, tracingFiles } from './telemetry-async-templates.js'
 import {
   OTEL_TELEMETRY_ADAPTER_PATH,
   OTEL_TELEMETRY_TEST_PATH,
@@ -798,6 +799,7 @@ export const capabilities: CapabilityRegistry = {
       memory: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`zod@${versions.zod}`],
+        hints: (_packageManager, manifest) => tracingAsyncHints(manifest),
         files: eventsFiles,
       },
     },
@@ -807,20 +809,24 @@ export const capabilities: CapabilityRegistry = {
       memory: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`zod@${versions.zod}`],
-        hints: queueProviderHints,
+        hints: (_packageManager, manifest) => [
+          ...queueProviderHints(),
+          ...tracingAsyncHints(manifest),
+        ],
         files: queueFiles,
       },
       'cloudflare-queues': {
         runtimes: ['cloudflare-workers'],
         runtimeAlternative: { node: 'bullmq' },
         dependencies: [`zod@${versions.zod}`],
-        hints: cloudflareQueueHints,
+        hints: (_packageManager, manifest) => [
+          ...cloudflareQueueHints(),
+          ...tracingAsyncHints(manifest),
+        ],
         requires: { capabilities: ['config'] },
         files: (manifest) => ({
           ...queueFiles(manifest),
-          [CLOUDFLARE_QUEUE_ADAPTER_PATH]: cloudflareQueueAdapter(),
-          [CLOUDFLARE_QUEUE_TEST_PATH]: cloudflareQueueTestFile(),
-          [QUEUE_CLIENT_PATH]: cloudflareQueueClientFile(),
+          ...cloudflareQueueFiles(manifest),
         }),
         entryHandlers: () => [
           {
@@ -838,7 +844,10 @@ export const capabilities: CapabilityRegistry = {
           `ioredis@${versions.ioredis}`,
           `zod@${versions.zod}`,
         ],
-        hints: bullmqProviderHints,
+        hints: (_packageManager, manifest) => [
+          ...bullmqProviderHints(),
+          ...(manifest.capabilities.telemetry ? bullmqTelemetryHints() : []),
+        ],
         requires: { capabilities: ['config'] },
         files: bullmqQueueFiles,
       },
@@ -849,7 +858,10 @@ export const capabilities: CapabilityRegistry = {
       native: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`croner@${versions.croner}`],
-        hints: schedulerHints,
+        hints: (packageManager, manifest) => [
+          ...schedulerHints(packageManager, manifest),
+          ...tracingAsyncHints(manifest),
+        ],
         files: schedulerFiles,
         entryHandlers: (manifest) =>
           manifest.runtime === 'cloudflare-workers'
@@ -913,8 +925,9 @@ export const capabilities: CapabilityRegistry = {
           [OTEL_TELEMETRY_ADAPTER_PATH]: otelTelemetryAdapter(),
           [OTEL_TELEMETRY_TEST_PATH]: otelTelemetryTestFile(),
           [TELEMETRY_MIDDLEWARE_PATH]: telemetryMiddleware(manifest),
-          [TELEMETRY_CLIENT_PATH]: telemetryClientFile(manifest.runtime),
+          [TELEMETRY_CLIENT_PATH]: telemetryClientFile(manifest),
           [ENV_PATH]: renderEnv(manifest),
+          ...tracingFiles(manifest),
         }),
         entryWrappers: (manifest) =>
           manifest.runtime === 'cloudflare-workers'

@@ -1,9 +1,12 @@
 import type { Manifest } from './manifest.js'
 import { toPascalCase } from './render.js'
+import { isTraced } from './telemetry-async-templates.js'
 
 export const SCHEDULER_PORT_PATH = 'src/shared/ports/scheduler.port.ts'
 export const NATIVE_SCHEDULER_ADAPTER_PATH = 'src/shared/adapters/native-scheduler.adapter.ts'
 export const NATIVE_SCHEDULER_TEST_PATH = 'src/shared/adapters/native-scheduler.adapter.test.ts'
+export const NATIVE_SCHEDULER_TRACING_TEST_PATH =
+  'src/shared/adapters/native-scheduler.tracing.test.ts'
 export const SCHEDULER_CLIENT_PATH = 'src/shared/scheduler/client.ts'
 export const SCHEDULES_REGISTRY_PATH = 'src/schedules.generated.ts'
 
@@ -23,8 +26,9 @@ export type Scheduler = {
 }
 `
 
-export const nativeSchedulerAdapter =
-  () => `import type { ScheduledTask, Scheduler } from '../ports/scheduler.port'
+export const nativeSchedulerAdapter = (
+  traced = false,
+) => `import type { ScheduledTask, Scheduler } from '../ports/scheduler.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'\nimport { traceTask } from '../telemetry/tracing'" : ''}
 
 export type SchedulerErrorLogger = {
   error(message: string, fields?: Record<string, unknown>): void
@@ -36,14 +40,23 @@ const consoleErrorLogger: SchedulerErrorLogger = {
 
 export function createNativeScheduler(
   tasks: ScheduledTask[],
-  options: { logger?: SchedulerErrorLogger } = {},
+  options: {
+    logger?: SchedulerErrorLogger${traced ? '\n    telemetry?: (env: object) => Telemetry | undefined' : ''}
+  } = {},
 ): Scheduler {
   const { logger = consoleErrorLogger } = options
 
   return {
     async dispatch(cron, env) {
       const due = tasks.filter((task) => task.cron === cron)
-      const results = await Promise.allSettled(due.map(async (task) => task.run(env)))
+${
+  traced
+    ? `      const telemetry = options.telemetry?.(env)
+      const results = await Promise.allSettled(
+        due.map((task) => traceTask(telemetry, task.name, () => task.run(env))),
+      )`
+    : `      const results = await Promise.allSettled(due.map(async (task) => task.run(env)))`
+}
       const errors = results.flatMap((result, index) => {
         if (result.status === 'fulfilled') return []
         logger.error('scheduled task failed', { task: due[index]?.name, error: result.reason })
@@ -138,14 +151,18 @@ describe('native scheduler', () => {
 })
 `
 
-export const schedulerClientFile = (runtime: Manifest['runtime']) =>
-  runtime === 'node'
+export const schedulerClientFile = (runtime: Manifest['runtime'], traced = false) => {
+  const telemetryImport = traced ? "import { getTelemetry } from '../telemetry/client'\n" : ''
+  const options = traced
+    ? `{ telemetry: ${runtime === 'node' ? '() => getTelemetry()' : '(env) => getTelemetry(env)'} }`
+    : ''
+  return runtime === 'node'
     ? `import { Cron } from 'croner'
 import { schedules } from '../../schedules.generated'
 import { createNativeScheduler } from '../adapters/native-scheduler.adapter'
 import type { Scheduler } from '../ports/scheduler.port'
-
-const scheduler = createNativeScheduler(schedules)
+${telemetryImport}
+const scheduler = createNativeScheduler(schedules${options ? `, ${options}` : ''})
 
 export function getScheduler(_env: object = {}): Scheduler {
   return scheduler
@@ -167,8 +184,8 @@ export function startScheduler(env: NodeJS.ProcessEnv = process.env): () => void
     : `import { schedules } from '../../schedules.generated'
 import { createNativeScheduler } from '../adapters/native-scheduler.adapter'
 import type { Scheduler } from '../ports/scheduler.port'
-
-const scheduler = createNativeScheduler(schedules)
+${telemetryImport}
+const scheduler = createNativeScheduler(schedules${options ? `, ${options}` : ''})
 
 export function getScheduler(_env: object = {}): Scheduler {
   return scheduler
@@ -180,6 +197,61 @@ export const scheduledHandler: ExportedHandlerScheduledHandler<CloudflareBinding
 ) => {
   await scheduler.dispatch(controller.cron, env)
 }
+`
+}
+
+export const nativeSchedulerTracingTestFile = () => `import { describe, expect, it } from 'vitest'
+import { createRecordingTelemetry, parentSpanId } from '../telemetry/memory-exporter'
+import { createNativeScheduler } from './native-scheduler.adapter'
+
+describe('native scheduler tracing', () => {
+  it('records a span per task that ran, each as its own trace', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const scheduler = createNativeScheduler(
+      [
+        { name: 'hourly', cron: '0 * * * *', run: async () => {} },
+        { name: 'other-hourly', cron: '0 * * * *', run: () => {} },
+        { name: 'daily', cron: '0 0 * * *', run: async () => {} },
+      ],
+      { telemetry: () => telemetry },
+    )
+
+    await scheduler.dispatch('0 * * * *', {})
+    await telemetry.flush()
+
+    expect(named('schedule hourly')).toBeDefined()
+    expect(named('schedule other-hourly')).toBeDefined()
+    expect(named('schedule daily')).toBeUndefined()
+    expect(parentSpanId(named('schedule hourly'))).toBeUndefined()
+    expect(named('schedule hourly')?.spanContext().traceId).not.toBe(
+      named('schedule other-hourly')?.spanContext().traceId,
+    )
+  })
+
+  it('marks failing tasks as errors and still isolates and rethrows them', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const scheduler = createNativeScheduler(
+      [
+        {
+          name: 'sync',
+          cron: '* * * * *',
+          run: () => {
+            throw new Error('secret-token')
+          },
+        },
+        { name: 'healthy', cron: '* * * * *', run: async () => {} },
+      ],
+      { telemetry: () => telemetry, logger: { error: () => {} } },
+    )
+
+    await expect(scheduler.dispatch('* * * * *', {})).rejects.toBeInstanceOf(AggregateError)
+    await telemetry.flush()
+
+    expect(named('schedule sync')?.status.code).toBe(2)
+    expect(JSON.stringify(named('schedule sync')?.attributes)).not.toContain('secret-token')
+    expect(named('schedule healthy')?.status.code).not.toBe(2)
+  })
+})
 `
 
 const wrapSignature = (head: string, param: string, tail: string) => {
@@ -256,10 +328,13 @@ export const schedules: ScheduledTask[] = ${list}
 
 export const schedulerFiles = (manifest: Manifest): Record<string, string> => ({
   [SCHEDULER_PORT_PATH]: schedulerPort(),
-  [NATIVE_SCHEDULER_ADAPTER_PATH]: nativeSchedulerAdapter(),
+  [NATIVE_SCHEDULER_ADAPTER_PATH]: nativeSchedulerAdapter(isTraced(manifest)),
   [NATIVE_SCHEDULER_TEST_PATH]: nativeSchedulerTestFile(),
-  [SCHEDULER_CLIENT_PATH]: schedulerClientFile(manifest.runtime),
+  [SCHEDULER_CLIENT_PATH]: schedulerClientFile(manifest.runtime, isTraced(manifest)),
   [SCHEDULES_REGISTRY_PATH]: schedulesRegistryFile(manifest.schedules),
+  ...(isTraced(manifest)
+    ? { [NATIVE_SCHEDULER_TRACING_TEST_PATH]: nativeSchedulerTracingTestFile() }
+    : {}),
 })
 
 export const scheduleFiles = (name: string): Record<string, string> => ({

@@ -1,15 +1,21 @@
+import type { Manifest } from './manifest.js'
+import { QUEUE_CLIENT_PATH } from './queue-templates.js'
+import { isTraced } from './telemetry-async-templates.js'
+
 export const CLOUDFLARE_QUEUE_ADAPTER_PATH = 'src/shared/adapters/cloudflare-queue.adapter.ts'
 export const CLOUDFLARE_QUEUE_TEST_PATH = 'src/shared/adapters/cloudflare-queue.adapter.test.ts'
+export const CLOUDFLARE_QUEUE_TRACING_TEST_PATH =
+  'src/shared/adapters/cloudflare-queue.tracing.test.ts'
 export const CLOUDFLARE_QUEUE_DEFAULT_BINDING = 'QUEUE'
 export const CLOUDFLARE_QUEUE_DEFAULT_NAME = 'jobs'
 
-export const cloudflareQueueAdapter = () => `import { z } from 'zod'
-import type { JobContext, JobMap, Queue } from '../ports/queue.port'
-import { assertJobPayload, dispatchJob } from '../queue/dispatch'
+export const cloudflareQueueAdapter = (traced = false) => `import { z } from 'zod'
+import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
+import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport {\n  parseTraceCarrier,\n  type TraceCarrier,\n  traceConsume,\n  traceEnqueue,\n} from '../telemetry/tracing'" : ''}
 
 export type QueueProducer = {
   send(message: unknown): Promise<void>
-}
+}${traced ? '\n\nexport type JobEnvelope = { job: string; payload: unknown; trace?: TraceCarrier }' : ''}
 
 export type QueueMessage = {
   readonly body: unknown
@@ -30,14 +36,36 @@ const consoleErrorLogger: QueueLogger = {
   error: (message, fields) => console.error(message, fields),
 }
 
-const envelopeSchema = z.object({ job: z.string(), payload: z.unknown() })
+const envelopeSchema = z.object({
+  job: z.string(),
+  payload: z.unknown(),${traced ? '\n  trace: z.unknown().optional().transform(parseTraceCarrier),' : ''}
+})
 
 export const MAX_RETRY_DELAY_SECONDS = 600
 
 export const exponentialRetryDelay = (attempts: number) =>
   Math.min(2 ** Math.max(attempts, 1), MAX_RETRY_DELAY_SECONDS)
 
+${
+  traced
+    ? `export type QueueProducerOptions = { telemetry?: Telemetry }
+
 export function createCloudflareQueue<J extends JobMap>(
+  jobs: J,
+  producer: QueueProducer,
+  options: QueueProducerOptions = {},
+): Queue<J> {
+  return {
+    async enqueue(job, payload) {
+      assertJobPayload(jobs, job, payload)
+      await traceEnqueue(options.telemetry, job, (trace) => {
+        const envelope: JobEnvelope = trace ? { job, payload, trace } : { job, payload }
+        return producer.send(envelope)
+      })
+    },
+  }
+}`
+    : `export function createCloudflareQueue<J extends JobMap>(
   jobs: J,
   producer: QueueProducer,
 ): Queue<J> {
@@ -47,11 +75,12 @@ export function createCloudflareQueue<J extends JobMap>(
       await producer.send({ job, payload })
     },
   }
+}`
 }
 
 export type QueueConsumerOptions = {
   logger?: QueueLogger
-  retryDelaySeconds?: (attempts: number) => number
+  retryDelaySeconds?: (attempts: number) => number${traced ? '\n  telemetry?: Telemetry' : ''}
 }
 
 export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions = {}) {
@@ -65,9 +94,9 @@ export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions 
         message.ack()
         continue
       }
-      const { job, payload } = envelope.data
+      const { job, payload${traced ? ', trace' : ''} } = envelope.data
       try {
-        await dispatchJob(jobs, job, payload, ctx)
+        ${traced ? 'await traceConsume(options.telemetry, job, trace, () =>\n          dispatchJob(jobs, job, payload, ctx),\n        )' : 'await dispatchJob(jobs, job, payload, ctx)'}
         message.ack()
       } catch (error) {
         logger.error('job failed', { job, attempts: message.attempts, error })
@@ -193,7 +222,7 @@ describe('cloudflare queue consumer', () => {
 })
 `
 
-export const cloudflareQueueClientFile = () => `import { z } from 'zod'
+export const cloudflareQueueClientFile = (traced = false) => `import { z } from 'zod'
 import { getConfig } from '../../config'
 import { jobs } from '../../jobs.generated'
 import {
@@ -201,7 +230,7 @@ import {
   createQueueConsumer,
   type QueueProducer,
 } from '../adapters/cloudflare-queue.adapter'
-import type { JobMap, Queue } from '../ports/queue.port'
+import type { JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
 const producerSchema = z.custom<QueueProducer>(
   (value) => typeof value === 'object' && value !== null && 'send' in value,
@@ -219,21 +248,120 @@ export function getQueue(env: object = {}): Queue<typeof jobs> {
       \`Queue binding "\${queueBinding}" not found. Declare it under queues.producers in wrangler.jsonc\`,
     )
   }
-  const queue = createCloudflareQueue(jobs, binding.data)
+  const queue = createCloudflareQueue(jobs, binding.data${traced ? ', { telemetry: getTelemetry(env) }' : ''})
   queues.set(env, queue)
   return queue
 }
 
-const consume = createQueueConsumer(jobs)
+${
+  traced
+    ? `export const queueHandler: ExportedHandlerQueueHandler<CloudflareBindings> = async (batch, env) => {
+  const queue = getQueue(env) as Queue<JobMap>
+  const consume = createQueueConsumer(jobs, { telemetry: getTelemetry(env) })
+  await consume(batch, { enqueue: (job, payload) => queue.enqueue(job, payload) })
+}`
+    : `const consume = createQueueConsumer(jobs)
 
 export const queueHandler: ExportedHandlerQueueHandler<CloudflareBindings> = async (batch, env) => {
   const queue = getQueue(env) as Queue<JobMap>
   await consume(batch, { enqueue: (job, payload) => queue.enqueue(job, payload) })
+}`
 }
+`
+
+export const cloudflareQueueTracingTestFile =
+  () => `import { ROOT_CONTEXT, trace } from '@opentelemetry/api'
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createRecordingTelemetry, parentSpanId } from '../telemetry/memory-exporter'
+import { runInContext } from '../telemetry/tracing'
+import {
+  createCloudflareQueue,
+  createQueueConsumer,
+  type QueueMessage,
+} from './cloudflare-queue.adapter'
+
+const schema = z.object({ id: z.string() })
+const ctx = { enqueue: vi.fn() }
+
+const message = (body: unknown) => {
+  const ack = vi.fn()
+  const value: QueueMessage = { body, attempts: 1, ack, retry: vi.fn() }
+  return { value, ack }
+}
+
+describe('cloudflare queue tracing', () => {
+  it('carries the trace in the envelope and continues it when consumed', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const handler = vi.fn()
+    const jobs = { greet: { schema, handler } }
+    const sent: unknown[] = []
+    const queue = createCloudflareQueue(
+      jobs,
+      { send: async (body) => void sent.push(body) },
+      { telemetry },
+    )
+    const consume = createQueueConsumer(jobs, { telemetry })
+    const request = telemetry.tracer.startSpan('request')
+
+    await runInContext(trace.setSpan(ROOT_CONTEXT, request), () =>
+      queue.enqueue('greet', { id: 'u1' }),
+    )
+    const delivered = message(sent[0])
+    await consume({ messages: [delivered.value] }, ctx)
+    request.end()
+    await telemetry.flush()
+
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(delivered.ack).toHaveBeenCalledOnce()
+    expect(parentSpanId(named('consume greet'))).toBe(named('enqueue greet')?.spanContext().spanId)
+    expect(named('consume greet')?.spanContext().traceId).toBe(
+      named('request')?.spanContext().traceId,
+    )
+  })
+
+  it('keeps the plain envelope when telemetry is off', async () => {
+    const sent: unknown[] = []
+    const queue = createCloudflareQueue(
+      { greet: { schema, handler: vi.fn() } },
+      { send: async (body) => void sent.push(body) },
+    )
+
+    await queue.enqueue('greet', { id: 'u1' })
+
+    expect(sent).toEqual([{ job: 'greet', payload: { id: 'u1' } }])
+  })
+
+  it('still runs messages without a usable trace', async () => {
+    const { telemetry, named } = createRecordingTelemetry()
+    const handler = vi.fn()
+    const consume = createQueueConsumer({ greet: { schema, handler } }, { telemetry })
+    const plain = message({ job: 'greet', payload: { id: 'u1' } })
+    const garbled = message({ job: 'greet', payload: { id: 'u2' }, trace: { traceparent: 7 } })
+
+    await consume({ messages: [plain.value, garbled.value] }, ctx)
+    await telemetry.flush()
+
+    expect(handler).toHaveBeenCalledTimes(2)
+    expect(plain.ack).toHaveBeenCalledOnce()
+    expect(garbled.ack).toHaveBeenCalledOnce()
+    expect(parentSpanId(named('consume greet'))).toBeUndefined()
+  })
+})
 `
 
 export const cloudflareQueueConfigSchema = () => `
     QUEUE_BINDING: z.preprocess(blankToUndefined, z.string().trim().min(1).default('${CLOUDFLARE_QUEUE_DEFAULT_BINDING}')),`
+
+export const cloudflareQueueFiles = (manifest: Manifest): Record<string, string> => {
+  const traced = isTraced(manifest)
+  return {
+    [CLOUDFLARE_QUEUE_ADAPTER_PATH]: cloudflareQueueAdapter(traced),
+    [CLOUDFLARE_QUEUE_TEST_PATH]: cloudflareQueueTestFile(),
+    [QUEUE_CLIENT_PATH]: cloudflareQueueClientFile(traced),
+    ...(traced ? { [CLOUDFLARE_QUEUE_TRACING_TEST_PATH]: cloudflareQueueTracingTestFile() } : {}),
+  }
+}
 
 export const cloudflareQueueConfigMapping = () => `
     queueBinding: env.QUEUE_BINDING,`
