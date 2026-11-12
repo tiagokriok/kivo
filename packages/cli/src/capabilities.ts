@@ -83,6 +83,19 @@ import {
 import type { EntryHandlerSnippet } from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { eventsFiles } from './events-templates.js'
+import {
+  FETCH_HTTP_ADAPTER_PATH,
+  FETCH_HTTP_TEST_PATH,
+  fetchHttpAdapter,
+  fetchHttpTestFile,
+  HTTP_CLIENT_PATH,
+  HTTP_PORT_PATH,
+  httpClientFile,
+  httpConfigMapping,
+  httpConfigSchema,
+  httpPort,
+  httpProviderHints,
+} from './http-templates.js'
 import { UsageError } from './io.js'
 import {
   consoleLoggerAdapterFile,
@@ -323,6 +336,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
     installed.queue?.provider === 'cloudflare-queues' && {
       schema: cloudflareQueueConfigSchema(),
       mapping: cloudflareQueueConfigMapping(),
+    },
+    installed.http?.provider === 'fetch' && {
+      schema: httpConfigSchema(),
+      mapping: httpConfigMapping(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -832,6 +849,22 @@ export const capabilities: CapabilityRegistry = {
         dependencies: [],
         hints: resilienceHints,
         files: resilienceFiles,
+      },
+    },
+  },
+  http: {
+    providers: {
+      fetch: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`zod@${versions.zod}`],
+        hints: httpProviderHints,
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          [HTTP_PORT_PATH]: httpPort(),
+          [FETCH_HTTP_ADAPTER_PATH]: fetchHttpAdapter(manifest),
+          [HTTP_CLIENT_PATH]: httpClientFile(manifest.runtime),
+          [FETCH_HTTP_TEST_PATH]: fetchHttpTestFile(),
+        }),
       },
     },
   },

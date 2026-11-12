@@ -256,6 +256,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
 | `storage` | `r2-binding` | workers | Requires `config`. Same `Storage` port over a Cloudflare R2 binding, no access keys. `signedUrl` is unsupported. See below. |
 | `storage` | `fs` | node | Requires `config`. Same `Storage` port over a local directory (`STORAGE_DIR`), safe against path traversal. `signedUrl` is unsupported. See below. |
+| `http` | `fetch` | workers, node | Requires `config`. Typed `HttpClient` port over `fetch`: JSON in and out, optional Zod response schema, default timeout, typed `HttpError`. Works without `resilience`. See below. |
 
 ### mail
 
@@ -430,6 +431,29 @@ Behavior:
 Compose them yourself, for example `retry(() => breaker.execute(() => timeout((signal) => fetch(url, { signal }), 2000)))`.
 
 Breaker state lives in the process (Node) or the isolate (Workers). It is not shared across replicas or isolates and resets on restart or recycle, so create one breaker per dependency at module scope.
+### http
+
+`kivo add http --provider fetch` (needs `config`, both runtimes, depends on `zod`) generates, all managed:
+
+- `src/shared/ports/http.port.ts`: `HttpClient` with `get(url, options?)`, `post(url, body?, options?)`, `put`, `patch` and `delete(url, options?)`. Options are `{ headers?, query?, timeoutMs?, signal?, schema? }`. Bodies are sent as JSON. The result is the parsed JSON body, typed by `schema` (a Zod schema) when given, `unknown` otherwise, and `undefined` for an empty body (`204`). The same file exports `HttpError` and the `redactHeaders` and `redactUrl` helpers.
+- `src/shared/adapters/fetch-http.adapter.ts`: `createFetchHttpClient({ baseUrl?, timeoutMs?, headers?, fetch? })` is the pure factory (inject `fetch` in tests). `createHttpClient(env)` reads `getConfig(env)` for the base URL and default timeout.
+- `src/shared/http/client.ts`: `getHttpClient(env)`, one client per env object. Import the client, not the adapter, so swapping providers keeps imports compiling. On node `getHttpClient()` reads `process.env`.
+- `src/shared/adapters/fetch-http.adapter.test.ts`: offline tests with a stubbed `fetch`.
+- `config` gains `HTTP_BASE_URL` (`httpBaseUrl`, optional URL prefix for relative paths, absolute URLs are sent as given) and `HTTP_TIMEOUT_MS` (`httpTimeoutMs`, default `10000`). Neither is required in production.
+
+Behavior:
+
+- Every request has a timeout (`HTTP_TIMEOUT_MS`, default 10 seconds, covers the response body too). Override it per call with `{ timeoutMs }`. A caller `signal` also cancels the request.
+- Failures throw `HttpError` with `code`, `method`, `url` and `status` (when a response arrived):
+  - `timeout`: no complete response within the limit.
+  - `network`: `fetch` rejected (DNS, connection reset).
+  - `http_status`: any non-2xx response. The body is discarded. `retryAfter` holds the `Retry-After` header when present.
+  - `invalid_body`: the response is not JSON, does not match `schema`, or the request body is not JSON serializable.
+- A caller `signal` that aborts rejects with `signal.reason`, not an `HttpError`. An invalid URL throws a `TypeError` before any request.
+- An empty body (`204`) resolves to `undefined`, so a `schema` must accept `undefined` (or not be passed) for such responses, otherwise the call fails with `invalid_body`.
+- Redaction: `HttpError.headers` holds the request headers with a whole name segment (split on `-` and `_`) of `auth`, `authorization`, `token`, `secret`, `password`, `api-key`, `key`, `cookie`, `sig`, `signature` or `credential` replaced by `[redacted]` (`x-api-key`, `accessToken` and `clientSecret` yes, `author` and `x-signal` no, camelCase names are split too). `HttpError.url` drops credentials (`user:pass@`) and redacts query values with such names, and the message uses that URL. Use `redactHeaders` and `redactUrl` before logging request details yourself.
+- No retries, circuit breaker or named clients: this is the default client only. It does not depend on `resilience`.
+- Redirects are followed by `fetch`. On Workers the isolate's `fetch` is used, so subrequest limits apply.
 
 ### db
 
