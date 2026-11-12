@@ -49,16 +49,14 @@ const mailbox = z.string().refine(
   { message: 'must be a single email address' },
 )
 
-const recipient = mailbox
-
 const messageSchema = z
   .object({
-    to: z.union([recipient, z.array(recipient).min(1)]),
+    to: z.union([mailbox, z.array(mailbox).min(1)]),
     subject: z.string().min(1),
     html: z.string().optional(),
     text: z.string().optional(),
     from: mailbox.optional(),
-    replyTo: z.union([recipient, z.array(recipient).min(1)]).optional(),
+    replyTo: z.union([mailbox, z.array(mailbox).min(1)]).optional(),
   })
   .refine((message) => message.html !== undefined || message.text !== undefined, {
     message: 'html or text is required',
@@ -75,6 +73,9 @@ export type ResendMailerOptions = {
 
 export function createResendMailer(options: ResendMailerOptions): Mailer {
   const { apiKey, from, fetch: request = (...args) => fetch(...args) } = options
+  if (!mailbox.safeParse(from).success) {
+    throw new MailError('invalid_config', 'MAIL_FROM must be a single email address')
+  }
   return {
     async send(message: MailMessage) {
       const parsed = messageSchema.safeParse(message)
@@ -207,6 +208,15 @@ describe('resend mailer', () => {
     expect(error).toBeInstanceOf(MailError)
     expect(error).toMatchObject({ code: 'invalid_message' })
     expect(calls).toHaveLength(0)
+  })
+
+  it('rejects a MAIL_FROM that is not a single mailbox', () => {
+    expect(() =>
+      createMailer({ RESEND_API_KEY: 're_test', MAIL_FROM: 'a@example.com, b@example.com' }),
+    ).toThrow(MailError)
+    expect(() =>
+      createMailer({ RESEND_API_KEY: 're_test', MAIL_FROM: 'a@example.com, b@example.com' }),
+    ).toThrow('MAIL_FROM must be a single email address')
   })
 
   it('builds without config and fails on send with not_configured', async () => {

@@ -132,6 +132,15 @@ describe('mailer', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('rejects a MAIL_FROM that is not a single mailbox', () => {
+    expect(() =>
+      createMailer({ RESEND_API_KEY: 're_test', MAIL_FROM: 'a@example.com, b@example.com' }),
+    ).toThrow(MailError)
+    expect(() =>
+      createMailer({ RESEND_API_KEY: 're_test', MAIL_FROM: 'a@example.com, b@example.com' }),
+    ).toThrow('MAIL_FROM must be a single email address')
+  })
+
   it('accepts named addresses and lists of single addresses', async () => {
     const { calls, fetchStub } = fakeResend(() => Response.json({ id: 'x' }))
 
