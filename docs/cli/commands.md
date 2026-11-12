@@ -249,6 +249,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `events` | `memory` | workers, node | Typed in-process event bus (`EventBus` port). Events and payloads are Zod schemas, `kivo g listener <event>` registers handlers. See below. |
 | `queue` | `memory`, `cloudflare-queues`, `bullmq` | `memory`: workers, node. `cloudflare-queues`: workers only. `bullmq`: node only | Typed job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. `memory` is in-process, `cloudflare-queues` (needs `config`) runs on Cloudflare Queues, `bullmq` (needs `config`) runs jobs on Redis in a separate worker process. See below. |
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
+| `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -415,6 +416,20 @@ Behavior:
 - Node: `kivo add scheduler` rewires `src/index.ts` to import `startScheduler` and call it after `serve()`, but only when the file still equals the generated starter (raw or formatter-normalized). The file is then tracked like the Workers entry, and rerunning or `set runtime` is idempotent. If you edited it, it is left untouched and a warning tells you to add the import and the `startScheduler()` call yourself. `startScheduler` starts one `croner` job per distinct cron with overlap protection, in UTC (`timezone: 'UTC'`) like Cron Triggers. Cron expressions may have a seconds field on Node.
 - Cron syntax differences: Node uses `croner`, which accepts more than Cloudflare Cron Triggers: a seconds field, `@daily` style nicknames, and the `L` (last day), `W` (nearest weekday) and `#` (nth weekday) modifiers. Cloudflare supports exactly five fields and its own set of those modifiers, so keep crons portable if you may switch runtime. `g schedule` only rejects what `croner` rejects, plus anything other than five fields on Workers. Name aliases (`MON`, `JAN`) work on both but check the modifiers against the Cloudflare cron docs.
 - Multi-replica caveat: on Node every replica runs every task, so scaled-out deployments run each task once per replica. Run a single instance for scheduled work or guard tasks with a lock. On Workers a Cron Trigger can fire more than once for the same time, so make tasks idempotent.
+
+### resilience
+
+`kivo add resilience --provider native` (both runtimes, no dependencies, no config fields) generates, all managed, under `src/shared/resilience/`. Import from `./shared/resilience`:
+
+- `retry(fn, options)`: `fn(attempt)` is retried with exponential backoff and full jitter. Options: `maxAttempts` (3), `baseDelayMs` (100), `maxDelayMs` (10000), `factor` (2), `deadlineMs` (total budget, checked before each wait: the last error is thrown instead of sleeping past it), `shouldRetry(error, attempt)` (default: retry everything except `CircuitOpenError`), `signal`, and the injectable `now`, `random` and `sleep`. An error that carries `retryAfterMs` (milliseconds) or `retryAfter` (seconds or an HTTP date, as in the `Retry-After` header) makes the next wait at least that long.
+- `timeout(fn, ms, { signal? })`: `fn(signal)` gets an `AbortSignal` that aborts with a `TimeoutError` after `ms` (or when the parent `signal` aborts), so pass it to `fetch` to cancel the underlying call. The returned promise rejects with the abort reason even if `fn` ignores the signal.
+- `circuitBreaker({ failureThreshold, coolDownMs, isFailure, now })`: `execute(fn)`, `state()` (`closed`, `open`, `half-open`) and `reset()`. Consecutive failures open it. While open, calls reject with `CircuitOpenError` (`retryAfterMs` is the remaining cool-down) without running `fn`. After the cool-down one probe runs (`half-open`): success closes, failure reopens. `isFailure` decides which errors count (default all).
+- `TimeoutError` and `CircuitOpenError` in `errors.ts`.
+- `resilience.test.ts`: deterministic tests on a fake clock and a pinned random source.
+
+Compose them yourself, for example `retry(() => breaker.execute(() => timeout((signal) => fetch(url, { signal }), 2000)))`.
+
+Breaker state lives in the process (Node) or the isolate (Workers). It is not shared across replicas or isolates and resets on restart or recycle, so create one breaker per dependency at module scope.
 
 ### db
 

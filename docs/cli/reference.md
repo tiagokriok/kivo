@@ -148,6 +148,7 @@ kivo add queue --provider memory
 kivo add queue --provider cloudflare-queues  # workers only, needs config
 kivo add queue --provider bullmq        # node only, needs config
 kivo add scheduler --provider native
+kivo add resilience --provider native
 ```
 
 ```text
@@ -229,6 +230,8 @@ demo/
 │       │   └── dispatch.ts                dispatchJob, kivo add queue
 │       ├── scheduler/
 │       │   └── client.ts                  getScheduler(env), kivo add scheduler
+│       ├── resilience/
+│       │   └── retry.ts, timeout.ts, circuit-breaker.ts, errors.ts, index.ts (+ resilience.test.ts)  kivo add resilience
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
