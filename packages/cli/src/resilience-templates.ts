@@ -92,7 +92,9 @@ export async function retry<T>(
     } catch (error) {
       if (attempt >= maxAttempts || !shouldRetry(error, attempt)) throw error
       const backoff = random() * Math.min(maxDelayMs, baseDelayMs * factor ** (attempt - 1))
-      const delay = Math.max(backoff, readRetryAfter(error, now()) ?? 0)
+      const serverDelay = readRetryAfter(error, now()) ?? 0
+      if (serverDelay > maxDelayMs) throw error
+      const delay = Math.max(backoff, serverDelay)
       if (deadlineMs !== undefined && now() - startedAt + delay >= deadlineMs) throw error
       await wait(delay, signal)
     }
@@ -157,7 +159,7 @@ export function circuitBreaker(options: CircuitBreakerOptions = {}): CircuitBrea
   } = options
   let failures = 0
   let openedAt: number | undefined
-  let probing = false
+  let probeStartedAt: number | undefined
   let epoch = 0
 
   const state = (): CircuitState => {
@@ -168,15 +170,20 @@ export function circuitBreaker(options: CircuitBreakerOptions = {}): CircuitBrea
   const close = () => {
     epoch += 1
     failures = 0
-    probing = false
+    probeStartedAt = undefined
     openedAt = undefined
   }
 
   const trip = () => {
     epoch += 1
     failures = 0
-    probing = false
+    probeStartedAt = undefined
     openedAt = now()
+  }
+
+  const succeed = () => {
+    if (openedAt === undefined) failures = 0
+    else close()
   }
 
   return {
@@ -184,21 +191,27 @@ export function circuitBreaker(options: CircuitBreakerOptions = {}): CircuitBrea
     reset: close,
     async execute(fn) {
       const current = state()
-      if (current === 'open' || (current === 'half-open' && probing)) {
-        const elapsed = openedAt === undefined ? 0 : now() - openedAt
+      const probeAge = probeStartedAt === undefined ? undefined : now() - probeStartedAt
+      const probeBusy = probeAge !== undefined && probeAge < coolDownMs
+      if (current === 'open' || (current === 'half-open' && probeBusy)) {
+        const elapsed =
+          current === 'open' && openedAt !== undefined ? now() - openedAt : (probeAge ?? 0)
         throw new CircuitOpenError(Math.max(0, coolDownMs - elapsed))
       }
       const probe = current === 'half-open'
-      if (probe) probing = true
+      if (probe) {
+        epoch += 1
+        probeStartedAt = now()
+      }
       const startedIn = epoch
       try {
         const result = await fn()
-        if (epoch === startedIn) close()
+        if (epoch === startedIn) succeed()
         return result
       } catch (error) {
         if (epoch !== startedIn) throw error
         if (!isFailure(error)) {
-          close()
+          succeed()
         } else if (probe) {
           trip()
         } else {
@@ -345,6 +358,23 @@ describe('retry', () => {
     })
 
     expect(clock.sleeps).toEqual([3000, 7000])
+  })
+
+  it('throws instead of sleeping when Retry-After exceeds maxDelayMs', async () => {
+    const clock = fakeClock()
+    let calls = 0
+
+    await expect(
+      retry(
+        async () => {
+          calls += 1
+          throw Object.assign(new Error('busy'), { retryAfterMs: 60_000 })
+        },
+        { ...clock, maxDelayMs: 5000 },
+      ),
+    ).rejects.toThrow('busy')
+    expect(clock.sleeps).toEqual([])
+    expect(calls).toBe(1)
   })
 
   it('gives up instead of sleeping past the total deadline', async () => {
@@ -538,6 +568,53 @@ describe('circuitBreaker', () => {
     expect(breaker.state()).toBe('closed')
   })
 
+  it('counts a failure that lands after a concurrent success', async () => {
+    const clock = fakeClock()
+    const breaker = circuitBreaker({ failureThreshold: 1, now: clock.now })
+    let failSecond: (error: Error) => void = () => {}
+    const first = breaker.execute(async () => 'ok')
+    const second = breaker.execute(() => new Promise<void>((_, reject) => (failSecond = reject)))
+
+    await first
+    failSecond(new Error('boom'))
+
+    await expect(second).rejects.toThrow('boom')
+    expect(breaker.state()).toBe('open')
+  })
+
+  it('allows a new probe once a hung probe is older than the cool-down', async () => {
+    const clock = fakeClock()
+    const breaker = await trippedBreaker(clock)
+    clock.advance(1000)
+    void breaker.execute(() => new Promise<void>(() => {}))
+
+    await expect(breaker.execute(async () => 'second')).rejects.toBeInstanceOf(CircuitOpenError)
+    clock.advance(1000)
+
+    expect(await breaker.execute(async () => 'recovered')).toBe('recovered')
+    expect(breaker.state()).toBe('closed')
+  })
+
+  it('closes when a half-open probe fails with an error isFailure rejects', async () => {
+    const clock = fakeClock()
+    const breaker = circuitBreaker({
+      failureThreshold: 1,
+      coolDownMs: 1000,
+      isFailure: (error) => !(error instanceof RangeError),
+      now: clock.now,
+    })
+    await expect(breaker.execute(boom)).rejects.toThrow('boom')
+    clock.advance(1000)
+
+    await expect(
+      breaker.execute(async () => {
+        throw new RangeError('not found')
+      }),
+    ).rejects.toBeInstanceOf(RangeError)
+
+    expect(breaker.state()).toBe('closed')
+  })
+
   it('ignores errors that isFailure rejects', async () => {
     const clock = fakeClock()
     const breaker = circuitBreaker({
@@ -599,6 +676,7 @@ describe('composition', () => {
 `
 
 export const resilienceHints = () => [
+  'resilience: retry deadlineMs bounds the waits between attempts, not an attempt itself. Wrap the call in timeout() to bound each attempt. Retry-After above maxDelayMs is not waited out, the error is thrown',
   'resilience: circuit breaker state lives in the process (Node) or the isolate (Workers). It is not shared across replicas or isolates and resets on restart or recycle. Create one breaker per dependency at module scope',
 ]
 
