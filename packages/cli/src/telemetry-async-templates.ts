@@ -10,7 +10,10 @@ export const isTraced = (manifest: Manifest) => Boolean(manifest.capabilities.te
 export const tracesAsyncWork = (manifest: Manifest) =>
   isTraced(manifest) &&
   Boolean(
-    manifest.capabilities.queue || manifest.capabilities.scheduler || manifest.capabilities.events,
+    manifest.capabilities.queue ||
+      manifest.capabilities.scheduler ||
+      manifest.capabilities.events ||
+      manifest.capabilities.http,
   )
 
 export const ASYNC_LOCAL_STORAGE_HINT =
