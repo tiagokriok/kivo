@@ -278,6 +278,7 @@ describe('prisma templates', () => {
       jobs: [],
       schedules: [],
       listeners: [],
+      httpClients: [],
     }
     return addResource(base, name, {
       entity,

@@ -1,5 +1,5 @@
 import type { Manifest } from './manifest.js'
-import { toPascalCase } from './render.js'
+import { eventKey, toPascalCase } from './render.js'
 import { isTraced } from './telemetry-async-templates.js'
 
 export const EVENT_BUS_PORT_PATH = 'src/shared/ports/event-bus.port.ts'
@@ -13,8 +13,6 @@ export const EVENTS_REGISTRY_PATH = 'src/events.generated.ts'
 export const eventFilePath = (event: string) => `src/events/${event}.event.ts`
 export const listenerFilePath = (event: string) => `src/listeners/${event}.listener.ts`
 export const listenerTestFilePath = (event: string) => `src/listeners/${event}.listener.test.ts`
-
-export const eventKey = (event: string) => (/^[A-Za-z_$][\w$]*$/.test(event) ? event : `'${event}'`)
 
 const camelCase = (event: string) => {
   const pascal = toPascalCase(event)

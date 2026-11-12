@@ -35,6 +35,7 @@ function manifestWith(name: string): Manifest {
     jobs: [],
     schedules: [],
     listeners: [],
+    httpClients: [],
   }
   return addController(addModule(base, name), name)
 }

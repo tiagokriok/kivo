@@ -33,6 +33,7 @@ const manifestFor = (jobs: string[] = [], provider = 'cloudflare-queues'): Manif
   jobs: jobs.map((name) => ({ name })),
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

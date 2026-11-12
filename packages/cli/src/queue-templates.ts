@@ -1,6 +1,6 @@
-import { byBiomeOrder, eventKey as jobKey } from './events-templates.js'
+import { byBiomeOrder } from './events-templates.js'
 import type { Manifest } from './manifest.js'
-import { toPascalCase } from './render.js'
+import { eventKey as jobKey, toPascalCase } from './render.js'
 import { isTraced } from './telemetry-async-templates.js'
 
 export const QUEUE_PORT_PATH = 'src/shared/ports/queue.port.ts'

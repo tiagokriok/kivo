@@ -14,7 +14,7 @@ import {
   WORKERS_ENTRY_PATH,
   workersEntryFile,
 } from './entry-handlers-templates.js'
-import type { Manifest } from './manifest.js'
+import { type Manifest, moduleNamePattern } from './manifest.js'
 import { hasProtectedResource } from './openapi-templates.js'
 import {
   ownedUseCases,
@@ -25,7 +25,9 @@ import {
 
 export const REGISTRY_PATH = 'src/modules.generated.ts'
 
-export const moduleNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+export { moduleNamePattern }
+
+export const eventKey = (event: string) => (/^[A-Za-z_$][\w$]*$/.test(event) ? event : `'${event}'`)
 
 export const reservedIdentifiers: ReadonlySet<string> = new Set([
   'constructor',

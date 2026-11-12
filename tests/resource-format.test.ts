@@ -49,6 +49,7 @@ function manifestWith(
     jobs: [],
     schedules: [],
     listeners: [],
+    httpClients: [],
   }
   const resource = addResource(base, name, {
     entity,

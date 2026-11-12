@@ -28,6 +28,7 @@ const manifestFor = (runtime: Manifest['runtime']): Manifest => ({
   jobs: [],
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

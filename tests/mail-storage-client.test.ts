@@ -28,6 +28,7 @@ const manifestFor = (
   jobs: [],
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

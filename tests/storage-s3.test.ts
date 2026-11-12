@@ -127,6 +127,7 @@ describe('storage s3 provider', () => {
       jobs: [],
       schedules: [],
       listeners: [],
+      httpClients: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

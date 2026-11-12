@@ -171,6 +171,7 @@ describe('storage r2-binding provider', () => {
       jobs: [],
       schedules: [],
       listeners: [],
+      httpClients: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

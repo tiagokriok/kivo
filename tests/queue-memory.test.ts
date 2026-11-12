@@ -36,6 +36,7 @@ const manifestFor = (
   jobs: jobs.map((name) => ({ name })),
   schedules: [],
   listeners: [],
+  httpClients: [],
   files: {},
 })
 

@@ -109,6 +109,22 @@ Needs the `scheduler` capability (`kivo add scheduler --provider native`), other
 
 The schedule is recorded in the manifest as `schedules: [{ name, cron }]`. Rerunning with the same cron is a no-op. Rerunning with another cron updates the registry and the manifest and keeps your edited task file. On Workers the output also prints the `triggers.crons` list to put in `wrangler.jsonc`.
 
+## generate http-client
+
+```bash
+kivo g http-client github --base-url https://api.github.com
+```
+
+Needs the `http` capability (`kivo add http --provider fetch`), otherwise exits `2` with that hint. `--base-url` is required and must be an `http` or `https` URL without credentials. The name is lowercase letters, digits and `-`, starting with a letter, at most 24 characters. Two names that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/http/github.client.ts`: `fetchGithubExample(env)`, a typed call through `getHttpClient(env, 'github')` with a Zod response schema, for you to replace.
+- `src/http/github.client.test.ts`: offline test with a stubbed `fetch`, checks the base url, the bearer token and the parsed result.
+- Updates the managed `src/shared/http/client.ts` (`getHttpClient(env, name?)` gains the named client, `NamedHttpClient` lists the names) and `src/config.ts`.
+
+Config per client, added to `config`: `HTTP_GITHUB_BASE_URL` (`httpGithubBaseUrl`, defaults to the `--base-url` value) and `HTTP_GITHUB_TOKEN` (`httpGithubToken`, sent as `Authorization: Bearer <token>`, optional but required when `APP_ENV=production`, so a production boot without it fails). The client uses the shared `HTTP_TIMEOUT_MS`.
+
+The client is recorded in the manifest as `httpClients: [{ name, baseUrl }]`. Rerunning with the same url is a no-op. Another url updates the manifest and the config default and keeps your edited example files. `set runtime` and provider swaps re-render the managed client file and config from the manifest.
+
 ## generate resource
 
 ```bash
@@ -438,7 +454,7 @@ Breaker state lives in the process (Node) or the isolate (Workers). It is not sh
 
 - `src/shared/ports/http.port.ts`: `HttpClient` with `get(url, options?)`, `post(url, body?, options?)`, `put`, `patch` and `delete(url, options?)`. Options are `{ headers?, query?, timeoutMs?, signal?, schema? }`. Bodies are sent as JSON. The result is the parsed JSON body, typed by `schema` (a Zod schema) when given, `unknown` otherwise, and `undefined` for an empty body (`204`). The same file exports `HttpError` and the `redactHeaders` and `redactUrl` helpers.
 - `src/shared/adapters/fetch-http.adapter.ts`: `createFetchHttpClient({ baseUrl?, timeoutMs?, headers?, fetch? })` is the pure factory (inject `fetch` in tests). `createHttpClient(env)` reads `getConfig(env)` for the base URL and default timeout.
-- `src/shared/http/client.ts`: `getHttpClient(env)`, one client per env object. Import the client, not the adapter, so swapping providers keeps imports compiling. On node `getHttpClient()` reads `process.env`.
+- `src/shared/http/client.ts`: `getHttpClient(env)`, one client per env object (and per name, see `kivo g http-client`). Import the client, not the adapter, so swapping providers keeps imports compiling. On node `getHttpClient()` reads `process.env`.
 - `src/shared/adapters/fetch-http.adapter.test.ts`: offline tests with a stubbed `fetch`.
 - `config` gains `HTTP_BASE_URL` (`httpBaseUrl`, optional URL prefix for relative paths, absolute URLs are sent as given) and `HTTP_TIMEOUT_MS` (`httpTimeoutMs`, default `10000`). Neither is required in production.
 
@@ -453,7 +469,7 @@ Behavior:
 - A caller `signal` that aborts rejects with `signal.reason`, not an `HttpError`. An invalid URL throws a `TypeError` before any request.
 - An empty body (`204`) resolves to `undefined`, so a `schema` must accept `undefined` (or not be passed) for such responses, otherwise the call fails with `invalid_body`.
 - Redaction: `HttpError.headers` holds the request headers with a whole name segment (split on `-` and `_`) of `auth`, `authorization`, `token`, `secret`, `password`, `api-key`, `key`, `cookie`, `sig`, `signature` or `credential` replaced by `[redacted]` (`x-api-key`, `accessToken` and `clientSecret` yes, `author` and `x-signal` no, camelCase names are split too). `HttpError.url` drops credentials (`user:pass@`) and redacts query values with such names, and the message uses that URL. Use `redactHeaders` and `redactUrl` before logging request details yourself.
-- Without `resilience` there are no retries or circuit breaker, and no named clients: this is the default client only.
+- Without `resilience` there are no retries or circuit breaker. Named clients with their own base url and token come from `kivo g http-client <name> --base-url <url>` and share this adapter.
 - Redirects are followed by `fetch`. On Workers the isolate's `fetch` is used, so subrequest limits apply.
 
 With `resilience` installed (either order, `kivo add` re-renders the managed http files, or reports a conflict when you edited them) the adapter and port are rendered with retry and a circuit breaker. Without it none of this exists in the generated code:

@@ -91,6 +91,10 @@ import {
   HTTP_CLIENT_PATH,
   HTTP_PORT_PATH,
   httpClientFile,
+  httpClientsConfigMapping,
+  httpClientsConfigRefine,
+  httpClientsConfigSchema,
+  httpClientsOf,
   httpConfigMapping,
   httpConfigSchema,
   httpPort,
@@ -359,6 +363,12 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: httpConfigSchema(),
       mapping: httpConfigMapping(),
     },
+    installed.http?.provider === 'fetch' &&
+      httpClientsOf(manifest).length > 0 && {
+        schema: httpClientsConfigSchema(httpClientsOf(manifest)),
+        mapping: httpClientsConfigMapping(httpClientsOf(manifest)),
+        refine: httpClientsConfigRefine(httpClientsOf(manifest)),
+      },
     installed.telemetry?.provider === 'otel' && {
       schema: telemetryConfigSchema(),
       mapping: telemetryConfigMapping(),
@@ -896,7 +906,7 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [HTTP_PORT_PATH]: httpPort(manifest),
           [FETCH_HTTP_ADAPTER_PATH]: fetchHttpAdapter(manifest),
-          [HTTP_CLIENT_PATH]: httpClientFile(manifest.runtime),
+          [HTTP_CLIENT_PATH]: httpClientFile(manifest.runtime, httpClientsOf(manifest)),
           [FETCH_HTTP_TEST_PATH]: fetchHttpTestFile(manifest),
         }),
       },

@@ -43,6 +43,7 @@ function manifestWith(names: string[]): Manifest {
     jobs: [],
     schedules: [],
     listeners: [],
+    httpClients: [],
   }
   return names.reduce(addModule, base)
 }
