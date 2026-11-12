@@ -894,10 +894,10 @@ export const capabilities: CapabilityRegistry = {
         hints: httpProviderHints,
         requires: { capabilities: ['config'] },
         files: (manifest) => ({
-          [HTTP_PORT_PATH]: httpPort(),
+          [HTTP_PORT_PATH]: httpPort(manifest),
           [FETCH_HTTP_ADAPTER_PATH]: fetchHttpAdapter(manifest),
           [HTTP_CLIENT_PATH]: httpClientFile(manifest.runtime),
-          [FETCH_HTTP_TEST_PATH]: fetchHttpTestFile(),
+          [FETCH_HTTP_TEST_PATH]: fetchHttpTestFile(manifest),
         }),
       },
     },

@@ -257,7 +257,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `storage` | `s3` | workers, node | Requires `config`. `Storage` port (`put`, `get`, `delete`, `signedUrl`) over S3, R2, MinIO or any S3-compatible service with `aws4fetch`. See below. |
 | `storage` | `r2-binding` | workers | Requires `config`. Same `Storage` port over a Cloudflare R2 binding, no access keys. `signedUrl` is unsupported. See below. |
 | `storage` | `fs` | node | Requires `config`. Same `Storage` port over a local directory (`STORAGE_DIR`), safe against path traversal. `signedUrl` is unsupported. See below. |
-| `http` | `fetch` | workers, node | Requires `config`. Typed `HttpClient` port over `fetch`: JSON in and out, optional Zod response schema, default timeout, typed `HttpError`. Works without `resilience`. See below. |
+| `http` | `fetch` | workers, node | Requires `config`. Typed `HttpClient` port over `fetch`: JSON in and out, optional Zod response schema, default timeout, typed `HttpError`. Works without `resilience`, and gains retries and a circuit breaker per client when it is installed (either order). See below. |
 
 ### mail
 
@@ -453,8 +453,17 @@ Behavior:
 - A caller `signal` that aborts rejects with `signal.reason`, not an `HttpError`. An invalid URL throws a `TypeError` before any request.
 - An empty body (`204`) resolves to `undefined`, so a `schema` must accept `undefined` (or not be passed) for such responses, otherwise the call fails with `invalid_body`.
 - Redaction: `HttpError.headers` holds the request headers with a whole name segment (split on `-` and `_`) of `auth`, `authorization`, `token`, `secret`, `password`, `api-key`, `key`, `cookie`, `sig`, `signature` or `credential` replaced by `[redacted]` (`x-api-key`, `accessToken` and `clientSecret` yes, `author` and `x-signal` no, camelCase names are split too). `HttpError.url` drops credentials (`user:pass@`) and redacts query values with such names, and the message uses that URL. Use `redactHeaders` and `redactUrl` before logging request details yourself.
-- No retries, circuit breaker or named clients: this is the default client only. It does not depend on `resilience`.
+- Without `resilience` there are no retries or circuit breaker, and no named clients: this is the default client only.
 - Redirects are followed by `fetch`. On Workers the isolate's `fetch` is used, so subrequest limits apply.
+
+With `resilience` installed (either order, `kivo add` re-renders the managed http files, or reports a conflict when you edited them) the adapter and port are rendered with retry and a circuit breaker. Without it none of this exists in the generated code:
+
+- `createFetchHttpClient({ ..., retry?, breaker? })`. `retry` is `false` or `RetryOptions` (`maxAttempts` 3, `baseDelayMs`, `maxDelayMs`, ...), `breaker` is `false` or `CircuitBreakerOptions` (`failureThreshold` 5, `coolDownMs` 30000). Both are on by default, including for `getHttpClient`, and each client owns one breaker shared by every URL it calls.
+- Retried by default: `GET`, `PUT` and `DELETE` (idempotent) on `network`, `timeout`, `429` and `5xx`. `POST` and `PATCH` are never retried unless the call opts in. `4xx` other than `429` and `invalid_body` are never retried. `Retry-After` is honoured (a value above `maxDelayMs` is not waited out, the error is thrown). Each attempt gets the full timeout.
+- Per call: `{ retry: true }` retries even `POST` or `PATCH` (only do it for calls that are safe to repeat), `{ retry: false }` opts out, `{ retry: { maxAttempts: 2 } }` overrides the policy. A caller `signal` stops the retries.
+- The breaker wraps the whole call including its retries, so one failed call (after the last retry) is one failure. Only `network`, `timeout` and `5xx` count. `429`, `4xx`, `invalid_body`, a bad URL and a caller abort are neutral: they neither open the circuit nor close a half-open one. When open, calls fail with `HttpError` `code: 'circuit_open'` without reaching the upstream (`cause` is the last upstream error), and `circuit_open` is not retried. After `coolDownMs` one probe goes through, success closes the circuit. State lives in the process or isolate, not across replicas.
+- The default client (`getHttpClient(env)`) has one breaker shared by every host it calls, so one failing host opens it for all. Named clients get one each.
+- `circuitBreaker` accepts an optional `isNeutral(error)` for errors that are neither failure nor success.
 
 ### telemetry
 
