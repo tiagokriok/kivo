@@ -148,6 +148,7 @@ import {
   rateLimitMiddleware,
   rateLimitPort,
 } from './rate-limit-templates.js'
+import { resilienceFiles, resilienceHints } from './resilience-templates.js'
 import { schedulerFiles, schedulerHints } from './scheduler-templates.js'
 import {
   FS_STORAGE_ADAPTER_PATH,
@@ -821,6 +822,16 @@ export const capabilities: CapabilityRegistry = {
                 },
               ]
             : [],
+      },
+    },
+  },
+  resilience: {
+    providers: {
+      native: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [],
+        hints: resilienceHints,
+        files: resilienceFiles,
       },
     },
   },
