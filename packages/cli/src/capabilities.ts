@@ -110,7 +110,9 @@ import {
   mailConfigSchema,
   mailPort,
   RESEND_MAIL_ADAPTER_PATH,
+  RESEND_MAIL_TEST_PATH,
   resendMailAdapter,
+  resendMailTestFile,
 } from './mail-templates.js'
 import type { Manifest } from './manifest.js'
 import { hasProtectedResource, OPENAPI_PATH, openApiFile } from './openapi-templates.js'
@@ -684,6 +686,7 @@ export const capabilities: CapabilityRegistry = {
         files: (manifest) => ({
           [MAIL_PORT_PATH]: mailPort(),
           [RESEND_MAIL_ADAPTER_PATH]: resendMailAdapter(manifest),
+          [RESEND_MAIL_TEST_PATH]: resendMailTestFile(),
         }),
       },
       smtp: {
