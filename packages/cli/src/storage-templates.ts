@@ -1,6 +1,7 @@
 import type { Manifest } from './manifest.js'
 
 export const STORAGE_PORT_PATH = 'src/shared/ports/storage.port.ts'
+export const STORAGE_CLIENT_PATH = 'src/shared/storage/client.ts'
 export const S3_STORAGE_ADAPTER_PATH = 'src/shared/adapters/s3-storage.adapter.ts'
 export const S3_STORAGE_TEST_PATH = 'src/shared/adapters/s3-storage.adapter.test.ts'
 
@@ -49,6 +50,29 @@ export type Storage = {
   signedUrl(key: string, options?: SignedUrlOptions): Promise<string>
 }
 `
+
+export const storageClientFile = (
+  adapter: 's3' | 'r2' | 'fs',
+  runtime: Manifest['runtime'],
+) => `import { createStorage } from '../adapters/${adapter}-storage.adapter'
+import type { Storage } from '../ports/storage.port'
+
+const storages = new WeakMap<object, Storage>()
+
+export function getStorage(${
+  runtime === 'node' ? 'env: NodeJS.ProcessEnv = process.env' : 'env: object'
+}): Storage {
+  const cached = storages.get(env)
+  if (cached) return cached
+  const storage = createStorage(env)
+  storages.set(env, storage)
+  return storage
+}
+`
+
+export const storageClientHints = () => [
+  'storage: import getStorage from src/shared/storage/client (not the provider adapter) so swapping providers keeps your imports working',
+]
 
 export const s3StorageAdapter = (manifest: Manifest) => {
   const envType =

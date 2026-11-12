@@ -81,7 +81,7 @@ const routes = `.post('/users', async (c) => {
     ;(globalThis as { kivoEnv?: object }).kivoEnv = c.env
     await getQueue(c.env).enqueue('send-welcome', { id: body.id })
     await getCache(c.env).set(\`user:\${body.id}\`, true)
-    await createStorage(c.env).put(
+    await getStorage(c.env).put(
       \`users/\${body.id}.txt\`,
       new TextEncoder().encode(body.id).buffer as ArrayBuffer,
     )
@@ -90,7 +90,7 @@ const routes = `.post('/users', async (c) => {
   .get('/state/:id', async (c) => {
     const id = c.req.param('id')
     const state = globalThis as { events?: string[]; mailed?: string[] }
-    const stored = await createStorage(c.env).get(\`users/\${id}.txt\`)
+    const stored = await getStorage(c.env).get(\`users/\${id}.txt\`)
     return c.json({
       events: state.events ?? [],
       mailed: state.mailed ?? [],
@@ -101,7 +101,7 @@ const routes = `.post('/users', async (c) => {
   })
   .get('/health'`
 
-const imports = `import { createStorage } from './shared/adapters/r2-storage.adapter'
+const imports = `import { getStorage } from './shared/storage/client'
 import { getCache } from './shared/cache/client'
 import { getEventBus } from './shared/events/client'
 import { getQueue } from './shared/queue/client'

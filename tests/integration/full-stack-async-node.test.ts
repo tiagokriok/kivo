@@ -39,7 +39,7 @@ export async function handleUserCreated(payload: UserCreatedPayload): Promise<vo
 `
 
 const jobFile = `import { z } from 'zod'
-import { createStorage } from '../shared/adapters/fs-storage.adapter'
+import { getStorage } from '../shared/storage/client'
 import { createMailer } from '../shared/adapters/smtp-mail.adapter'
 import { getCache } from '../shared/cache/client'
 import type { JobContext, JobDefinition } from '../shared/ports/queue.port'
@@ -61,7 +61,7 @@ export const sendWelcomeJob = {
       subject: 'Welcome',
       text: \`welcome \${payload.id}\`,
     })
-    await createStorage(process.env).put(
+    await getStorage(process.env).put(
       \`welcome/\${payload.id}.txt\`,
       new TextEncoder().encode(payload.id).buffer as ArrayBuffer,
     )
@@ -85,7 +85,7 @@ import { schedules } from './schedules.generated'
 import { getCache } from './shared/cache/client'
 import { getEventBus } from './shared/events/client'
 import { getScheduler } from './shared/scheduler/client'
-import { createStorage } from './shared/adapters/fs-storage.adapter'
+import { getStorage } from './shared/storage/client'
 
 const settled = async (check: () => Promise<boolean>) => {
   const deadline = Date.now() + 5000
@@ -113,7 +113,7 @@ describe('async stack together', () => {
 
     expect(await settled(async () => (await getCache().get('welcomed:u1')) === true)).toBe(true)
     expect(sent.map((message) => message.text)).toEqual(['welcome u1'])
-    const stored = await createStorage(process.env).get('welcome/u1.txt')
+    const stored = await getStorage(process.env).get('welcome/u1.txt')
     expect(await new Response(stored?.body).text()).toBe('u1')
   })
 

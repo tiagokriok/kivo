@@ -220,6 +220,10 @@ demo/
 │       │   └── client.ts                  getCache(env)
 │       ├── events/
 │       │   └── client.ts                  getEventBus(env), kivo add events
+│       ├── mail/
+│       │   └── client.ts                  getMailer(env), kivo add mail
+│       ├── storage/
+│       │   └── client.ts                  getStorage(env), kivo add storage
 │       ├── queue/
 │       │   ├── client.ts                  getQueue(env), kivo add queue
 │       │   └── dispatch.ts                dispatchJob, kivo add queue

@@ -3,6 +3,30 @@ import type { Manifest } from './manifest.js'
 export const MAIL_PORT_PATH = 'src/shared/ports/mail.port.ts'
 export const RESEND_MAIL_ADAPTER_PATH = 'src/shared/adapters/resend-mail.adapter.ts'
 export const RESEND_MAIL_TEST_PATH = 'src/shared/adapters/resend-mail.adapter.test.ts'
+export const MAIL_CLIENT_PATH = 'src/shared/mail/client.ts'
+
+export const mailClientFile = (
+  adapter: 'resend' | 'smtp',
+  runtime: Manifest['runtime'],
+) => `import { createMailer } from '../adapters/${adapter}-mail.adapter'
+import type { Mailer } from '../ports/mail.port'
+
+const mailers = new WeakMap<object, Mailer>()
+
+export function getMailer(${
+  runtime === 'node' ? 'env: NodeJS.ProcessEnv = process.env' : 'env: object'
+}): Mailer {
+  const cached = mailers.get(env)
+  if (cached) return cached
+  const mailer = createMailer(env)
+  mailers.set(env, mailer)
+  return mailer
+}
+`
+
+export const mailProviderHints = () => [
+  'mail: import getMailer from src/shared/mail/client (not the provider adapter) so swapping providers keeps your imports working',
+]
 
 export const mailPort = () => `export type MailMessage = {
   to: string | string[]
