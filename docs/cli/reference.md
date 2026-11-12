@@ -149,6 +149,7 @@ kivo add queue --provider cloudflare-queues  # workers only, needs config
 kivo add queue --provider bullmq        # node only, needs config
 kivo add scheduler --provider native
 kivo add resilience --provider native
+kivo add http --provider fetch          # needs config
 ```
 
 ```text
@@ -208,7 +209,8 @@ demo/
 │       │   ├── rate-limit.port.ts
 │       │   ├── event-bus.port.ts          kivo add events
 │       │   ├── queue.port.ts              kivo add queue
-│       │   └── storage.port.ts            kivo add storage
+│       │   ├── storage.port.ts            kivo add storage
+│       │   └── http.port.ts               kivo add http
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
@@ -216,7 +218,8 @@ demo/
 │       │   ├── memory-queue.adapter.ts    (+ .test.ts) kivo add queue
 │       │   ├── cloudflare-queue.adapter.ts (+ .test.ts) kivo add queue --provider cloudflare-queues
 │       │   ├── memory-rate-limit.adapter.ts
-│       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
+│       │   ├── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
+│       │   └── fetch-http.adapter.ts      (+ .test.ts) kivo add http
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
 │       ├── events/
@@ -232,6 +235,8 @@ demo/
 │       │   └── client.ts                  getScheduler(env), kivo add scheduler
 │       ├── resilience/
 │       │   └── retry.ts, timeout.ts, circuit-breaker.ts, errors.ts, index.ts (+ resilience.test.ts)  kivo add resilience
+│       ├── http/
+│       │   └── client.ts                  getHttpClient(env), kivo add http
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
