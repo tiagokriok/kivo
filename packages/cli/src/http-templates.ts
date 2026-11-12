@@ -6,18 +6,30 @@ export const FETCH_HTTP_TEST_PATH = 'src/shared/adapters/fetch-http.adapter.test
 export const HTTP_CLIENT_PATH = 'src/shared/http/client.ts'
 export const HTTP_DEFAULT_TIMEOUT_MS = 10_000
 
-export const httpPort = () => `import type { z } from 'zod'
+const hasResilience = (manifest: Manifest) => Boolean(manifest.capabilities.resilience)
+
+export const httpPort = (manifest: Manifest) => `import type { z } from 'zod'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export type HttpQuery = Record<string, string | number | boolean | undefined>
 
-export type HttpRequestOptions<S extends z.ZodType | undefined = undefined> = {
+${
+  hasResilience(manifest)
+    ? `export type HttpRetryOptions = {
+  maxAttempts?: number
+  baseDelayMs?: number
+  maxDelayMs?: number
+}
+
+`
+    : ''
+}export type HttpRequestOptions<S extends z.ZodType | undefined = undefined> = {
   headers?: Record<string, string>
   query?: HttpQuery
   timeoutMs?: number
   signal?: AbortSignal
-  schema?: S
+  schema?: S${hasResilience(manifest) ? '\n  retry?: boolean | HttpRetryOptions' : ''}
 }
 
 export type HttpResult<S extends z.ZodType | undefined> = S extends z.ZodType
@@ -50,7 +62,7 @@ export type HttpClient = {
   ): Promise<HttpResult<S>>
 }
 
-export type HttpErrorCode = 'timeout' | 'network' | 'http_status' | 'invalid_body'
+export type HttpErrorCode = 'timeout' | 'network' | 'http_status' | 'invalid_body'${hasResilience(manifest) ? " | 'circuit_open'" : ''}
 
 const REDACTED = '[redacted]'
 const SENSITIVE_SEGMENT =
@@ -114,7 +126,10 @@ export class HttpError extends Error {
 }
 `
 
-export const fetchHttpAdapter = (manifest: Manifest) => `import type { z } from 'zod'
+export const fetchHttpAdapter = (manifest: Manifest) => {
+  const resilient = hasResilience(manifest)
+  const clientKeys = resilient ? "'fetch' | 'headers' | 'retry' | 'breaker'" : "'fetch' | 'headers'"
+  return `import type { z } from 'zod'
 import { getConfig } from '../../config'
 import {
   type HttpClient,
@@ -122,7 +137,18 @@ import {
   type HttpMethod,
   type HttpQuery,
   type HttpRequestOptions,
-} from '../ports/http.port'
+} from '../ports/http.port'${
+    resilient
+      ? `
+import {
+  type CircuitBreakerOptions,
+  CircuitOpenError,
+  circuitBreaker,
+  type RetryOptions,
+  retry as withRetry,
+} from '../resilience'`
+      : ''
+  }
 
 export const DEFAULT_TIMEOUT_MS = ${HTTP_DEFAULT_TIMEOUT_MS}
 
@@ -130,17 +156,44 @@ export type FetchHttpClientOptions = {
   baseUrl?: string
   timeoutMs?: number
   headers?: Record<string, string>
-  fetch?: typeof fetch
+  fetch?: typeof fetch${
+    resilient
+      ? `
+  retry?: false | RetryOptions
+  breaker?: false | CircuitBreakerOptions`
+      : ''
+  }
 }
 
-const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:\\/\\//i
+const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:\\/\\//i${
+    resilient
+      ? `
+const IDEMPOTENT_METHODS: HttpMethod[] = ['GET', 'PUT', 'DELETE']
+
+const isBreakerFailure = (error: unknown) =>
+  error instanceof HttpError &&
+  (error.code === 'network' ||
+    error.code === 'timeout' ||
+    (error.code === 'http_status' && (error.status ?? 0) >= 500))
+
+const isRetryable = (error: unknown) =>
+  isBreakerFailure(error) ||
+  (error instanceof HttpError && error.code === 'http_status' && error.status === 429)`
+      : ''
+  }
 
 export function createFetchHttpClient(options: FetchHttpClientOptions = {}): HttpClient {
   const {
     baseUrl,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     headers: defaultHeaders = {},
-    fetch: fetchImpl = (input, init) => globalThis.fetch(input, init),
+    fetch: fetchImpl = (input, init) => globalThis.fetch(input, init),${
+      resilient
+        ? `
+    retry: retryOption = {},
+    breaker: breakerOption = {},`
+        : ''
+    }
   } = options
 
   const buildUrl = (target: string, query: HttpQuery | undefined) => {
@@ -155,7 +208,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     return url.toString()
   }
 
-  async function send(
+  async function ${resilient ? 'attempt' : 'send'}(
     method: HttpMethod,
     target: string,
     body: unknown,
@@ -244,7 +297,73 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     }
   }
 
-  return {
+${
+  resilient
+    ? `  let lastFailure: unknown
+  const guard =
+    breakerOption === false
+      ? undefined
+      : circuitBreaker({
+          isFailure: isBreakerFailure,
+          isNeutral: () => true,
+          ...breakerOption,
+        })
+
+  const locate = (target: string, query: HttpQuery | undefined) => {
+    try {
+      return buildUrl(target, query)
+    } catch {
+      return target
+    }
+  }
+
+  const retryPolicy = (
+    method: HttpMethod,
+    perCall: HttpRequestOptions<z.ZodType>['retry'],
+  ): RetryOptions | undefined => {
+    if (perCall === false) return undefined
+    if (perCall === undefined) {
+      return retryOption !== false && IDEMPOTENT_METHODS.includes(method) ? retryOption : undefined
+    }
+    return { ...(retryOption || {}), ...(perCall === true ? {} : perCall) }
+  }
+
+  async function send(
+    method: HttpMethod,
+    target: string,
+    body: unknown,
+    requestOptions: HttpRequestOptions<z.ZodType> = {},
+  ): Promise<unknown> {
+    const policy = retryPolicy(method, requestOptions.retry)
+    const run = () => {
+      const once = () => attempt(method, target, body, requestOptions)
+      return policy
+        ? withRetry(once, { ...policy, shouldRetry: isRetryable, signal: requestOptions.signal })
+        : once()
+    }
+    if (!guard) return run()
+    try {
+      return await guard.execute(async () => {
+        try {
+          return await run()
+        } catch (error) {
+          if (isBreakerFailure(error)) lastFailure = error
+          throw error
+        }
+      })
+    } catch (error) {
+      if (!(error instanceof CircuitOpenError)) throw error
+      throw new HttpError('circuit_open', \`circuit open, retry in \${error.retryAfterMs}ms\`, {
+        method,
+        url: locate(target, requestOptions.query),
+        cause: lastFailure ?? error,
+      })
+    }
+  }
+
+`
+    : ''
+}  return {
     get: (url, options) => send('GET', url, undefined, options as never) as never,
     post: (url, body, options) => send('POST', url, body, options as never) as never,
     put: (url, body, options) => send('PUT', url, body, options as never) as never,
@@ -257,17 +376,18 @@ ${
   manifest.runtime === 'node'
     ? `export function createHttpClient(
   env: NodeJS.ProcessEnv = process.env,
-  options: Pick<FetchHttpClientOptions, 'fetch' | 'headers'> = {},
+  options: Pick<FetchHttpClientOptions, ${clientKeys}> = {},
 ): HttpClient {`
     : `export function createHttpClient(
   env: object,
-  options: Pick<FetchHttpClientOptions, 'fetch' | 'headers'> = {},
+  options: Pick<FetchHttpClientOptions, ${clientKeys}> = {},
 ): HttpClient {`
 }
   const { httpBaseUrl, httpTimeoutMs } = getConfig(env)
   return createFetchHttpClient({ baseUrl: httpBaseUrl, timeoutMs: httpTimeoutMs, ...options })
 }
 `
+}
 
 export const httpClientFile = (
   runtime: Manifest['runtime'],
@@ -287,7 +407,9 @@ export function getHttpClient(${
 }
 `
 
-export const fetchHttpTestFile = () => `import { describe, expect, it } from 'vitest'
+export const fetchHttpTestFile = (
+  manifest: Manifest,
+) => `import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { HttpError } from '../ports/http.port'
 import { createFetchHttpClient } from './fetch-http.adapter'
@@ -377,7 +499,49 @@ describe('fetch http client', () => {
 
     expect(JSON.stringify(error)).not.toContain('secret')
     expect(error).toMatchObject({ headers: { authorization: '[redacted]' } })
+  })${
+    hasResilience(manifest)
+      ? `
+
+  it('retries idempotent calls on 5xx, never POST unless asked', async () => {
+    let reads = 0
+    const { calls, fetchStub } = fakeUpstream(({ init }) =>
+      init.method === 'GET' && ++reads >= 3
+        ? Response.json({ ok: true })
+        : new Response('busy', { status: 503 }),
+    )
+    const http = createFetchHttpClient({
+      fetch: fetchStub,
+      retry: { baseDelayMs: 1, maxDelayMs: 2 },
+      breaker: false,
+    })
+
+    const read = await http.get('https://x.test/a')
+    const write = await failure(http.post('https://x.test/a', {}))
+
+    expect(read).toEqual({ ok: true })
+    expect(calls.filter((call) => call.init.method === 'GET')).toHaveLength(3)
+    expect(write).toMatchObject({ code: 'http_status', status: 503 })
+    expect(calls.filter((call) => call.init.method === 'POST')).toHaveLength(1)
   })
+
+  it('opens the circuit after repeated failures', async () => {
+    const { calls, fetchStub } = fakeUpstream(() => new Response('down', { status: 500 }))
+    const http = createFetchHttpClient({
+      fetch: fetchStub,
+      retry: false,
+      breaker: { failureThreshold: 2, coolDownMs: 60_000 },
+    })
+
+    await failure(http.get('https://x.test/a'))
+    await failure(http.get('https://x.test/a'))
+    const open = await failure(http.get('https://x.test/a'))
+
+    expect(open).toMatchObject({ code: 'circuit_open' })
+    expect(calls).toHaveLength(2)
+  })`
+      : ''
+  }
 })
 
 function fetchStubThatThrows(): typeof fetch {
@@ -398,7 +562,12 @@ export const httpConfigMapping = () => `
     httpBaseUrl: env.HTTP_BASE_URL,
     httpTimeoutMs: env.HTTP_TIMEOUT_MS,`
 
-export const httpProviderHints = () => [
+export const httpProviderHints = (_packageManager: string, manifest: Manifest) => [
   'http: import getHttpClient from src/shared/http/client (not the provider adapter) so swapping providers keeps your imports working',
   `http: optional config HTTP_BASE_URL (prefix for relative urls) and HTTP_TIMEOUT_MS (default ${HTTP_DEFAULT_TIMEOUT_MS}); pass { timeoutMs } per call to override`,
+  ...(hasResilience(manifest)
+    ? [
+        'http: resilience installed, so clients retry GET, PUT and DELETE on network errors, timeouts, 429 and 5xx (honours Retry-After) and keep one circuit breaker per client (the default client shares it across every host it calls, named clients get one each). Pass { retry: true } per call to retry POST or PATCH, { retry: false } to opt out. Breaker state is per process or isolate, not shared',
+      ]
+    : []),
 ]

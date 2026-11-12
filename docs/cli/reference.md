@@ -149,7 +149,7 @@ kivo add queue --provider cloudflare-queues  # workers only, needs config
 kivo add queue --provider bullmq        # node only, needs config
 kivo add scheduler --provider native
 kivo add resilience --provider native
-kivo add http --provider fetch          # needs config
+kivo add http --provider fetch          # needs config, retries + breaker with resilience
 kivo add telemetry --provider otel      # needs config
 ```
 

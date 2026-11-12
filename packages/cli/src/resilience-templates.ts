@@ -141,6 +141,7 @@ export type CircuitBreakerOptions = {
   failureThreshold?: number
   coolDownMs?: number
   isFailure?: (error: unknown) => boolean
+  isNeutral?: (error: unknown) => boolean
   now?: () => number
 }
 
@@ -155,6 +156,7 @@ export function circuitBreaker(options: CircuitBreakerOptions = {}): CircuitBrea
     failureThreshold = 5,
     coolDownMs = 30_000,
     isFailure = () => true,
+    isNeutral = () => false,
     now = Date.now,
   } = options
   let failures = 0
@@ -210,7 +212,9 @@ export function circuitBreaker(options: CircuitBreakerOptions = {}): CircuitBrea
         return result
       } catch (error) {
         if (epoch !== startedIn) throw error
-        if (!isFailure(error)) {
+        if (!isFailure(error) && isNeutral(error)) {
+          if (probe) probeStartedAt = undefined
+        } else if (!isFailure(error)) {
           succeed()
         } else if (probe) {
           trip()
@@ -629,6 +633,28 @@ describe('circuitBreaker', () => {
       }),
     ).rejects.toBeInstanceOf(RangeError)
 
+    expect(breaker.state()).toBe('closed')
+  })
+
+  it('leaves the circuit untouched on a neutral error, even from a half-open probe', async () => {
+    const clock = fakeClock()
+    const breaker = circuitBreaker({
+      failureThreshold: 1,
+      coolDownMs: 1000,
+      isFailure: (error) => !(error instanceof RangeError),
+      isNeutral: (error) => error instanceof RangeError,
+      now: clock.now,
+    })
+    const neutral = async () => {
+      throw new RangeError('local')
+    }
+    await expect(breaker.execute(boom)).rejects.toThrow('boom')
+    clock.advance(1000)
+
+    await expect(breaker.execute(neutral)).rejects.toBeInstanceOf(RangeError)
+    expect(breaker.state()).toBe('half-open')
+    await expect(breaker.execute(neutral)).rejects.toBeInstanceOf(RangeError)
+    await expect(breaker.execute(async () => 'ok')).resolves.toBe('ok')
     expect(breaker.state()).toBe('closed')
   })
 
