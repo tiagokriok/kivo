@@ -30,8 +30,9 @@ export function requestLogger(logger: Logger): MiddlewareHandler {
 }
 `
 
-export const consoleLoggerAdapterFile =
-  (): string => `import type { LogFields, Logger, LogLevel } from '../ports/logger.port'
+export const consoleLoggerAdapterFile = (
+  traced = false,
+): string => `import type { LogFields, Logger, LogLevel } from '../ports/logger.port'${traced ? "\nimport { traceFields } from '../telemetry/log-context'" : ''}
 
 function replacer(_key: string, value: unknown): unknown {
   if (value instanceof Error) {
@@ -43,7 +44,7 @@ function replacer(_key: string, value: unknown): unknown {
 function serialize(level: LogLevel, message: string, fields?: LogFields): string {
   const time = new Date().toISOString()
   try {
-    return JSON.stringify({ ...fields, level, message, time }, replacer)
+    return JSON.stringify({ ...fields, ${traced ? '...traceFields(), ' : ''}level, message, time }, replacer)
   } catch {
     return JSON.stringify({ level, message, time, fieldsError: 'unserializable' })
   }
@@ -57,9 +58,10 @@ export function createConsoleLogger(): Logger {
 }
 `
 
-export const pinoLoggerAdapterFile =
-  (): string => `import pino, { type DestinationStream } from 'pino'
-import type { LogFields, Logger, LogLevel } from '../ports/logger.port'
+export const pinoLoggerAdapterFile = (
+  traced = false,
+): string => `import pino, { type DestinationStream } from 'pino'
+import type { LogFields, Logger, LogLevel } from '../ports/logger.port'${traced ? "\nimport { traceFields } from '../telemetry/log-context'" : ''}
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error']
 const RESERVED_KEYS = new Set(['level', 'time', 'message'])
@@ -110,7 +112,7 @@ export function createPinoLogger(destination?: DestinationStream): Logger {
     destination,
   )
   const write = (level: LogLevel) => (message: string, fields?: LogFields) => {
-    instance[level](normalizeFields(fields), message)
+    instance[level](${traced ? '{ ...normalizeFields(fields), ...traceFields() }' : 'normalizeFields(fields)'}, message)
   }
   return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') }
 }

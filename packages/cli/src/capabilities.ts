@@ -201,8 +201,9 @@ import {
   storageConfigSchema,
   storagePort,
 } from './storage-templates.js'
-import { tracingAsyncHints, tracingFiles } from './telemetry-async-templates.js'
+import { isTraced, tracingAsyncHints, tracingFiles } from './telemetry-async-templates.js'
 import { httpTracingFiles, tracesHttp } from './telemetry-http-templates.js'
+import { loggerTraceFiles } from './telemetry-logger-templates.js'
 import {
   OTEL_TELEMETRY_ADAPTER_PATH,
   OTEL_TELEMETRY_TEST_PATH,
@@ -498,10 +499,11 @@ export const capabilities: CapabilityRegistry = {
           ],
           call: 'requestLogger(createConsoleLogger())',
         },
-        files: () => ({
+        files: (manifest) => ({
           [LOGGER_PORT_PATH]: loggerPortFile(),
-          [LOGGER_ADAPTER_PATH]: consoleLoggerAdapterFile(),
+          [LOGGER_ADAPTER_PATH]: consoleLoggerAdapterFile(isTraced(manifest)),
           [LOGGER_MIDDLEWARE_PATH]: loggerMiddlewareFile(),
+          ...loggerTraceFiles(manifest, 'console'),
         }),
       },
       pino: {
@@ -514,10 +516,11 @@ export const capabilities: CapabilityRegistry = {
           ],
           call: 'requestLogger(createPinoLogger())',
         },
-        files: () => ({
+        files: (manifest) => ({
           [LOGGER_PORT_PATH]: loggerPortFile(),
-          [PINO_LOGGER_ADAPTER_PATH]: pinoLoggerAdapterFile(),
+          [PINO_LOGGER_ADAPTER_PATH]: pinoLoggerAdapterFile(isTraced(manifest)),
           [LOGGER_MIDDLEWARE_PATH]: loggerMiddlewareFile(),
+          ...loggerTraceFiles(manifest, 'pino'),
         }),
       },
     },

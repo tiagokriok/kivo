@@ -216,7 +216,7 @@ demo/
 │       │   ├── storage.port.ts            kivo add storage
 │       │   └── http.port.ts               kivo add http
 │       ├── adapters/
-│       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node)
+│       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node), adds trace_id and span_id with telemetry
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
 │       │   ├── memory-event-bus.adapter.ts (+ .test.ts) kivo add events
 │       │   ├── memory-queue.adapter.ts    (+ .test.ts) kivo add queue
