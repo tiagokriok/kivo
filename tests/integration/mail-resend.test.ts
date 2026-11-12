@@ -80,7 +80,7 @@ describe('mailer', () => {
     )
 
     const error = await createMailer(env, { fetch: fetchStub })
-      .send({ to: 'nope', subject: 'Hi', text: 'Hi' })
+      .send({ to: 'ada@example.com', subject: 'Hi', text: 'Hi' })
       .catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(MailError)
@@ -112,6 +112,38 @@ describe('mailer', () => {
 
     expect(error).toMatchObject({ code: 'invalid_message' })
     expect(calls).toHaveLength(0)
+  })
+
+  it.each([
+    { to: 'a@example.com, b@example.com' },
+    { to: ['a@example.com', 'b@example.com; c@example.com'] },
+    { to: 'ada@example.com\\r\\nbcc: x@example.com' },
+    { to: 'ada@example.com', replyTo: 'x@example.com, y@example.com' },
+    { to: 'ada@example.com', from: 'x@example.com, y@example.com' },
+  ])('rejects recipient injection %j before calling Resend', async (extra) => {
+    const { calls, fetchStub } = fakeResend(() => Response.json({ id: 'x' }))
+
+    const error = await createMailer(env, { fetch: fetchStub })
+      .send({ subject: 'Hi', text: 'Hi', ...extra })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(MailError)
+    expect(error).toMatchObject({ code: 'invalid_message' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('accepts named addresses and lists of single addresses', async () => {
+    const { calls, fetchStub } = fakeResend(() => Response.json({ id: 'x' }))
+
+    await createMailer(env, { fetch: fetchStub }).send({
+      to: ['Ada <ada@example.com>', 'bob@example.com'],
+      replyTo: 'Support <support@example.com>',
+      from: 'Kivo <hello@example.com>',
+      subject: 'Hi',
+      text: 'Hi',
+    })
+
+    expect(calls).toHaveLength(1)
   })
 
   it('rejects an empty subject before calling Resend', async () => {

@@ -15,6 +15,7 @@ const biome = join(import.meta.dirname, '../node_modules/.bin/biome')
 
 const PORT = 'src/shared/ports/mail.port.ts'
 const ADAPTER = 'src/shared/adapters/resend-mail.adapter.ts'
+const ADAPTER_TEST = 'src/shared/adapters/resend-mail.adapter.test.ts'
 const CONFIG = 'src/config.ts'
 
 async function makeProject(...flags: string[]) {
@@ -64,6 +65,7 @@ describe('mail resend provider', () => {
     expect((await manifestOf(root)).capabilities.mail).toEqual({ provider: 'resend' })
     await expect(access(join(root, PORT))).resolves.toBeUndefined()
     await expect(access(join(root, ADAPTER))).resolves.toBeUndefined()
+    await expect(access(join(root, ADAPTER_TEST))).resolves.toBeUndefined()
     const config = await read(root, CONFIG)
     for (const key of ['RESEND_API_KEY', 'MAIL_FROM']) expect(config).toContain(key)
   })
