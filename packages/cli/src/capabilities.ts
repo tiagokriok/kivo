@@ -80,7 +80,7 @@ import {
   dbTestFile,
   drizzleConfigFile,
 } from './drizzle-templates.js'
-import type { EntryHandlerSnippet } from './entry-handlers-templates.js'
+import type { EntryHandlerSnippet, EntryWrapperSnippet } from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { eventsFiles } from './events-templates.js'
 import {
@@ -197,6 +197,22 @@ import {
   storageConfigSchema,
   storagePort,
 } from './storage-templates.js'
+import {
+  OTEL_TELEMETRY_ADAPTER_PATH,
+  OTEL_TELEMETRY_TEST_PATH,
+  otelTelemetryAdapter,
+  otelTelemetryTestFile,
+  TELEMETRY_CLIENT_PATH,
+  TELEMETRY_MIDDLEWARE_PATH,
+  TELEMETRY_PORT_PATH,
+  telemetryClientFile,
+  telemetryConfigMapping,
+  telemetryConfigRefine,
+  telemetryConfigSchema,
+  telemetryMiddleware,
+  telemetryPort,
+  telemetryProviderHints,
+} from './telemetry-templates.js'
 import { versions } from './versions.js'
 import {
   WORKOS_AUTH_PATH,
@@ -227,6 +243,7 @@ export type Provider = {
   runtimeAlternative?: Partial<Record<Runtime, string>>
   files?: (manifest: Manifest) => Record<string, string>
   entryHandlers?: (manifest: Manifest) => EntryHandlerSnippet[]
+  entryWrappers?: (manifest: Manifest) => EntryWrapperSnippet[]
 }
 
 export type Capability = {
@@ -340,6 +357,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
     installed.http?.provider === 'fetch' && {
       schema: httpConfigSchema(),
       mapping: httpConfigMapping(),
+    },
+    installed.telemetry?.provider === 'otel' && {
+      schema: telemetryConfigSchema(),
+      mapping: telemetryConfigMapping(),
+      refine: telemetryConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -868,9 +890,47 @@ export const capabilities: CapabilityRegistry = {
       },
     },
   },
+  telemetry: {
+    providers: {
+      otel: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [
+          `@opentelemetry/api@${versions.otelApi}`,
+          `@opentelemetry/core@${versions.otelCore}`,
+          `@opentelemetry/otlp-transformer@${versions.otelOtlpTransformer}`,
+          `@opentelemetry/resources@${versions.otelResources}`,
+          `@opentelemetry/sdk-trace@${versions.otelSdkTrace}`,
+          `@opentelemetry/semantic-conventions@${versions.otelSemanticConventions}`,
+        ],
+        hints: telemetryProviderHints,
+        requires: { capabilities: ['config'] },
+        middleware: {
+          imports: ["import { requestTelemetry } from './shared/middleware/telemetry.middleware'"],
+          call: 'requestTelemetry()',
+        },
+        files: (manifest) => ({
+          [TELEMETRY_PORT_PATH]: telemetryPort(),
+          [OTEL_TELEMETRY_ADAPTER_PATH]: otelTelemetryAdapter(),
+          [OTEL_TELEMETRY_TEST_PATH]: otelTelemetryTestFile(),
+          [TELEMETRY_MIDDLEWARE_PATH]: telemetryMiddleware(manifest),
+          [TELEMETRY_CLIENT_PATH]: telemetryClientFile(manifest.runtime),
+          [ENV_PATH]: renderEnv(manifest),
+        }),
+        entryWrappers: (manifest) =>
+          manifest.runtime === 'cloudflare-workers'
+            ? [
+                {
+                  imports: ["import { withTelemetry } from './shared/telemetry/client'"],
+                  wrapper: 'withTelemetry',
+                },
+              ]
+            : [],
+      },
+    },
+  },
 }
 
-export const MIDDLEWARE_ORDER = ['logger', 'cors', 'auth', 'rate-limit']
+export const MIDDLEWARE_ORDER = ['telemetry', 'logger', 'cors', 'auth', 'rate-limit']
 
 const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
 
@@ -940,5 +1000,15 @@ export function installedEntryHandlers(
   return Object.entries(manifest.capabilities).flatMap(
     ([name, installed]) =>
       registry[name]?.providers[installed.provider]?.entryHandlers?.(manifest) ?? [],
+  )
+}
+
+export function installedEntryWrappers(
+  manifest: Manifest,
+  registry: CapabilityRegistry = capabilities,
+): EntryWrapperSnippet[] {
+  return Object.entries(manifest.capabilities).flatMap(
+    ([name, installed]) =>
+      registry[name]?.providers[installed.provider]?.entryWrappers?.(manifest) ?? [],
   )
 }

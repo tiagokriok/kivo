@@ -30,6 +30,12 @@ export const versions = {
   ioredis: '6.0.0',
   croner: '11.0.0',
   bullmq: '6.5.0',
+  otelApi: '1.9.1',
+  otelCore: '2.12.0',
+  otelResources: '2.12.0',
+  otelSdkTrace: '2.12.0',
+  otelSemanticConventions: '1.44.0',
+  otelOtlpTransformer: '0.223.0',
 } as const
 
 export const compatibilityDate = '2026-11-01'

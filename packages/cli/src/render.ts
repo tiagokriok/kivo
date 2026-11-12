@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import {
   type CapabilityRegistry,
   installedEntryHandlers,
+  installedEntryWrappers,
   installedFiles,
   MIDDLEWARE_PATH,
   renderMiddlewareRegistry,
@@ -363,7 +364,10 @@ export function renderManifestFiles(
   files[MIDDLEWARE_PATH] = renderMiddlewareRegistry(manifest, registry)
   Object.assign(files, installedFiles(manifest, registry))
   if (hasEntryHandlers(manifest)) {
-    files[HANDLERS_PATH] = handlersFile(installedEntryHandlers(manifest, registry))
+    files[HANDLERS_PATH] = handlersFile(
+      installedEntryHandlers(manifest, registry),
+      installedEntryWrappers(manifest, registry),
+    )
     files[WORKERS_ENTRY_PATH] = workersEntryFile()
   }
   return files

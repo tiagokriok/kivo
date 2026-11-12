@@ -143,18 +143,30 @@ async function adoptStarterEnv(
   return { ...manifest, files: { ...manifest.files, [ENV_PATH]: hashContents(current) } }
 }
 
+const NODE_ENTRY_WIRING: Record<string, { provider: string; hint: string }> = {
+  scheduler: {
+    provider: 'native',
+    hint: 'src/index.ts has edits, not wired. Import startScheduler from "./shared/scheduler/client" and call startScheduler() after serve()',
+  },
+  telemetry: {
+    provider: 'otel',
+    hint: 'src/index.ts has edits, not wired. Import startTelemetry from "./shared/telemetry/client" and call startTelemetry() before serve()',
+  },
+}
+
 async function nodeEntryState(
   root: string,
   manifest: Manifest,
   io: CliIo,
+  adding: { name: string; provider: string },
 ): Promise<{ wired: boolean; manifest: Manifest }> {
   const current = await readIfExists(join(root, NODE_ENTRY_PATH))
   if (current === null) return { wired: false, manifest }
-  const withScheduler = {
+  const withCapability = {
     ...manifest,
-    capabilities: { ...manifest.capabilities, scheduler: { provider: 'native' } },
+    capabilities: { ...manifest.capabilities, [adding.name]: { provider: adding.provider } },
   }
-  const starters = { start: nodeIndexTs(manifest), wired: nodeIndexTs(withScheduler) }
+  const starters = { start: nodeIndexTs(manifest), wired: nodeIndexTs(withCapability) }
   const formatted = await formatRendered(await detectFormatter(root), root, starters, io)
   const recorded = manifest.files[NODE_ENTRY_PATH]
   const unedited =
@@ -212,14 +224,13 @@ export async function addCapability(
   let adopted = await adoptStarterEnv(root, manifest, next, io)
   const warnings: string[] = []
   let wireEntry = false
-  if (name === 'scheduler' && manifest.runtime === 'node') {
-    const entry = await nodeEntryState(root, adopted, io)
+  const wiring = Object.hasOwn(NODE_ENTRY_WIRING, name) ? NODE_ENTRY_WIRING[name] : undefined
+  if (wiring && manifest.runtime === 'node') {
+    const entry = await nodeEntryState(root, adopted, io, { name, provider: wiring.provider })
     adopted = entry.manifest
     wireEntry = entry.wired
     if (!wireEntry && (await readIfExists(join(root, NODE_ENTRY_PATH))) !== null) {
-      warnings.push(
-        'src/index.ts has edits, not wired. Import startScheduler from "./shared/scheduler/client" and call startScheduler() after serve()',
-      )
+      warnings.push(wiring.hint)
     }
   }
   if (wireEntry) targets.push(NODE_ENTRY_PATH)
