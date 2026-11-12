@@ -150,6 +150,7 @@ kivo add queue --provider bullmq        # node only, needs config
 kivo add scheduler --provider native
 kivo add resilience --provider native
 kivo add http --provider fetch          # needs config
+kivo add telemetry --provider otel      # needs config
 ```
 
 ```text
@@ -207,6 +208,7 @@ demo/
 │       │   ├── cache.port.ts
 │       │   ├── logger.port.ts
 │       │   ├── rate-limit.port.ts
+│       │   ├── telemetry.port.ts          kivo add telemetry
 │       │   ├── event-bus.port.ts          kivo add events
 │       │   ├── queue.port.ts              kivo add queue
 │       │   ├── storage.port.ts            kivo add storage
@@ -218,8 +220,9 @@ demo/
 │       │   ├── memory-queue.adapter.ts    (+ .test.ts) kivo add queue
 │       │   ├── cloudflare-queue.adapter.ts (+ .test.ts) kivo add queue --provider cloudflare-queues
 │       │   ├── memory-rate-limit.adapter.ts
-│       │   ├── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
-│       │   └── fetch-http.adapter.ts      (+ .test.ts) kivo add http
+│       │   ├── fetch-http.adapter.ts      (+ .test.ts) kivo add http
+│       │   ├── otel-telemetry.adapter.ts  (+ .test.ts) kivo add telemetry
+│       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
 │       ├── cache/
 │       │   └── client.ts                  getCache(env)
 │       ├── events/
@@ -237,10 +240,13 @@ demo/
 │       │   └── retry.ts, timeout.ts, circuit-breaker.ts, errors.ts, index.ts (+ resilience.test.ts)  kivo add resilience
 │       ├── http/
 │       │   └── client.ts                  getHttpClient(env), kivo add http
+│       ├── telemetry/
+│       │   └── client.ts                  getTelemetry(env), kivo add telemetry
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
-│           └── rate-limit.middleware.ts
+│           ├── rate-limit.middleware.ts
+│           └── telemetry.middleware.ts    kivo add telemetry
 ├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types
 ├── wrangler.jsonc                         Workers only
 ├── biome.json

@@ -11,6 +11,11 @@ export type EntryHandlerSnippet = {
   expression: string
 }
 
+export type EntryWrapperSnippet = {
+  imports: string[]
+  wrapper: string
+}
+
 const HANDLER_ORDER: EntryHandlerName[] = ['queue', 'scheduled']
 
 const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
@@ -25,10 +30,14 @@ export const legacyWorkersEntryFile = () => `import { app } from './app'
 export default app
 `
 
-export function handlersFile(snippets: EntryHandlerSnippet[]): string {
+export function handlersFile(
+  snippets: EntryHandlerSnippet[],
+  wrappers: EntryWrapperSnippet[] = [],
+): string {
   const imports = [
     "import { app } from './app'",
     ...snippets.flatMap((snippet) => snippet.imports),
+    ...wrappers.flatMap((wrapper) => wrapper.imports),
   ].sort((a, b) => {
     const [left, right] = [importPath(a), importPath(b)]
     return left < right ? -1 : left > right ? 1 : 0
@@ -41,11 +50,13 @@ export function handlersFile(snippets: EntryHandlerSnippet[]): string {
         .map((snippet) => `  ${name}: ${snippet.expression},`),
     ),
   ]
+  const object = `{
+${members.join('\n')}
+}`
+  const wrapped = wrappers.reduce((inner, { wrapper }) => `${wrapper}(${inner})`, object)
   return `${imports.join('\n')}
 
-export const handlers = {
-${members.join('\n')}
-}
+export const handlers = ${wrapped}
 `
 }
 

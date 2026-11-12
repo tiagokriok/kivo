@@ -250,6 +250,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `queue` | `memory`, `cloudflare-queues`, `bullmq` | `memory`: workers, node. `cloudflare-queues`: workers only. `bullmq`: node only | Typed job queue (`Queue` port). Payloads are Zod schemas, `kivo g job <name>` registers consumers. `memory` is in-process, `cloudflare-queues` (needs `config`) runs on Cloudflare Queues, `bullmq` (needs `config`) runs jobs on Redis in a separate worker process. See below. |
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
+| `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -454,6 +455,39 @@ Behavior:
 - Redaction: `HttpError.headers` holds the request headers with a whole name segment (split on `-` and `_`) of `auth`, `authorization`, `token`, `secret`, `password`, `api-key`, `key`, `cookie`, `sig`, `signature` or `credential` replaced by `[redacted]` (`x-api-key`, `accessToken` and `clientSecret` yes, `author` and `x-signal` no, camelCase names are split too). `HttpError.url` drops credentials (`user:pass@`) and redacts query values with such names, and the message uses that URL. Use `redactHeaders` and `redactUrl` before logging request details yourself.
 - No retries, circuit breaker or named clients: this is the default client only. It does not depend on `resilience`.
 - Redirects are followed by `fetch`. On Workers the isolate's `fetch` is used, so subrequest limits apply.
+
+### telemetry
+
+`kivo add telemetry --provider otel` (both runtimes, needs `config`) emits one server span per request, exported over OTLP/HTTP (JSON). It adds `@opentelemetry/api`, `core`, `otlp-transformer`, `resources`, `sdk-trace` and `semantic-conventions`, all pinned. Managed files:
+
+- `src/shared/ports/telemetry.port.ts`: `Telemetry` (`enabled`, `tracer`, `flush()`, `shutdown()`). Both `flush` and `shutdown` never reject.
+- `src/shared/adapters/otel-telemetry.adapter.ts`: `createTelemetry(config, { exporter?, fetch?, scheduledDelayMillis? })`. The exporter is a small `fetch` client over the OTLP JSON serializer, so one code path (and one injectable `fetch` in tests) serves Node and Workers, instead of relying on `exporter-trace-otlp-http` resolving a different transport per platform. There is no retry (a failed or `429`/`503` export is dropped), no gzip and no partial-success handling.
+- `src/shared/adapters/otel-telemetry.adapter.test.ts`: spans, redaction, sampling, no-op and config tests.
+- `src/shared/middleware/telemetry.middleware.ts`: `requestTelemetry({ telemetry? })`, registered first in `src/middleware.generated.ts` so requests rejected by logger, cors, auth or rate-limit still get a span.
+- `src/shared/telemetry/client.ts`: `getTelemetry(env)` (memoized per env like `getMailer`). Node also exports `startTelemetry(env?)`, Workers export `withTelemetry(handlers)`.
+
+Config (standard OpenTelemetry names, parsed by `src/config.ts`):
+
+| Variable | Config field | Notes |
+| --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `otelEndpoint` | OTLP/HTTP base URL (`http` or `https`), `/v1/traces` is appended. Required with `APP_ENV=production`. Without it outside production telemetry is a no-op. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | `otelHeaders` | Secret. `name=value` pairs separated by commas, values URL-decoded. Optional, so collectors without auth work. Malformed values fail config without echoing the value. |
+| `OTEL_SERVICE_NAME` | `otelServiceName` | Default `kivo-app`. |
+| `OTEL_TRACES_SAMPLER_ARG` | `otelSamplingRatio` | Ratio from `0` to `1`, default `1`. The sampler is always `ParentBased(TraceIdRatio)` reading only this variable, `OTEL_TRACES_SAMPLER` is ignored. A sampled flag on an incoming `traceparent` forces sampling, so callers you do not trust can raise your span volume. |
+
+Spans:
+
+- Name `METHOD /route/:template` (the Hono route pattern, never the raw URL), or just `METHOD` when no route matched. Unknown methods become `_OTHER`.
+- Attributes: `http.request.method`, `http.route`, `http.response.status_code`, plus `error.type` (the error class name only) and ERROR status for thrown errors and `5xx`. Bodies, query strings, headers (including `authorization` and `cookie`) and exception messages are never recorded.
+- The incoming W3C `traceparent` is the parent. Only the request span exists for now. The middleware runs the request inside the span context and stores it as `c.get('otelContext')` (typed in `AppEnv`), so later instrumentation and your own child spans use `tracer.startSpan(name, {}, c.get('otelContext'))` on both runtimes. Http client, queue, scheduler, events and logger spans are not instrumented. There is no global tracer provider or async context manager.
+
+Runtimes:
+
+- Node: `kivo add telemetry` rewires `src/index.ts` to import `startTelemetry` and call it before `serve()`, only when the file still equals the generated starter (same rule as `scheduler`, any order of the two). It builds the telemetry eagerly, so a production boot without an endpoint fails before listening, and registers `SIGTERM` and `SIGINT` handlers that flush pending spans and then re-raise the signal for the default exit (unless you registered other `SIGTERM` listeners, which then own the exit). If you edited `src/index.ts`, a warning tells you to add the import and the call.
+- Known limit: the bullmq `src/worker.ts` process is not wired, so it can exit without flushing.
+- Workers: the managed `src/handlers.generated.ts` wraps the handlers in `withTelemetry(...)`, which flushes with `ctx.waitUntil` after every `fetch`, `queue` and `scheduled` invocation. Set the headers with `wrangler secret put OTEL_EXPORTER_OTLP_HEADERS` and the endpoint in `vars` or `.dev.vars`. No `nodejs_compat` flag is needed. The provider is created on the first request and cached per isolate. The Workers clock only advances on I/O, so CPU-bound spans can show close to `0ms`.
+- Export is best effort: a failing collector never fails a request, spans in the queue (2048) are dropped when full, and each export times out after 10s.
+- `src/shared/ports/telemetry.port.ts` and the others are managed, edits need `--force`.
 
 ### db
 
