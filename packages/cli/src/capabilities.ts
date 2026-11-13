@@ -242,6 +242,16 @@ import {
 import { versions } from './versions.js'
 import { websocketCapabilityFiles, websocketHints } from './websocket-templates.js'
 import {
+  WORKERS_AI_ADAPTER_PATH,
+  WORKERS_AI_TEST_PATH,
+  workersAiAdapter,
+  workersAiClientFile,
+  workersAiConfigMapping,
+  workersAiConfigSchema,
+  workersAiProviderHints,
+  workersAiTestFile,
+} from './workers-ai-templates.js'
+import {
   WORKOS_AUTH_PATH,
   workosAuthFile,
   workosConfigMapping,
@@ -402,6 +412,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: aiConfigSchema(),
       mapping: aiConfigMapping(),
       refine: aiConfigRefine(),
+    },
+    installed.ai?.provider === 'workers-ai' && {
+      schema: workersAiConfigSchema(),
+      mapping: workersAiConfigMapping(),
     },
     installed.mcp?.provider === 'hono' && {
       schema: mcpConfigSchema(),
@@ -1003,6 +1017,21 @@ export const capabilities: CapabilityRegistry = {
           [ANTHROPIC_AI_ADAPTER_PATH]: anthropicAdapter(manifest),
           [ANTHROPIC_AI_TEST_PATH]: anthropicTestFile(),
           [AI_CLIENT_PATH]: aiClientFile(manifest.runtime),
+          [AI_SSE_PATH]: aiSseFile(),
+          [AI_FAKE_PATH]: aiFakeFile(),
+        }),
+      },
+      'workers-ai': {
+        runtimes: ['cloudflare-workers'],
+        runtimeAlternative: { node: 'anthropic' },
+        dependencies: [`zod@${versions.zod}`],
+        hints: workersAiProviderHints,
+        requires: { capabilities: ['config'] },
+        files: () => ({
+          [AI_PORT_PATH]: aiPort(),
+          [WORKERS_AI_ADAPTER_PATH]: workersAiAdapter(),
+          [WORKERS_AI_TEST_PATH]: workersAiTestFile(),
+          [AI_CLIENT_PATH]: workersAiClientFile(),
           [AI_SSE_PATH]: aiSseFile(),
           [AI_FAKE_PATH]: aiFakeFile(),
         }),

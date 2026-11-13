@@ -295,7 +295,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
-| `ai` | `anthropic` | workers, node | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK. See below. |
+| `ai` | `anthropic`, `workers-ai` | workers, node (`workers-ai`: workers only) | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK or the Workers AI `AI` binding. See below. |
 | `websocket` | `hono` | workers, node | Zod-validated typed frames, rooms through `getBroadcaster(env)`, `g websocket <name>` for routes. Rooms are in memory per process or isolate. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
@@ -678,6 +678,30 @@ const { object } = await getLanguageModel(env).generateObject(
 - `streamText` yields text only, so a `max_tokens` cutoff of a stream is not reported; use `generateText` when you need `finishReason`.
 - Tools and function calling, embeddings and extended thinking controls are not exposed by the port.
 - Tests: the generated adapter test uses an injected `fetch`. To test against a fake HTTP endpoint set `ANTHROPIC_BASE_URL` to its URL.
+
+#### workers-ai provider
+
+`kivo add ai --provider workers-ai` (workers only, needs `config`) implements the same `LanguageModel` port over the Workers AI `AI` binding. No SDK and no API key. `getLanguageModel(env)`, `streamTextSse`, `createFakeLanguageModel` and `AiError` are unchanged, so swapping `anthropic` and `workers-ai` keeps call sites compiling (the old adapter and config keys are removed). `set runtime node` warns and suggests `--provider anthropic`.
+
+The CLI never edits `wrangler.jsonc`. Add it yourself (printed as a REQUIRED hint):
+
+```jsonc
+"ai": { "binding": "AI" }
+```
+
+| Env var | Config key | Notes |
+|---|---|---|
+| `AI_MODEL` | `aiModel` | Default `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. A request can override it with `model`. |
+| `AI_TIMEOUT_MS` | `aiTimeoutMs` | Default `120000`. Also the idle limit between stream events. |
+| `AI_MAX_TOKENS` | `aiMaxTokens` | Default `2048`. A request can override it with `maxTokens`. Differs from `anthropic` (`16000`). |
+
+`AI_MODEL` and `AI_MAX_TOKENS` are shared with `anthropic` but their defaults differ (`claude-opus-5-5` and `16000` there). After a swap update or unset them, an `AI_MODEL=claude-...` left over makes every `workers-ai` call fail. The binding is always `env.AI`.
+
+- `generateObject` uses Workers AI JSON mode (`response_format: { type: 'json_schema' }`) for the models in the adapter's `JSON_MODE_MODELS` (the list in the Workers AI JSON mode docs). Any other model gets the JSON Schema in the system prompt and the reply is parsed (a code fence is stripped). Either way the result is validated with your Zod schema. Invalid JSON, schema mismatch, `JSON Mode couldn't be met`, `length` or a refusal throw `invalid_output`. Extend `JSON_MODE_MODELS` when Cloudflare adds models. JSON mode does not support streaming, `streamText` never sends a schema.
+- The adapter accepts both binding response shapes (`{ response }` and chat `choices`) and both stream chunk shapes. A stream must end with `data: [DONE]` (or a `finish_reason`), otherwise it fails with `provider`.
+- `AiError.code` is inferred from the binding error message: `429`, `3036` (daily neuron allocation) or rate limit is `rate_limited`, `3040` or capacity is `overloaded`, `401` or `403` is `auth`, anything else `provider`. A missing binding builds the model and every call fails with `provider`.
+- Local `wrangler dev` always calls the remote Workers AI: it needs a Cloudflare login and bills your account. There is no local model. Cover use cases with `createFakeLanguageModel`. The generated adapter test and the repo integration test use a fake binding, so they run offline in workerd.
+- Tools, embeddings and vision are not exposed by the port.
 
 ### websocket
 
