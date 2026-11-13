@@ -22,6 +22,7 @@ export function startServer(
   args: string[],
   cwd: string,
   env: Record<string, string | undefined>,
+  tail = 4000,
 ): Server {
   const child = spawn(command, args, {
     cwd,
@@ -31,7 +32,7 @@ export function startServer(
   })
   let buffer = ''
   const collect = (chunk: Buffer) => {
-    buffer = `${buffer}${chunk}`.slice(-4000)
+    buffer = `${buffer}${chunk}`.slice(-tail)
   }
   child.stdout?.on('data', collect)
   child.stderr?.on('data', collect)

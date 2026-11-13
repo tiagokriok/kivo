@@ -35,6 +35,10 @@ pnpm dlx @tiagokriok/kivo add storage --provider r2-binding      # node: fs | s3
 pnpm dlx @tiagokriok/kivo add mail --provider resend             # node: smtp
 pnpm dlx @tiagokriok/kivo add events --provider memory
 pnpm dlx @tiagokriok/kivo add scheduler --provider native
+pnpm dlx @tiagokriok/kivo add resilience --provider native       # retry, timeout, circuit breaker
+pnpm dlx @tiagokriok/kivo add http --provider fetch              # typed client, retries with resilience
+pnpm dlx @tiagokriok/kivo g http-client billing --base-url https://billing.example.com
+pnpm dlx @tiagokriok/kivo add telemetry --provider otel          # OTLP spans for http, queue, scheduler, events
 pnpm dlx @tiagokriok/kivo g job send-welcome
 pnpm dlx @tiagokriok/kivo g schedule cleanup --cron "0 * * * *"
 pnpm test
