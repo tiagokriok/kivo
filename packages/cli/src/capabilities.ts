@@ -98,7 +98,11 @@ import {
   dbTestFile,
   drizzleConfigFile,
 } from './drizzle-templates.js'
-import type { EntryHandlerSnippet, EntryWrapperSnippet } from './entry-handlers-templates.js'
+import type {
+  EntryExportSnippet,
+  EntryHandlerSnippet,
+  EntryWrapperSnippet,
+} from './entry-handlers-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { eventsFiles } from './events-templates.js'
 import {
@@ -240,7 +244,11 @@ import {
   telemetryProviderHints,
 } from './telemetry-templates.js'
 import { versions } from './versions.js'
-import { websocketCapabilityFiles, websocketHints } from './websocket-templates.js'
+import {
+  WEBSOCKET_ROOM_CLASS,
+  websocketCapabilityFiles,
+  websocketHints,
+} from './websocket-templates.js'
 import {
   WORKERS_AI_ADAPTER_PATH,
   WORKERS_AI_TEST_PATH,
@@ -283,6 +291,7 @@ export type Provider = {
   files?: (manifest: Manifest) => Record<string, string>
   entryHandlers?: (manifest: Manifest) => EntryHandlerSnippet[]
   entryWrappers?: (manifest: Manifest) => EntryWrapperSnippet[]
+  entryExports?: (manifest: Manifest) => EntryExportSnippet[]
 }
 
 export type Capability = {
@@ -1052,6 +1061,20 @@ export const capabilities: CapabilityRegistry = {
         },
         files: websocketCapabilityFiles,
       },
+      'durable-objects': {
+        runtimes: ['cloudflare-workers'],
+        runtimeAlternative: { node: 'hono' },
+        dependencies: [`zod@${versions.zod}`],
+        hints: websocketHints,
+        middleware: {
+          imports: ["import { mountWebSockets } from './websockets.generated'"],
+          routes: ['mountWebSockets(app)'],
+        },
+        files: websocketCapabilityFiles,
+        entryExports: () => [
+          { statement: `export { ${WEBSOCKET_ROOM_CLASS} } from './shared/websocket/room'` },
+        ],
+      },
     },
   },
   mcp: {
@@ -1155,6 +1178,16 @@ export function installedEntryHandlers(
   return Object.entries(manifest.capabilities).flatMap(
     ([name, installed]) =>
       registry[name]?.providers[installed.provider]?.entryHandlers?.(manifest) ?? [],
+  )
+}
+
+export function installedEntryExports(
+  manifest: Manifest,
+  registry: CapabilityRegistry = capabilities,
+): EntryExportSnippet[] {
+  return Object.entries(manifest.capabilities).flatMap(
+    ([name, installed]) =>
+      registry[name]?.providers[installed.provider]?.entryExports?.(manifest) ?? [],
   )
 }
 
