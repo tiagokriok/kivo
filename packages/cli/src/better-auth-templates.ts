@@ -24,7 +24,9 @@ export const betterAuthFile = (manifest: Manifest) => {
     : "import { type Db, db } from '../db/client'"
   const schemaImport = prisma ? '' : "import * as schema from './auth.schema'\n"
   const wiring = perRequest
-    ? `const cache = new WeakMap<object, Auth>()
+    ? `type Auth = ReturnType<typeof createAuth>
+
+const cache = new WeakMap<object, Auth>()
 
 const authFor = (c: Context<AppEnv>) => {
   const env = c.env as object
@@ -54,8 +56,6 @@ const createAuth = (db: Db, config: Config) =>
     emailAndPassword: { enabled: true },
     plugins: [bearer()],
   })
-
-type Auth = ReturnType<typeof createAuth>
 
 ${wiring}
 
