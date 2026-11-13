@@ -49,9 +49,17 @@
 - `set runtime` warns about every installed provider that does not support the target runtime and suggests its alternative
 - End-to-end integration on Workers (`kv`, `cloudflare-queues`, `r2-binding`, `resend`) and Node (`memory` cache and queue, `fs`, `smtp`) with the v0.3 stack, events and scheduler (#88)
 
-## v0.5+
+## v0.5: production readiness (shipped)
 
-OpenTelemetry and observability, WebSocket, MCP, AI, i18n, HTTP client, reliability (retry, circuit breaker), monorepo and microservices, MongoDB, TypeORM.
+- `resilience`: `native` retry with backoff, timeout and circuit breaker as app-owned code, both runtimes (#109)
+- `http`: `fetch` typed client with per-client config (#110). `g http-client <name> --base-url` for named clients (#113). Retry and per-client circuit breaker when `resilience` is installed (#112)
+- `telemetry`: `otel` request spans over OTLP/HTTP, both runtimes (#111). Spans and trace propagation for queue, scheduler and events (#115). Outbound http client spans and `traceparent` (#114). `trace_id` and `span_id` in logger output (#116)
+- The new providers (`resilience` native, `http` fetch, `telemetry` otel) run on both runtimes, so `set runtime` never warns about them
+- End-to-end integration on Workers and Node with the v0.4 stack, resilience, a named http client and telemetry, against a local OTLP receiver and upstream (#117)
+
+## v0.6+
+
+WebSocket, MCP, AI, i18n, monorepo and microservices, MongoDB, TypeORM.
 
 ## Open
 

@@ -562,6 +562,14 @@ Logger correlation (installed together with `logger`, in any order):
 - The `request` line logged by `requestLogger` is inside the request span, so it has the ids too. This relies on the telemetry middleware wrapping the logger middleware, which `MIDDLEWARE_ORDER` guarantees (telemetry first). `trace_id` and `span_id` win over fields of the same name passed to the logger.
 - Workers need the same `nodejs_als` (or `nodejs_compat`) compatibility flag as Async work above, and the same hint is printed.
 
+### Production readiness stack
+
+`resilience`, `http` (with named clients from `g http-client`) and `telemetry` compose in any install order. With all of them on top of `logger`, `queue`, `scheduler` and `events`:
+
+- A named client call is retried against a failing upstream until it recovers, inside one client span. Every attempt carries the same `traceparent`, which matches the exported trace of the request.
+- The request, `enqueue`, `consume`, `listen` and `schedule` spans link as described in Async work. Log lines written under any of them carry the `trace_id` and `span_id` of that span.
+- Workers need `nodejs_als` (or `nodejs_compat`) in `compatibility_flags`. Node with the `memory` queue needs no extra service.
+
 ### db
 
 `kivo add db --provider drizzle-sqlite` (node only, requires `config`) generates `src/shared/db/client.ts`, which exports `db` (`drizzle(new Database(path))`) and its `Db` type, and `drizzle.config.ts` (schema glob `./src/modules/*/adapters/outbound/*.schema.ts`, migrations in `./drizzle`). `src/config.ts` gains `DATABASE_URL` as `databaseUrl`: a file path, `file:<path>` or `:memory:`, default `file:./data.db`. Blank counts as unset. Other URL schemes (`postgres://`) fail at boot like any config error. Modules use `db` through the adapter they build at module scope, so `resolve(env)` in controllers is unchanged.

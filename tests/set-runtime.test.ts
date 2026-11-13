@@ -451,6 +451,25 @@ describe('set runtime warnings over the registry', () => {
     60_000,
   )
 
+  it('covers the v0.5 providers and none of them warns on either runtime', () => {
+    const v05 = cases.filter((entry) =>
+      ['resilience:native', 'http:fetch', 'telemetry:otel'].includes(
+        `${entry.name}:${entry.provider}`,
+      ),
+    )
+    expect(
+      v05.map((entry) => `${entry.name}:${entry.provider}:${entry.from}>${entry.to}`).sort(),
+    ).toEqual([
+      'http:fetch:cloudflare-workers>node',
+      'http:fetch:node>cloudflare-workers',
+      'resilience:native:cloudflare-workers>node',
+      'resilience:native:node>cloudflare-workers',
+      'telemetry:otel:cloudflare-workers>node',
+      'telemetry:otel:node>cloudflare-workers',
+    ])
+    expect(v05.every((entry) => entry.supported)).toBe(true)
+  })
+
   it('covers every db provider as unsupported on its opposite runtime', () => {
     const unsupported = cases.filter((entry) => entry.name === 'db' && !entry.supported)
     expect(unsupported.map((entry) => entry.provider).sort()).toEqual([
