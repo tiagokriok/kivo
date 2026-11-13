@@ -11,6 +11,7 @@ export const AI_DEFAULT_MODEL = 'claude-opus-5-5'
 export const aiProviderHints = () => [
   'ai: import getLanguageModel from src/shared/ai/client (not the provider adapter) so swapping providers keeps your imports working',
   'ai: set ANTHROPIC_API_KEY (required in production); AI_MODEL, AI_TIMEOUT_MS and AI_MAX_TOKENS are optional',
+  'ai: AI_MODEL / AI_MAX_TOKENS defaults differ per provider; update or unset them if you swapped providers',
   'ai: test use cases with createFakeLanguageModel from src/shared/ai/fake-model, stream to clients with streamTextSse from src/shared/ai/sse',
 ]
 

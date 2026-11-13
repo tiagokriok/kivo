@@ -158,6 +158,7 @@ kivo add resilience --provider native
 kivo add http --provider fetch          # needs config, retries + breaker with resilience
 kivo add telemetry --provider otel      # needs config
 kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
+kivo add ai --provider workers-ai        # workers only, needs config, AI binding in wrangler.jsonc
 kivo add websocket --provider hono
 kivo add mcp --provider hono            # needs config, bearer + AuthUser when auth is installed
 ```
@@ -236,7 +237,7 @@ demo/
 │       │   ├── cloudflare-queue.adapter.ts (+ .test.ts) kivo add queue --provider cloudflare-queues
 │       │   ├── memory-rate-limit.adapter.ts
 │       │   ├── fetch-http.adapter.ts      (+ .test.ts) kivo add http
-│       │   ├── anthropic-language-model.adapter.ts (+ .test.ts) kivo add ai
+│       │   ├── anthropic-language-model.adapter.ts (+ .test.ts) kivo add ai (workers-ai-language-model.adapter.ts with --provider workers-ai)
 │       │   ├── otel-telemetry.adapter.ts  (+ .test.ts) kivo add telemetry
 │       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
 │       ├── cache/

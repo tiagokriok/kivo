@@ -84,7 +84,7 @@ describe('ai anthropic provider', () => {
     const root = await makeProject()
     await kivo(root, 'add', 'config', '--provider', 'zod')
 
-    const result = await kivo(root, 'add', 'ai', '--provider', 'workers-ai')
+    const result = await kivo(root, 'add', 'ai', '--provider', 'openai')
 
     expect(result.code).toBe(2)
   })
