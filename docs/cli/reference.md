@@ -159,7 +159,7 @@ kivo add http --provider fetch          # needs config, retries + breaker with r
 kivo add telemetry --provider otel      # needs config
 kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
 kivo add websocket --provider hono
-kivo add mcp --provider hono            # needs config
+kivo add mcp --provider hono            # needs config, bearer + AuthUser when auth is installed
 ```
 
 ```text

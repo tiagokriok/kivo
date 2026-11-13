@@ -4,6 +4,7 @@ import { eventKey, toPascalCase } from './render.js'
 
 export const MCP_PORT_PATH = 'src/shared/ports/mcp.port.ts'
 export const MCP_SERVER_PATH = 'src/shared/mcp/server.ts'
+export const MCP_TESTING_PATH = 'src/shared/mcp/testing.ts'
 export const MCP_SERVER_TEST_PATH = 'src/shared/mcp/server.test.ts'
 export const MCP_MIDDLEWARE_PATH = 'src/shared/middleware/mcp.middleware.ts'
 export const MCP_REGISTRY_PATH = 'src/mcp.generated.ts'
@@ -19,12 +20,22 @@ export const mcpToolNames = (name: string) => {
   return { schema: `${camel}InputSchema`, tool: `${camel}Tool`, input: `${pascal}Input` }
 }
 
-export const mcpPort = () => `import type { z } from 'zod'
+export const hasMcpAuth = (manifest: Manifest) => Boolean(manifest.capabilities.auth)
 
+export const mcpPort = (manifest: Manifest) => {
+  const auth = hasMcpAuth(manifest)
+  return `import type { z } from 'zod'
+${auth ? "import type { AuthUser } from '../auth/auth-user'\n" : ''}${
+  auth
+    ? `
+export type McpContext = { user: AuthUser }
+`
+    : ''
+}
 export type McpToolDefinition<S extends z.ZodObject = z.ZodObject> = {
   description: string
   input: S
-  handler(input: z.output<S>): unknown
+  handler(input: z.output<S>${auth ? ', context: McpContext' : ''}): unknown
 }
 
 export type McpToolMap = Record<string, McpToolDefinition>
@@ -36,11 +47,13 @@ export class McpToolError extends Error {
   }
 }
 `
+}
 
-export const mcpServerFile =
-  () => `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+export const mcpServerFile = (manifest: Manifest) => {
+  const auth = hasMcpAuth(manifest)
+  return `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { McpToolError, type McpToolMap } from '../ports/mcp.port'
+import { ${auth ? 'type McpContext, ' : ''}McpToolError, type McpToolMap } from '../ports/mcp.port'
 
 export type McpServerInfo = { name: string; version: string }
 
@@ -55,7 +68,7 @@ const failureText = (error: unknown) =>
 export async function handleMcpRequest(
   request: Request,
   tools: McpToolMap,
-  info: McpServerInfo,
+  info: McpServerInfo,${auth ? '\n  context: McpContext,' : ''}
 ): Promise<Response> {
   if (request.method !== 'POST') {
     return new Response(null, { status: 405, headers: { allow: 'POST' } })
@@ -67,7 +80,8 @@ export async function handleMcpRequest(
       { description: tool.description, inputSchema: tool.input },
       async (input) => {
         try {
-          return textResult(JSON.stringify((await tool.handler(input)) ?? null), false)
+          const result = await tool.handler(input${auth ? ', context' : ''})
+          return textResult(JSON.stringify(result ?? null), false)
         } catch (error) {
           return textResult(failureText(error), true)
         }
@@ -83,17 +97,19 @@ export async function handleMcpRequest(
   }
 }
 `
+}
 
-export const mcpServerTestFile =
-  () => `import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+export const mcpServerTestFile = (manifest: Manifest) => {
+  const auth = hasMcpAuth(manifest)
+  return `import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { McpToolError, type McpToolMap } from '../ports/mcp.port'
+import { ${auth ? 'type McpContext, ' : ''}McpToolError, type McpToolMap } from '../ports/mcp.port'
 import { handleMcpRequest } from './server'
 
 const info = { name: 'test-server', version: '1.2.3' }
-
+${auth ? "const context = { user: { id: 'user_1', email: 'ada@example.com' } }\n" : ''}
 const add = vi.fn(({ a, b }: { a: number; b: number }) => ({ sum: a + b }))
 
 const tools = {
@@ -115,14 +131,23 @@ const tools = {
     handler: () => {
       throw new Error('database password is hunter2')
     },
-  },
+  },${
+    auth
+      ? `
+  whoami: {
+    description: 'Returns the authenticated user',
+    input: z.object({}),
+    handler: (_input: object, { user }: McpContext) => ({ user }),
+  },`
+      : ''
+  }
 } satisfies McpToolMap
 
 async function connect(map: McpToolMap = tools) {
   const client = new Client({ name: 'test-client', version: '0.0.0' })
   await client.connect(
     new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
-      fetch: (input, init) => handleMcpRequest(new Request(input, init), map, info),
+      fetch: (input, init) => handleMcpRequest(new Request(input, init), map, info${auth ? ', context' : ''}),
     }),
   )
   return client
@@ -144,7 +169,7 @@ describe('mcp server', () => {
 
     const { tools: listed } = await client.listTools()
 
-    expect(listed.map((tool) => tool.name).sort()).toEqual(['add', 'crash', 'refuse'])
+    expect(listed.map((tool) => tool.name).sort()).toEqual(['add', 'crash', 'refuse'${auth ? ", 'whoami'" : ''}])
     expect(listed.find((tool) => tool.name === 'add')).toMatchObject({
       description: 'Add two numbers',
       inputSchema: { type: 'object', required: ['a', 'b'] },
@@ -194,7 +219,20 @@ describe('mcp server', () => {
     await client.close()
   })
 
-  it('serves each request independently without sessions', async () => {
+${
+  auth
+    ? `  it('passes the authenticated user to the tool handler', async () => {
+    const client = await connect()
+
+    const result = await client.callTool({ name: 'whoami', arguments: {} })
+
+    expect(JSON.parse(textOf(result) ?? '')).toEqual({ user: context.user })
+    await client.close()
+  })
+
+`
+    : ''
+}  it('serves each request independently without sessions', async () => {
     const first = await handleMcpRequest(
       new Request('http://localhost/mcp', {
         method: 'POST',
@@ -205,7 +243,7 @@ describe('mcp server', () => {
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
       }),
       tools,
-      info,
+      info,${auth ? '\n      context,' : ''}
     )
 
     expect(first.status).toBe(200)
@@ -219,7 +257,7 @@ describe('mcp server', () => {
         headers: { accept: 'text/event-stream' },
       }),
       tools,
-      info,
+      info,${auth ? '\n      context,' : ''}
     )
 
     expect(response.status).toBe(405)
@@ -228,9 +266,29 @@ describe('mcp server', () => {
   })
 })
 `
+}
+
+export const mcpTestingFile = (manifest: Manifest) => {
+  const auth = hasMcpAuth(manifest)
+  return `import type { McpToolMap } from '../ports/mcp.port'
+import { handleMcpRequest } from './server'
+
+const info = { name: 'test', version: '0.0.0' }
+${auth ? "const context = { user: { id: 'user_1' } }\n" : ''}
+export const mcpTestFetch = (tools: McpToolMap) => (input: string | URL, init?: RequestInit) =>
+  handleMcpRequest(new Request(input, init), tools, info${auth ? ', context' : ''})
+`
+}
 
 export const mcpMiddlewareFile = (manifest: Manifest) => {
+  const auth = hasMcpAuth(manifest)
   const node = manifest.runtime === 'node'
+  const guard = auth
+    ? `  const user = c.get('user')
+  if (!user) return c.json({ error: 'Unauthorized' }, 401)
+`
+    : ''
+  const context = auth ? ', { user }' : ''
   return node
     ? `import type { MiddlewareHandler } from 'hono'
 import { getConfig } from '../../config'
@@ -241,8 +299,10 @@ import { handleMcpRequest } from '../mcp/server'
 const config = getConfig()
 const info = { name: config.mcpServerName, version: config.mcpServerVersion }
 
-export const mcpMiddleware: MiddlewareHandler<AppEnv> = (c, next) =>
-  c.req.path === config.mcpPath ? handleMcpRequest(c.req.raw, mcpTools, info) : next()
+export const mcpMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.req.path !== config.mcpPath) return next()
+${guard}  return handleMcpRequest(c.req.raw, mcpTools, info${context})
+}
 `
     : `import type { MiddlewareHandler } from 'hono'
 import { getConfig } from '../../config'
@@ -250,13 +310,11 @@ import type { AppEnv } from '../../env'
 import { mcpTools } from '../../mcp.generated'
 import { handleMcpRequest } from '../mcp/server'
 
-export const mcpMiddleware: MiddlewareHandler<AppEnv> = (c, next) => {
+export const mcpMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const config = getConfig(c.env)
   if (c.req.path !== config.mcpPath) return next()
-  return handleMcpRequest(c.req.raw, mcpTools, {
-    name: config.mcpServerName,
-    version: config.mcpServerVersion,
-  })
+  const info = { name: config.mcpServerName, version: config.mcpServerVersion }
+${guard}  return handleMcpRequest(c.req.raw, mcpTools, info${context})
 }
 `
 }
@@ -302,7 +360,7 @@ export const mcpToolTestFile = (name: string) => {
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { describe, expect, it } from 'vitest'
 import { mcpTools } from '../mcp.generated'
-import { handleMcpRequest } from '../shared/mcp/server'
+import { mcpTestFetch } from '../shared/mcp/testing'
 import { ${schema}, ${tool} } from './${name}.tool'
 
 describe('${name} tool', () => {
@@ -318,8 +376,7 @@ describe('${name} tool', () => {
     const client = new Client({ name: 'test-client', version: '0.0.0' })
     await client.connect(
       new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
-        fetch: (input, init) =>
-          handleMcpRequest(new Request(input, init), mcpTools, { name: 'test', version: '0.0.0' }),
+        fetch: mcpTestFetch(mcpTools),
       }),
     )
 
@@ -344,9 +401,10 @@ export const mcpToolFiles = (name: string): Record<string, string> => ({
 })
 
 export const mcpFiles = (manifest: Manifest): Record<string, string> => ({
-  [MCP_PORT_PATH]: mcpPort(),
-  [MCP_SERVER_PATH]: mcpServerFile(),
-  [MCP_SERVER_TEST_PATH]: mcpServerTestFile(),
+  [MCP_PORT_PATH]: mcpPort(manifest),
+  [MCP_SERVER_PATH]: mcpServerFile(manifest),
+  [MCP_SERVER_TEST_PATH]: mcpServerTestFile(manifest),
+  [MCP_TESTING_PATH]: mcpTestingFile(manifest),
   [MCP_MIDDLEWARE_PATH]: mcpMiddlewareFile(manifest),
   [MCP_REGISTRY_PATH]: mcpRegistryFile(manifest.mcpTools),
 })
@@ -367,6 +425,10 @@ export const mcpConfigMapping = () => `
     mcpServerName: env.MCP_SERVER_NAME,
     mcpServerVersion: env.MCP_SERVER_VERSION,`
 
-export const mcpProviderHints = () => [
-  `mcp: the app is an MCP server over stateless Streamable HTTP at MCP_PATH (default ${MCP_DEFAULT_PATH}), also MCP_SERVER_NAME and MCP_SERVER_VERSION. Add tools with: kivo g mcp-tool <name>. The endpoint is open: protect it before exposing the app`,
+export const mcpProviderHints = (_packageManager: string, manifest: Manifest) => [
+  `mcp: the app is an MCP server over stateless Streamable HTTP at MCP_PATH (default ${MCP_DEFAULT_PATH}), also MCP_SERVER_NAME and MCP_SERVER_VERSION. Add tools with: kivo g mcp-tool <name>. ${
+    hasMcpAuth(manifest)
+      ? 'The endpoint requires the same bearer as protected routes (401 without it) and tools receive the AuthUser as handler(input, { user })'
+      : 'The endpoint is open: kivo add auth to require a bearer, or protect it before exposing the app'
+  }`,
 ]
