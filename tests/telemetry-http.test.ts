@@ -45,6 +45,7 @@ const manifestFor = (
   listeners: [],
   httpClients: options.named ? [{ name: 'billing', baseUrl: 'https://billing.test' }] : [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

@@ -156,6 +156,7 @@ describe('storage fs provider', () => {
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

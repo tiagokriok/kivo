@@ -314,6 +314,7 @@ describe('rendered auth files', () => {
     listeners: [],
     httpClients: [],
     websockets: [],
+    mcpTools: [],
   })
 
   const composed = (): Manifest => {

@@ -37,6 +37,7 @@ const manifestFor = (
   listeners: events.map((event) => ({ name: event, event })),
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

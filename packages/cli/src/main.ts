@@ -20,6 +20,7 @@ import {
 import { generateHttpClient, validateHttpClientName } from './generate-http-client.js'
 import { generateJob } from './generate-job.js'
 import { generateListener } from './generate-listener.js'
+import { generateMcpTool, validateMcpToolName } from './generate-mcp-tool.js'
 import { generateSchedule } from './generate-schedule.js'
 import { generateWebsocket, validateWebsocketName } from './generate-websocket.js'
 import { type CliIo, DependencyConflictError, DriftError, ExitCode, UsageError } from './io.js'
@@ -46,10 +47,11 @@ Commands:
   generate http-client <name> --base-url <url>   (requires http: kivo add http --provider fetch)
   generate websocket <name>   (requires websocket: kivo add websocket --provider hono)
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>] [--protected]
+  generate mcp-tool <name>   (requires mcp: kivo add mcp --provider hono)
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory, cloudflare-queues: workers only, bullmq: node only, requires config], scheduler [native], resilience [native], http [fetch: requires config], telemetry [otel, requires config], ai [anthropic: requires config], websocket [hono])
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory, cloudflare-queues: workers only, bullmq: node only, requires config], scheduler [native], resilience [native], http [fetch: requires config], telemetry [otel, requires config], ai [anthropic: requires config], websocket [hono], mcp [hono: requires config])
 
 Options:
   --dry-run  Print the plan, write nothing
@@ -73,7 +75,7 @@ type Result = {
 }
 
 type Request =
-  | { kind: 'module' | 'controller' | 'listener' | 'job' | 'websocket'; name: string }
+  | { kind: 'module' | 'controller' | 'listener' | 'job' | 'websocket' | 'mcp-tool'; name: string }
   | { kind: 'schedule'; name: string; cron: string | undefined }
   | { kind: 'http-client'; name: string; baseUrl: string | undefined }
   | { kind: 'resource'; name: string; input: ResourceInput }
@@ -185,13 +187,14 @@ async function runGenerator(
     kind !== 'schedule' &&
     kind !== 'http-client' &&
     kind !== 'websocket' &&
+    kind !== 'mcp-tool' &&
     kind !== 'resource' &&
     kind !== 'port' &&
     kind !== 'use-case' &&
     kind !== 'adapter'
   ) {
     throw new UsageError(
-      'unknown or missing generator (expected: module, controller, listener, job, schedule, http-client, resource, port, use-case, adapter, websocket)',
+      'unknown or missing generator (expected: module, controller, listener, job, schedule, http-client, resource, port, use-case, adapter, websocket, mcp-tool)',
     )
   }
   if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
@@ -239,27 +242,29 @@ async function runGenerator(
         ? ({ kind, name: validateWebsocketName(name) } as const)
         : kind === 'job'
           ? ({ kind, name: validateName('job', name) } as const)
-          : kind === 'listener'
-            ? ({ kind, name: validateName('event', name) } as const)
-            : kind === 'schedule'
-              ? ({ kind, name: validateName('schedule', name), cron: values.cron } as const)
-              : kind === 'http-client'
-                ? ({
-                    kind,
-                    name: validateHttpClientName(name),
-                    baseUrl: values['base-url'],
-                  } as const)
-                : kind === 'module' || kind === 'controller'
-                  ? ({ kind, name: validateModuleName(name) } as const)
-                  : ({
+          : kind === 'mcp-tool'
+            ? ({ kind, name: validateMcpToolName(name) } as const)
+            : kind === 'listener'
+              ? ({ kind, name: validateName('event', name) } as const)
+              : kind === 'schedule'
+                ? ({ kind, name: validateName('schedule', name), cron: values.cron } as const)
+                : kind === 'http-client'
+                  ? ({
                       kind,
-                      block: buildBlock(
-                        kind,
-                        parseTarget(kind, name),
-                        parseList('port', values.uses),
-                        values.port === undefined ? null : validateName('port', values.port),
-                      ),
+                      name: validateHttpClientName(name),
+                      baseUrl: values['base-url'],
                     } as const)
+                  : kind === 'module' || kind === 'controller'
+                    ? ({ kind, name: validateModuleName(name) } as const)
+                    : ({
+                        kind,
+                        block: buildBlock(
+                          kind,
+                          parseTarget(kind, name),
+                          parseList('port', values.uses),
+                          values.port === undefined ? null : validateName('port', values.port),
+                        ),
+                      } as const)
   const { root, manifest } = await findProject(io.cwd)
   const session = newSession(parsed, io)
   const { changes, snippet, message, hints } = await plan(
@@ -390,6 +395,9 @@ async function plan(
   }
   if (request.kind === 'websocket') {
     return generateWebsocket(root, manifest, request.name, options, io)
+  }
+  if (request.kind === 'mcp-tool') {
+    return { changes: await generateMcpTool(root, manifest, request.name, options, io) }
   }
   if (request.kind === 'listener') {
     return { changes: await generateListener(root, manifest, request.name, options, io) }

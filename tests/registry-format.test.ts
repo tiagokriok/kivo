@@ -45,6 +45,7 @@ function manifestWith(names: string[]): Manifest {
     listeners: [],
     httpClients: [],
     websockets: [],
+    mcpTools: [],
   }
   return names.reduce(addModule, base)
 }

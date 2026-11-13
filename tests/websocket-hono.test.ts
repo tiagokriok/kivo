@@ -53,6 +53,7 @@ const manifestFor = (
   listeners: [],
   httpClients: [],
   websockets: names.map((name) => ({ name })),
+  mcpTools: [],
   files: {},
 })
 

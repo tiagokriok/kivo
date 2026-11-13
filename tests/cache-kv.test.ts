@@ -31,6 +31,7 @@ const manifestFor = (provider: string): Manifest => ({
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

@@ -129,6 +129,7 @@ describe('storage s3 provider', () => {
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

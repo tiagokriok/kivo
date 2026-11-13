@@ -37,6 +37,7 @@ function manifestWith(name: string): Manifest {
     listeners: [],
     httpClients: [],
     websockets: [],
+    mcpTools: [],
   }
   return addController(addModule(base, name), name)
 }

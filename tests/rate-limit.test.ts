@@ -30,6 +30,7 @@ const manifestFor = (runtime: Manifest['runtime']): Manifest => ({
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
 })
 
 async function makeProject(...flags: string[]) {

@@ -148,6 +148,7 @@ describe('mail smtp provider', () => {
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

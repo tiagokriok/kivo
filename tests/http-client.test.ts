@@ -30,6 +30,7 @@ const manifestFor = (runtime: Manifest['runtime'], httpClients: Client[] = []): 
   listeners: [],
   httpClients,
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

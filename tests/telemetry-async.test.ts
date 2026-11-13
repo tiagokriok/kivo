@@ -80,6 +80,7 @@ const manifestFor = (runtime: Runtime, installs: Install[], traced: boolean): Ma
   listeners: [{ name: 'user-created', event: 'user-created' }],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

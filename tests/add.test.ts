@@ -49,6 +49,7 @@ const baseManifest: Manifest = {
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
 }
 
 describe('manifest capabilities', () => {
