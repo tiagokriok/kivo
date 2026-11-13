@@ -239,6 +239,7 @@ import {
   telemetryProviderHints,
 } from './telemetry-templates.js'
 import { versions } from './versions.js'
+import { websocketCapabilityFiles, websocketHints } from './websocket-templates.js'
 import {
   WORKOS_AUTH_PATH,
   workosAuthFile,
@@ -251,11 +252,13 @@ export type Runtime = Manifest['runtime']
 
 export const MIDDLEWARE_PATH = 'src/middleware.generated.ts'
 
-export type MiddlewareSnippet = { imports: string[]; call: string; routes?: string[] }
+export type MiddlewareSnippet = { imports: string[]; call?: string; routes?: string[] }
 
 export type Provider = {
   runtimes: Runtime[]
   dependencies: string[]
+  runtimeDependencies?: Partial<Record<Runtime, string[]>>
+  runtimeDevDependencies?: Partial<Record<Runtime, string[]>>
   devDependencies?: string[]
   hints?: (packageManager: string, manifest: Manifest) => string[]
   removalHints?: string[]
@@ -1001,9 +1004,25 @@ export const capabilities: CapabilityRegistry = {
       },
     },
   },
+  websocket: {
+    providers: {
+      hono: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`zod@${versions.zod}`],
+        runtimeDependencies: { node: [`ws@${versions.ws}`] },
+        runtimeDevDependencies: { node: [`@types/ws@${versions.typesWs}`] },
+        hints: websocketHints,
+        middleware: {
+          imports: ["import { mountWebSockets } from './websockets.generated'"],
+          routes: ['mountWebSockets(app)'],
+        },
+        files: websocketCapabilityFiles,
+      },
+    },
+  },
 }
 
-export const MIDDLEWARE_ORDER = ['telemetry', 'logger', 'cors', 'auth', 'rate-limit']
+export const MIDDLEWARE_ORDER = ['telemetry', 'logger', 'cors', 'auth', 'rate-limit', 'websocket']
 
 const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
 
@@ -1056,7 +1075,10 @@ export function renderMiddlewareRegistry(
     if (leftRelative !== rightRelative) return leftRelative ? 1 : -1
     return left < right ? -1 : left > right ? 1 : 0
   })
-  const calls = snippets.map((snippet) => `  app.use(${snippet.call})\n`).join('')
+  const calls = snippets
+    .flatMap((snippet) => (snippet.call ? [snippet.call] : []))
+    .map((call) => `  app.use(${call})\n`)
+    .join('')
   const routes = snippets.flatMap((snippet) => snippet.routes ?? []).map((route) => `  ${route}\n`)
   return `${imports.join('\n')}
 

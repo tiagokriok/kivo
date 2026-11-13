@@ -44,6 +44,7 @@ const manifestFor = (
   schedules: [],
   listeners: [],
   httpClients: [],
+  websockets: [],
   files: {},
 })
 

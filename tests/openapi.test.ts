@@ -54,6 +54,7 @@ const manifestWith = (
     schedules: [],
     listeners: [],
     httpClients: [],
+    websockets: [],
   }
   return addResource(base, name, {
     entity,

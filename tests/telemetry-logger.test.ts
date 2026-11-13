@@ -50,6 +50,7 @@ const manifestFor = (runtime: Runtime, provider: string, traced: boolean): Manif
   schedules: [],
   listeners: [],
   httpClients: [],
+  websockets: [],
   files: {},
 })
 

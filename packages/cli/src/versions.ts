@@ -37,6 +37,8 @@ export const versions = {
   otelSemanticConventions: '1.44.0',
   otelOtlpTransformer: '0.223.0',
   anthropicSdk: '1.3.0',
+  ws: '8.22.0',
+  typesWs: '8.18.2',
 } as const
 
 export const compatibilityDate = '2026-11-01'

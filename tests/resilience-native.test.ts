@@ -32,6 +32,7 @@ const manifestFor = (runtime: Manifest['runtime'], installed = true): Manifest =
   schedules: [],
   listeners: [],
   httpClients: [],
+  websockets: [],
   files: {},
 })
 

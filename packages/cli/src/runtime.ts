@@ -53,7 +53,32 @@ type Declared = {
 const quote = (scripts: Record<string, string>, names: string[]) =>
   names.map((name) => `${name}: "${scripts[name]}"`).join(', ')
 
-async function runtimeHints(root: string, to: Runtime): Promise<string[]> {
+const packageName = (spec: string) =>
+  (spec.startsWith('@') ? spec.slice(0, spec.indexOf('@', 1)) : spec.split('@')[0]) as string
+
+function providerRuntimePackages(
+  manifest: Manifest,
+  runtime: Runtime,
+  registry: CapabilityRegistry,
+): { deps: string[]; devDeps: string[] } {
+  const providers = Object.entries(manifest.capabilities).flatMap(([name, installed]) => {
+    const provider = Object.hasOwn(registry, name)
+      ? registry[name]?.providers[installed.provider]
+      : undefined
+    return provider ? [provider] : []
+  })
+  return {
+    deps: providers.flatMap((provider) => provider.runtimeDependencies?.[runtime] ?? []),
+    devDeps: providers.flatMap((provider) => provider.runtimeDevDependencies?.[runtime] ?? []),
+  }
+}
+
+async function runtimeHints(
+  root: string,
+  to: Runtime,
+  manifest: Manifest,
+  registry: CapabilityRegistry,
+): Promise<string[]> {
   const pm = await detectPackageManager(root)
   const pkg = (await readPackageJson(root)) as Declared | null
   const declared = { ...pkg?.devDependencies, ...pkg?.dependencies }
@@ -65,7 +90,20 @@ async function runtimeHints(root: string, to: Runtime): Promise<string[]> {
   const drop = node
     ? present(WORKERS_DEV_DEPENDENCIES)
     : present([...NODE_DEPENDENCIES, ...NODE_DEV_DEPENDENCIES])
+  const from: Runtime = node ? 'cloudflare-workers' : 'node'
+  const wanted = providerRuntimePackages(manifest, to, registry)
+  const leaving = providerRuntimePackages(manifest, from, registry)
+  const keep = new Set([...wanted.deps, ...wanted.devDeps].map(packageName))
+  const missingSpecs = (specs: string[]) => specs.filter((spec) => !(packageName(spec) in declared))
+  const addProvider = missingSpecs(wanted.deps)
+  const addProviderDev = missingSpecs(wanted.devDeps)
+  const dropProvider = [...leaving.deps, ...leaving.devDeps]
+    .map(packageName)
+    .filter((name) => !keep.has(name) && name in declared)
   const hints = [
+    addProvider.length > 0 && `install: ${pm} add ${addProvider.join(' ')}`,
+    addProviderDev.length > 0 && `install: ${pm} add -D ${addProviderDev.join(' ')}`,
+    dropProvider.length > 0 && `remove: ${pm} remove ${dropProvider.join(' ')}`,
     missing(add).length > 0 && `install: ${pm} add ${pin(missing(add))}`,
     missing(addDev).length > 0 && `install: ${pm} add -D ${pin(missing(addDev))}`,
     drop.length > 0 && `remove: ${pm} remove ${drop.join(' ')}`,
@@ -186,7 +224,9 @@ export async function setRuntime(
   return {
     changes,
     message: blocked ? '' : `${verb} runtime to ${runtime}`,
-    hints: blocked ? [] : await runtimeHints(root, runtime),
+    hints: blocked
+      ? []
+      : await runtimeHints(root, runtime, manifest, io.capabilities ?? capabilities),
     warnings,
   }
 }

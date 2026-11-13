@@ -208,6 +208,7 @@ describe('drizzle-d1 templates', () => {
         schedules: [],
         listeners: [],
         httpClients: [],
+        websockets: [],
       }
       const manifest = addResource(base, name, {
         entity,

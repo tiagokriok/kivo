@@ -126,6 +126,7 @@ export async function createMain(
       schedules: [],
       listeners: [],
       httpClients: [],
+      websockets: [],
     } satisfies Manifest
 
     try {

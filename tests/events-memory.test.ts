@@ -36,6 +36,7 @@ const manifestFor = (
   schedules: [],
   listeners: events.map((event) => ({ name: event, event })),
   httpClients: [],
+  websockets: [],
   files: {},
 })
 
