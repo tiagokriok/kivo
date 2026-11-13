@@ -172,6 +172,7 @@ describe('storage r2-binding provider', () => {
       schedules: [],
       listeners: [],
       httpClients: [],
+      websockets: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

@@ -162,6 +162,7 @@ describe('auth workos provider', () => {
       schedules: [],
       listeners: [],
       httpClients: [],
+      websockets: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

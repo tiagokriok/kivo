@@ -168,12 +168,13 @@ export const NODE_ENTRY_PATH = 'src/index.ts'
 export const nodeIndexTs = (manifest?: Manifest) => {
   const scheduled = Boolean(manifest?.capabilities.scheduler)
   const traced = Boolean(manifest?.capabilities.telemetry)
+  const sockets = Boolean(manifest?.capabilities.websocket)
   return `import { serve } from '@hono/node-server'
-import { app } from './app'${scheduled ? "\nimport { startScheduler } from './shared/scheduler/client'" : ''}${traced ? "\nimport { startTelemetry } from './shared/telemetry/client'" : ''}
+import { app } from './app'${scheduled ? "\nimport { startScheduler } from './shared/scheduler/client'" : ''}${traced ? "\nimport { startTelemetry } from './shared/telemetry/client'" : ''}${sockets ? "\nimport { websocketServer } from './shared/websocket/client'" : ''}
 
 const port = Number(process.env.PORT ?? 3000)
 
-${traced ? 'startTelemetry()\n\n' : ''}serve({ fetch: app.fetch, port }, (info) => {
+${traced ? 'startTelemetry()\n\n' : ''}serve({ fetch: app.fetch, port${sockets ? ', websocket: { server: websocketServer }' : ''} }, (info) => {
   console.log(\`Listening on http://localhost:\${info.port}\`)
 })
 ${scheduled ? '\nstartScheduler()\n' : ''}`

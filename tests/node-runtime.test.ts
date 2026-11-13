@@ -25,6 +25,7 @@ const nodeManifest = {
   schedules: [] as never[],
   listeners: [] as never[],
   httpClients: [] as never[],
+  websockets: [] as never[],
 } as const
 
 async function create(extra: string[], options: { isTTY?: boolean; stdin?: Readable } = {}) {

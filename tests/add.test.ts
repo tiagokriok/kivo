@@ -48,6 +48,7 @@ const baseManifest: Manifest = {
   schedules: [],
   listeners: [],
   httpClients: [],
+  websockets: [],
 }
 
 describe('manifest capabilities', () => {

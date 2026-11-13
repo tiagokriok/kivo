@@ -76,6 +76,7 @@ describe('create-kivo with defaults', () => {
       schedules: [],
       listeners: [],
       httpClients: [],
+      websockets: [],
     })
   })
 

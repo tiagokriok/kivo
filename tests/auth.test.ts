@@ -313,6 +313,7 @@ describe('rendered auth files', () => {
     schedules: [],
     listeners: [],
     httpClients: [],
+    websockets: [],
   })
 
   const composed = (): Manifest => {

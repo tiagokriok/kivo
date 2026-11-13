@@ -44,6 +44,7 @@ const manifestFor = (
   schedules: [],
   listeners: [],
   httpClients: options.named ? [{ name: 'billing', baseUrl: 'https://billing.test' }] : [],
+  websockets: [],
   files: {},
 })
 

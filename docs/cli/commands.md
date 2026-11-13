@@ -125,6 +125,20 @@ Config per client, added to `config`: `HTTP_GITHUB_BASE_URL` (`httpGithubBaseUrl
 
 The client is recorded in the manifest as `httpClients: [{ name, baseUrl }]`. Rerunning with the same url is a no-op. Another url updates the manifest and the config default and keeps your edited example files. `set runtime` and provider swaps re-render the managed client file and config from the manifest.
 
+## generate websocket
+
+```bash
+kivo g websocket chat
+```
+
+Needs the `websocket` capability (`kivo add websocket --provider hono`), otherwise exits `2` with that hint. The name is lowercase letters, digits and `-`, starting with a letter, at most 20 characters. Two names that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/websockets/chat.ws.ts`: the Zod schema of inbound frames (discriminated on `type`: `join`, `leave`, `publish`), the `ChatClientMessage` and `ChatServerMessage` types, the handler (`chatSocketDefinition`) and the route handler `chatSocket`. Edit the schema and the handler to build your protocol.
+- `src/websockets/chat.ws.test.ts`: drives the handler without a network (join, leave, publish, close, invalid frame, publish from app code).
+- Updates the managed `src/websockets.generated.ts`, which mounts every socket at `/ws/<name>` through `mountWebSockets(app)`, called from `src/middleware.generated.ts`. The upgrade request goes through the same middleware as any route (logger, cors, auth, rate-limit), so a middleware installed later applies to it.
+
+The socket is recorded in the manifest as `websockets: [{ name }]`. Rerunning is a no-op and keeps your edited files. `set runtime` and provider changes re-render the managed files from the manifest.
+
 ## generate resource
 
 ```bash
@@ -246,7 +260,7 @@ kivo add rate-limit --provider memory
 kivo add openapi --provider zod-openapi
 ```
 
-Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, auth, rate-limit.
+Installs a capability through the plan/apply engine. Records `capabilities.<name> = { provider }` in the manifest and re-renders the managed `src/middleware.generated.ts`, which `src/app.ts` applies once (`applyMiddleware(new Hono<AppEnv>())`). Middleware runs in a fixed order: logger, cors, auth, rate-limit, then the websocket routes.
 
 Providers can declare requirements: other capabilities and/or a validation setting. `kivo add` checks them first and exits `2` with a hint (`Run: kivo add <capability>`, adding `--provider <name>` when only one provider fits the runtime, or `Run: kivo set validation zod`).
 
@@ -268,6 +282,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
 | `ai` | `anthropic` | workers, node | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK. See below. |
+| `websocket` | `hono` | workers, node | Zod-validated typed frames, rooms through `getBroadcaster(env)`, `g websocket <name>` for routes. Rooms are in memory per process or isolate. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -607,6 +622,32 @@ const { object } = await getLanguageModel(env).generateObject(
 - `streamText` yields text only, so a `max_tokens` cutoff of a stream is not reported; use `generateText` when you need `finishReason`.
 - Tools and function calling, embeddings and extended thinking controls are not exposed by the port.
 - Tests: the generated adapter test uses an injected `fetch`. To test against a fake HTTP endpoint set `ANTHROPIC_BASE_URL` to its URL.
+
+### websocket
+
+`kivo add websocket --provider hono` (workers and node) generates, all managed:
+
+- `src/shared/ports/websocket.port.ts`: `Broadcaster` (`join`, `leave`, `leaveAll`, `publish`, `count`), `Socket`, `SocketDefinition` and the `ErrorFrame` type.
+- `src/shared/adapters/memory-broadcaster.adapter.ts` (+ test): rooms kept in memory.
+- `src/shared/websocket/client.ts`: `getBroadcaster<Out>(env)` and the runtime's `upgradeWebSocket`. On Workers it re-exports `upgradeWebSocket` from `hono/cloudflare-workers`. On Node it re-exports the built-in one from `@hono/node-server` and exports `websocketServer`, a `ws` `WebSocketServer` created with `noServer: true`.
+- `src/shared/websocket/session.ts` (+ test) and `socket.ts`: `defineSocket(definition)` validates every inbound text frame (JSON parse, then the Zod schema) and answers a bad one with a typed error frame, `{ type: 'error', code: 'invalid_json' | 'invalid_message' | 'internal_error', message, issues? }`, keeping the connection open. A throwing handler becomes an `internal_error` frame.
+- `src/websockets.generated.ts`: the registry `g websocket` extends.
+
+On Node, `add` wires `src/index.ts` (when still the starter) to pass `websocket: { server: websocketServer }` to `serve()`. An edited entry is left alone and a warning prints the one line to add. It installs `ws` and `@types/ws` (the hint prints them) and needs no other package: `@hono/node-server` 2.x already ships the upgrade support.
+
+Publish from any app code (a route, a job, a listener) with `getBroadcaster<ChatServerMessage>(env).publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })`. It returns how many subscribers it reached. A client leaves every room when its socket closes.
+
+Example, a chat room:
+
+```ts
+// browser
+const ws = new WebSocket('ws://localhost:3000/ws/chat')
+ws.onopen = () => ws.send(JSON.stringify({ type: 'join', room: 'lobby' }))
+ws.onmessage = (event) => console.log(JSON.parse(event.data))
+ws.send(JSON.stringify({ type: 'publish', room: 'lobby', data: 'hello' }))
+```
+
+Rooms live in memory per process on Node and per isolate on Workers, they are never shared between instances. On Node every client of one process reaches every other. On Workers a connection runs in its own request context and workerd refuses to write to a socket owned by another one ("Cannot perform I/O on behalf of a different request"), so with the `hono` provider a publish reaches only the publisher's own socket. Use it for per-connection protocols there, and a Durable Object based provider (planned) to share rooms. A middleware that rewrites response headers after the handler can also break the upgrade on Workers.
 
 ### Production readiness stack
 

@@ -36,6 +36,7 @@ function manifestWith(name: string): Manifest {
     schedules: [],
     listeners: [],
     httpClients: [],
+    websockets: [],
   }
   return addController(addModule(base, name), name)
 }

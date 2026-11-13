@@ -30,6 +30,7 @@ const manifestFor = (provider: string): Manifest => ({
   schedules: [],
   listeners: [],
   httpClients: [],
+  websockets: [],
   files: {},
 })
 

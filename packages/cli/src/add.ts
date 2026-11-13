@@ -152,6 +152,10 @@ const NODE_ENTRY_WIRING: Record<string, { provider: string; hint: string }> = {
     provider: 'otel',
     hint: 'src/index.ts has edits, not wired. Import startTelemetry from "./shared/telemetry/client" and call startTelemetry() before serve()',
   },
+  websocket: {
+    provider: 'hono',
+    hint: 'src/index.ts has edits, not wired. Import websocketServer from "./shared/websocket/client" and pass it to serve() as websocket: { server: websocketServer }',
+  },
 }
 
 async function nodeEntryState(
@@ -207,8 +211,18 @@ export async function addCapability(
   checkRequirements(manifest, name, provider, io.capabilities)
   const current = manifest.capabilities[name]?.provider
   const hints = [
-    await installHint(root, provider.dependencies),
-    ...(provider.devDependencies ? [await installHint(root, provider.devDependencies, true)] : []),
+    await installHint(root, [
+      ...provider.dependencies,
+      ...(provider.runtimeDependencies?.[manifest.runtime] ?? []),
+    ]),
+    await installHint(
+      root,
+      [
+        ...(provider.devDependencies ?? []),
+        ...(provider.runtimeDevDependencies?.[manifest.runtime] ?? []),
+      ],
+      true,
+    ),
     await wiringHint(root),
   ].filter((hint): hint is string => hint !== null)
   const swapped: Manifest = {

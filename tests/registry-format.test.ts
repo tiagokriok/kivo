@@ -44,6 +44,7 @@ function manifestWith(names: string[]): Manifest {
     schedules: [],
     listeners: [],
     httpClients: [],
+    websockets: [],
   }
   return names.reduce(addModule, base)
 }

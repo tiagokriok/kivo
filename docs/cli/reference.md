@@ -78,6 +78,7 @@ Optional top-level keys, omitted when empty:
 - `capabilities`: installed capabilities by name, each with its `provider` and optional `options`. Optional in old manifests (defaults to `{}`).
 - `jobs`, `schedules`, `listeners`: generated jobs (`name`), scheduled tasks (`name`, `cron`) and event listeners (`name`, `event`). Empty by default, v0.3 manifests parse without them.
 - `httpClients`: named http clients from `g http-client` (`name`, `baseUrl`). Optional, absent until the first one.
+- `websockets`: sockets from `g websocket` (`name`). Optional, absent until the first one.
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -128,6 +129,7 @@ kivo g listener user-created            # needs events
 kivo g job send-welcome                 # needs queue
 kivo g schedule cleanup --cron "0 * * * *"  # needs scheduler
 kivo g http-client github --base-url https://api.github.com  # needs http
+kivo g websocket chat                   # needs websocket
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -154,6 +156,7 @@ kivo add resilience --provider native
 kivo add http --provider fetch          # needs config, retries + breaker with resilience
 kivo add telemetry --provider otel      # needs config
 kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
+kivo add websocket --provider hono
 ```
 
 ```text
@@ -249,6 +252,8 @@ demo/
 │       │   ├── client.ts                  getLanguageModel(env), kivo add ai
 │       │   ├── sse.ts                     streamTextSse(c, deltas)
 │       │   └── fake-model.ts              createFakeLanguageModel()
+│       ├── websocket/
+│       │   └── client.ts, session.ts, socket.ts (+ session.test.ts)  getBroadcaster(env), kivo add websocket
 │       ├── telemetry/
 │       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
 │       │   ├── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler, events or http

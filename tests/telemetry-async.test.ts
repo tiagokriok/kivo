@@ -79,6 +79,7 @@ const manifestFor = (runtime: Runtime, installs: Install[], traced: boolean): Ma
   schedules: [{ name: 'tick', cron: '*/5 * * * *' }],
   listeners: [{ name: 'user-created', event: 'user-created' }],
   httpClients: [],
+  websockets: [],
   files: {},
 })
 
