@@ -334,9 +334,16 @@ export const lookupOrderTool = {
 } satisfies McpToolDefinition<typeof lookupOrderInputSchema>
 ```
 
+With `auth` installed (any provider, either order) the endpoint is guarded and tools get the user:
+
+- `src/shared/middleware/mcp.middleware.ts` answers `401` `{ "error": "Unauthorized" }` without a valid bearer, the same check as `--protected` routes, and passes the resolved `AuthUser` on. `auth` runs before `mcp` in `src/middleware.generated.ts`.
+- `McpToolDefinition.handler(input, { user })` receives `McpContext = { user: AuthUser }`. A handler that ignores the context keeps compiling, the generated tool keeps `handler(input)`. `handleMcpRequest(request, tools, info, context)` takes the context as its fourth argument.
+- `kivo add auth` rewrites `mcp.port.ts`, `server.ts`, `server.test.ts` and `mcp.middleware.ts`, and tool tests call the managed `src/shared/mcp/testing.ts` helper `mcpTestFetch(tools)`, which supplies a test context, so tool tests generated before `auth` keep passing unedited. An edited managed file conflicts (exit `3`) and nothing is written.
+- With `openapi` installed the MCP path never appears in `/openapi.json`. The endpoint is a middleware, not a registered route, so the document only lists resources.
+
 Notes:
 
-- The endpoint is unauthenticated, so protect the path before exposing sensitive tools.
+- Without `auth` the endpoint is unauthenticated, so run `kivo add auth` or protect the path before exposing sensitive tools.
 - Stateless means no server-initiated messages, no sessions and no resumability. Any method other than `POST` answers `405` with `Allow: POST`, so clients do not wait on a stream.
 - Resources, prompts, stdio and OAuth are out of scope.
 
