@@ -18,6 +18,11 @@ import { addResource, hashContents } from './render.js'
 import { installHint } from './set.js'
 import { NODE_ENTRY_PATH, nodeIndexTs } from './templates.js'
 import { detectPackageManager } from './verify.js'
+import {
+  isDurableObjects,
+  websocketTestFile,
+  websocketTestFilePath,
+} from './websocket-templates.js'
 
 const MAX_ATTEMPTS = 3
 
@@ -248,17 +253,35 @@ export async function addCapability(
     }
   }
   if (wireEntry) targets.push(NODE_ENTRY_PATH)
-  const { changes } = await applyGenerated(
+  const swappingSockets = name === 'websocket' && current !== undefined && current !== providerName
+  const socketTests = (m: Manifest): Record<string, string> =>
+    swappingSockets
+      ? Object.fromEntries(
+          m.websockets.map((socket) => [
+            websocketTestFilePath(socket.name),
+            websocketTestFile(socket.name, isDurableObjects(m)),
+          ]),
+        )
+      : {}
+  if (swappingSockets) targets.push(...Object.keys(socketTests(next)))
+  const { changes, softSkipped } = await applyGenerated(
     root,
     adopted,
     { ...next, files: adopted.files },
     targets,
     options,
     io,
-    [],
-    (current): Record<string, string> =>
-      wireEntry ? { [NODE_ENTRY_PATH]: nodeIndexTs(current) } : {},
+    Object.keys(socketTests(next)),
+    (current): Record<string, string> => ({
+      ...(wireEntry ? { [NODE_ENTRY_PATH]: nodeIndexTs(current) } : {}),
+      ...socketTests(current),
+    }),
   )
+  if (softSkipped.length > 0) {
+    hints.push(
+      `websocket: kept edited ${softSkipped.join(', ')}; they were generated for ${current} and need ${providerName} rooms. Regenerate them (delete, then kivo g websocket <name>) or adapt them by hand`,
+    )
+  }
   if (changes.some((change) => change.type === 'conflict')) {
     return { changes, message: '', hints, warnings }
   }

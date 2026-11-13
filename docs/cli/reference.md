@@ -160,6 +160,7 @@ kivo add telemetry --provider otel      # needs config
 kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
 kivo add ai --provider workers-ai        # workers only, needs config, AI binding in wrangler.jsonc
 kivo add websocket --provider hono
+kivo add websocket --provider durable-objects   # workers only, REQUIRED wrangler binding + migration
 kivo add mcp --provider hono            # needs config, bearer + AuthUser when auth is installed
 ```
 
@@ -262,7 +263,7 @@ demo/
 │       │   ├── sse.ts                     streamTextSse(c, deltas)
 │       │   └── fake-model.ts              createFakeLanguageModel()
 │       ├── websocket/
-│       │   └── client.ts, session.ts, socket.ts (+ session.test.ts)  getBroadcaster(env), kivo add websocket
+│       │   └── client.ts, session.ts, socket.ts (+ session.test.ts), room.ts with durable-objects  getBroadcaster(env), kivo add websocket
 │       ├── mcp/
 │       │   └── server.ts                  handleMcpRequest (+ server.test.ts), kivo add mcp
 │       ├── telemetry/

@@ -10,6 +10,9 @@ export const WEBSOCKET_SESSION_PATH = 'src/shared/websocket/session.ts'
 export const WEBSOCKET_SESSION_TEST_PATH = 'src/shared/websocket/session.test.ts'
 export const WEBSOCKET_SOCKET_PATH = 'src/shared/websocket/socket.ts'
 export const WEBSOCKET_REGISTRY_PATH = 'src/websockets.generated.ts'
+export const WEBSOCKET_ROOM_PATH = 'src/shared/websocket/room.ts'
+export const WEBSOCKET_BINDING = 'WEBSOCKET_ROOMS'
+export const WEBSOCKET_ROOM_CLASS = 'WebSocketRooms'
 export const MAX_WEBSOCKET_NAME = 20
 
 export const websocketFilePath = (name: string) => `src/websockets/${name}.ws.ts`
@@ -17,6 +20,11 @@ export const websocketTestFilePath = (name: string) => `src/websockets/${name}.w
 export const websocketRoute = (name: string) => `/ws/${name}`
 
 export type WebsocketEntry = Manifest['websockets'][number]
+
+export const DURABLE_OBJECTS_PROVIDER = 'durable-objects'
+
+export const isDurableObjects = (manifest: Manifest) =>
+  manifest.capabilities.websocket?.provider === DURABLE_OBJECTS_PROVIDER
 
 export const websocketsOf = (manifest: Manifest): WebsocketEntry[] => manifest.websockets
 
@@ -36,7 +44,7 @@ export const websocketNames = (name: string) => {
   }
 }
 
-export const websocketPort = () => `import type { z } from 'zod'
+const websocketPortBase = () => `import type { z } from 'zod'
 
 export type Subscriber<Out = unknown> = {
   send(message: Out): void
@@ -173,7 +181,18 @@ describe('memory broadcaster', () => {
 })
 `
 
-export const websocketSessionFile = () => `import type { z } from 'zod'
+export const websocketPort = (durable = false) => {
+  const base = websocketPortBase()
+  if (!durable) return base
+  return base
+    .replace(
+      'publish(room: string, message: Out): number\n  count(room: string): number\n',
+      'publish(room: string, message: Out): number | Promise<number>\n  count(room: string): number | Promise<number>\n',
+    )
+    .replace("'internal_error'", "'internal_error' | 'too_many_rooms'")
+}
+
+const websocketSessionBase = () => `import type { z } from 'zod'
 import type { ErrorFrame, Socket, SocketContext, SocketDefinition } from '../ports/websocket.port'
 
 export type RawSocket = {
@@ -256,6 +275,40 @@ export function createSocketSession<In extends z.ZodType, Out>(
   }
 }
 `
+
+export const websocketSessionFile = (durable = false) => {
+  const base = websocketSessionBase()
+  if (!durable) return base
+  return base
+    .replace(
+      'export function createSocketSession',
+      `export class FrameError extends Error {
+  constructor(
+    readonly code: ErrorFrame['code'],
+    message: string,
+  ) {
+    super(message)
+    this.name = 'FrameError'
+  }
+}
+
+export function createSocketSession`,
+    )
+    .replace(
+      '  context: SocketContext,\n): SocketSession<Out> {\n  const socket: Socket<Out> = {\n    id: crypto.randomUUID(),',
+      '  context: SocketContext,\n  id: string = crypto.randomUUID(),\n): SocketSession<Out> {\n  const socket: Socket<Out> = {\n    id,',
+    )
+    .replace(
+      `      console.error('websocket handler failed', { socket: socket.id, error })
+      sendError({ type: 'error', code: 'internal_error', message: 'internal error' })`,
+      `      if (error instanceof FrameError) {
+        sendError({ type: 'error', code: error.code, message: error.message })
+        return
+      }
+      console.error('websocket handler failed', { socket: socket.id, error })
+      sendError({ type: 'error', code: 'internal_error', message: 'internal error' })`,
+    )
+}
 
 export const websocketSessionTestFile = () => `import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -368,6 +421,218 @@ export function defineSocket<In extends z.ZodType, Out>(definition: SocketDefini
 }
 `
 
+export const durableClientFile = () => `import { z } from 'zod'
+import type { Broadcaster } from '../ports/websocket.port'
+import type { ${WEBSOCKET_ROOM_CLASS} } from './room'
+
+export const WEBSOCKET_BINDING = '${WEBSOCKET_BINDING}'
+
+const namespaceSchema = z.custom<DurableObjectNamespace<${WEBSOCKET_ROOM_CLASS}>>(
+  (value) => typeof value === 'object' && value !== null && 'idFromName' in value && 'get' in value,
+)
+
+const local = new WeakMap<object, Broadcaster>()
+
+export function registerLocalBroadcaster(env: object, broadcaster: Broadcaster) {
+  local.set(env, broadcaster)
+}
+
+export function getRoomsStub(env: object) {
+  const binding = namespaceSchema.safeParse((env as Record<string, unknown>)[WEBSOCKET_BINDING])
+  if (!binding.success) {
+    throw new Error(
+      \`Durable Object binding "\${WEBSOCKET_BINDING}" not found. Declare it under durable_objects.bindings in wrangler.jsonc\`,
+    )
+  }
+  return binding.data.get(binding.data.idFromName('rooms'))
+}
+
+const insideHandlersOnly = () => {
+  throw new Error(
+    'join, leave and leaveAll work inside socket handlers. Outside them use publish and count',
+  )
+}
+
+export function getBroadcaster<Out = unknown>(env: object = {}): Broadcaster<Out> {
+  const existing = local.get(env)
+  if (existing) return existing as Broadcaster<Out>
+  const stub = getRoomsStub(env)
+  return {
+    join: insideHandlersOnly,
+    leave: insideHandlersOnly,
+    leaveAll: insideHandlersOnly,
+    publish: (room, message) => stub.publish(room, message),
+    count: (room) => stub.count(room),
+  } as Broadcaster<Out>
+}
+`
+
+export const durableSocketFile = () => `import type { Context } from 'hono'
+import type { z } from 'zod'
+import type { SocketDefinition } from '../ports/websocket.port'
+import { getRoomsStub } from './client'
+
+export function defineSocket<In extends z.ZodType, Out>(_definition: SocketDefinition<In, Out>) {
+  return async (c: Context): Promise<Response> => {
+    if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') {
+      return c.text('expected websocket upgrade', 426)
+    }
+    return getRoomsStub(c.env).fetch(c.req.raw)
+  }
+}
+`
+
+export const durableRoomFile = () => `import { DurableObject } from 'cloudflare:workers'
+import { z } from 'zod'
+import { websocketDefinition } from '../../websockets.generated'
+import type { Broadcaster } from '../ports/websocket.port'
+import { registerLocalBroadcaster } from './client'
+import { createSocketSession, FrameError, type SocketSession } from './session'
+
+const attachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  rooms: z.array(z.string()),
+})
+
+type Attachment = z.infer<typeof attachmentSchema>
+
+const SOCKET_PREFIX = '/ws/'
+
+export class ${WEBSOCKET_ROOM_CLASS} extends DurableObject<CloudflareBindings> {
+  private readonly sessions = new Map<WebSocket, SocketSession<unknown>>()
+  private readonly sockets = new WeakMap<object, WebSocket>()
+  private readonly broadcaster: Broadcaster
+  private readonly handlerEnv: CloudflareBindings
+
+  constructor(ctx: DurableObjectState, env: CloudflareBindings) {
+    super(ctx, env)
+    this.broadcaster = this.createBroadcaster()
+    this.handlerEnv = { ...env }
+    registerLocalBroadcaster(this.handlerEnv, this.broadcaster)
+  }
+
+  publish(room: string, message: unknown): number | Promise<number> {
+    return this.broadcaster.publish(room, message)
+  }
+
+  count(room: string): number | Promise<number> {
+    return this.broadcaster.count(room)
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('expected websocket upgrade', { status: 426 })
+    }
+    const { pathname } = new URL(request.url)
+    const name = pathname.startsWith(SOCKET_PREFIX)
+      ? pathname.slice(SOCKET_PREFIX.length)
+      : undefined
+    if (!name || !websocketDefinition(name)) {
+      return new Response('unknown websocket', { status: 404 })
+    }
+    const { 0: client, 1: server } = new WebSocketPair()
+    this.ctx.acceptWebSocket(server)
+    this.write(server, { id: crypto.randomUUID(), name, rooms: [] })
+    await this.sessionOf(server)?.open()
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.sessionOf(ws)?.message(message)
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    await this.release(ws)
+    try {
+      ws.close(code, reason)
+    } catch {}
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.release(ws)
+    try {
+      ws.close(1011, 'websocket error')
+    } catch {}
+  }
+
+  private read(ws: WebSocket): Attachment | undefined {
+    const parsed = attachmentSchema.safeParse(ws.deserializeAttachment())
+    return parsed.success ? parsed.data : undefined
+  }
+
+  private write(ws: WebSocket, attachment: Attachment) {
+    try {
+      ws.serializeAttachment(attachment)
+    } catch {
+      throw new FrameError('too_many_rooms', 'too many rooms for one connection')
+    }
+  }
+
+  private restore(ws: WebSocket): SocketSession<unknown> | undefined {
+    const existing = this.sessions.get(ws)
+    if (existing) return existing
+    const attachment = this.read(ws)
+    const definition = attachment && websocketDefinition(attachment.name)
+    if (!attachment || !definition) return undefined
+    const session = createSocketSession(definition, ws, { env: this.handlerEnv }, attachment.id)
+    this.sessions.set(ws, session)
+    this.sockets.set(session.socket, ws)
+    return session
+  }
+
+  private sessionOf(ws: WebSocket): SocketSession<unknown> | undefined {
+    const session = this.restore(ws)
+    if (!session) ws.close(1011, 'unknown websocket')
+    return session
+  }
+
+  private async release(ws: WebSocket) {
+    const session = this.restore(ws)
+    this.sessions.delete(ws)
+    await session?.close()
+  }
+
+  private roomsOf(subscriber: object) {
+    const ws = this.sockets.get(subscriber)
+    const attachment = ws && this.read(ws)
+    return ws && attachment ? { ws, attachment } : undefined
+  }
+
+  private createBroadcaster(): Broadcaster {
+    const change = (subscriber: object, update: (rooms: string[]) => string[]) => {
+      const found = this.roomsOf(subscriber)
+      if (!found) return
+      this.write(found.ws, { ...found.attachment, rooms: update(found.attachment.rooms) })
+    }
+    const members = (room: string) =>
+      this.ctx.getWebSockets().filter((ws) => this.read(ws)?.rooms.includes(room))
+    return {
+      join: (room, subscriber) =>
+        change(subscriber, (rooms) => (rooms.includes(room) ? rooms : [...rooms, room])),
+      leave: (room, subscriber) => change(subscriber, (rooms) => rooms.filter((r) => r !== room)),
+      leaveAll: (subscriber) => {
+        try {
+          change(subscriber, () => [])
+        } catch {}
+      },
+      publish: (room, message) => {
+        const data = JSON.stringify(message)
+        let delivered = 0
+        for (const ws of members(room)) {
+          try {
+            ws.send(data)
+            delivered++
+          } catch {}
+        }
+        return delivered
+      },
+      count: (room) => members(room).length,
+    }
+  }
+}
+`
+
 export const websocketClientFile = (runtime: Manifest['runtime']) =>
   runtime === 'node'
     ? `import { upgradeWebSocket } from '@hono/node-server'
@@ -400,20 +665,39 @@ export function getBroadcaster<Out = unknown>(_env: object = {}): Broadcaster<Ou
 }
 `
 
-export const websocketRegistryFile = (sockets: WebsocketEntry[]) => {
+export const websocketRegistryFile = (sockets: WebsocketEntry[], durable = false) => {
   const names = [...new Set(sockets.map((socket) => socket.name))].sort(byBiomeOrder)
   const imports = [
     "import type { Hono } from 'hono'",
+    ...(durable ? ["import type { z } from 'zod'"] : []),
     "import type { AppEnv } from './env'",
-    ...names.map(
-      (name) => `import { ${websocketNames(name).socket} } from './websockets/${name}.ws'`,
-    ),
+    ...(durable ? ["import type { SocketDefinition } from './shared/ports/websocket.port'"] : []),
+    ...names.map((name) => {
+      const { socket, definition } = websocketNames(name)
+      return `import { ${durable ? `${socket}, ${definition}` : socket} } from './websockets/${name}.ws'`
+    }),
   ]
+  const definitions = durable
+    ? `
+export function websocketDefinition(
+  ${names.length > 0 ? 'name' : '_name'}: string,
+): SocketDefinition<z.ZodType, unknown> | undefined {
+${
+  names.length > 0
+    ? `  switch (name) {
+${names.map((name) => `    case '${name}':\n      return ${websocketNames(name).definition}\n`).join('')}    default:
+      return undefined
+  }`
+    : '  return undefined'
+}
+}
+`
+    : ''
   const routes = names.map(
     (name) => `  app.get('${websocketRoute(name)}', ${websocketNames(name).socket})\n`,
   )
   return `${imports.join('\n')}
-
+${definitions}
 export function mountWebSockets<T extends Hono<AppEnv>>(app: T): T {
 ${routes.join('')}  return app
 }
@@ -476,19 +760,21 @@ export const ${socket} = defineSocket(${definition})
 `
 }
 
-export const websocketTestFile = (name: string) => {
+export const websocketTestFile = (name: string, durable = false) => {
   const { definition } = websocketNames(name)
+  const context = durable ? '{ env }' : '{ env: {} }'
+  const env = durable ? 'env' : '{}'
   return `import { describe, expect, it } from 'vitest'
-import { getBroadcaster } from '../shared/websocket/client'
+${durable ? "import { createMemoryBroadcaster } from '../shared/adapters/memory-broadcaster.adapter'\n" : ''}import { getBroadcaster${durable ? ', registerLocalBroadcaster' : ''} } from '../shared/websocket/client'
 import { createSocketSession } from '../shared/websocket/session'
 import { ${definition} } from './${name}.ws'
-
+${durable ? '\nconst env = {}\nregisterLocalBroadcaster(env, createMemoryBroadcaster())\n' : ''}
 const connect = () => {
   const sent: unknown[] = []
   const session = createSocketSession(
     ${definition},
     { send: (data) => void sent.push(JSON.parse(data)), close: () => {} },
-    { env: {} },
+    ${context},
   )
   const send = (frame: unknown) => session.message(JSON.stringify(frame))
   return { session, sent, send }
@@ -544,7 +830,7 @@ describe('${name} websocket', () => {
     const client = connect()
     await client.send({ type: 'join', room })
 
-    getBroadcaster({}).publish(room, { type: 'message', room, data: 'from-app' })
+    getBroadcaster(${env}).publish(room, { type: 'message', room, data: 'from-app' })
 
     expect(client.sent).toContainEqual({ type: 'message', room, data: 'from-app' })
   })
@@ -552,23 +838,35 @@ describe('${name} websocket', () => {
 `
 }
 
-export const websocketFiles = (name: string): Record<string, string> => ({
+export const websocketFiles = (name: string, durable = false): Record<string, string> => ({
   [websocketFilePath(name)]: websocketFile(name),
-  [websocketTestFilePath(name)]: websocketTestFile(name),
+  [websocketTestFilePath(name)]: websocketTestFile(name, durable),
 })
 
-export const websocketCapabilityFiles = (manifest: Manifest): Record<string, string> => ({
-  [WEBSOCKET_PORT_PATH]: websocketPort(),
-  [WEBSOCKET_ADAPTER_PATH]: memoryBroadcasterAdapter(),
-  [WEBSOCKET_ADAPTER_TEST_PATH]: memoryBroadcasterTestFile(),
-  [WEBSOCKET_CLIENT_PATH]: websocketClientFile(manifest.runtime),
-  [WEBSOCKET_SESSION_PATH]: websocketSessionFile(),
-  [WEBSOCKET_SESSION_TEST_PATH]: websocketSessionTestFile(),
-  [WEBSOCKET_SOCKET_PATH]: websocketSocketFile(),
-  [WEBSOCKET_REGISTRY_PATH]: websocketRegistryFile(websocketsOf(manifest)),
-})
+export const websocketCapabilityFiles = (manifest: Manifest): Record<string, string> => {
+  const durable = isDurableObjects(manifest)
+  return {
+    [WEBSOCKET_PORT_PATH]: websocketPort(durable),
+    [WEBSOCKET_ADAPTER_PATH]: memoryBroadcasterAdapter(),
+    [WEBSOCKET_ADAPTER_TEST_PATH]: memoryBroadcasterTestFile(),
+    [WEBSOCKET_CLIENT_PATH]: durable ? durableClientFile() : websocketClientFile(manifest.runtime),
+    [WEBSOCKET_SESSION_PATH]: websocketSessionFile(durable),
+    [WEBSOCKET_SESSION_TEST_PATH]: websocketSessionTestFile(),
+    [WEBSOCKET_SOCKET_PATH]: durable ? durableSocketFile() : websocketSocketFile(),
+    [WEBSOCKET_REGISTRY_PATH]: websocketRegistryFile(websocketsOf(manifest), durable),
+    ...(durable ? { [WEBSOCKET_ROOM_PATH]: durableRoomFile() } : {}),
+  }
+}
 
-export const websocketHints = (_packageManager: string, manifest: Manifest) => [
+export const durableObjectsHints = () => [
+  `wrangler.jsonc: REQUIRED, add "durable_objects": { "bindings": [{ "name": "${WEBSOCKET_BINDING}", "class_name": "${WEBSOCKET_ROOM_CLASS}" }] } and append { "tag": "<next tag>", "new_sqlite_classes": ["${WEBSOCKET_ROOM_CLASS}"] } to "migrations" (create the array with tag "v1" if you have none), then run cf-typegen. The CLI does not edit wrangler.jsonc and without both the Worker fails to deploy or start`,
+  `websocket: one Durable Object (${WEBSOCKET_ROOM_CLASS}, Hibernation API) holds every connection and room, so rooms are shared across isolates and the object can sleep between messages. All connections of the app live in that single instance, which is a throughput ceiling (one object serves at most roughly a thousand requests per second). Socket handlers run inside it; routes, jobs and listeners reach it through getBroadcaster(env), where publish and count return a Promise and join, leave and leaveAll only work inside handlers. A connection can join only as many rooms as fit in its ~2 KiB serialized attachment (about a dozen long names); a join past that answers a too_many_rooms error frame. Add a socket with: kivo g websocket <name> (served at /ws/<name>)`,
+]
+
+export const websocketHints = (_packageManager: string, manifest: Manifest) =>
+  isDurableObjects(manifest) ? durableObjectsHints() : websocketHonoHints(manifest)
+
+const websocketHonoHints = (manifest: Manifest) => [
   'websocket: rooms live in memory per process (Node) or per isolate (Workers), they are not shared across instances. Add a socket with: kivo g websocket <name> (served at /ws/<name>)',
   ...(manifest.runtime === 'cloudflare-workers'
     ? [

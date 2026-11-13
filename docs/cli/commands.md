@@ -296,7 +296,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
 | `ai` | `anthropic`, `workers-ai` | workers, node (`workers-ai`: workers only) | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK or the Workers AI `AI` binding. See below. |
-| `websocket` | `hono` | workers, node | Zod-validated typed frames, rooms through `getBroadcaster(env)`, `g websocket <name>` for routes. Rooms are in memory per process or isolate. See below. |
+| `websocket` | `hono`, `durable-objects` | workers, node (`durable-objects`: workers only) | Zod-validated typed frames, rooms through `getBroadcaster(env)`, `g websocket <name>` for routes. `hono` keeps rooms in memory per process or isolate, `durable-objects` shares them across isolates. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -715,7 +715,7 @@ The CLI never edits `wrangler.jsonc`. Add it yourself (printed as a REQUIRED hin
 
 On Node, `add` wires `src/index.ts` (when still the starter) to pass `websocket: { server: websocketServer }` to `serve()`. An edited entry is left alone and a warning prints the one line to add. It installs `ws` and `@types/ws` (the hint prints them) and needs no other package: `@hono/node-server` 2.x already ships the upgrade support.
 
-Publish from any app code (a route, a job, a listener) with `getBroadcaster<ChatServerMessage>(env).publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })`. It returns how many subscribers it reached. A client leaves every room when its socket closes.
+Publish from any app code (a route, a job, a listener) with `getBroadcaster<ChatServerMessage>(env).publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })`. It returns how many subscribers it reached (a Promise of it with `durable-objects`). A client leaves every room when its socket closes.
 
 Example, a chat room:
 
@@ -727,7 +727,28 @@ ws.onmessage = (event) => console.log(JSON.parse(event.data))
 ws.send(JSON.stringify({ type: 'publish', room: 'lobby', data: 'hello' }))
 ```
 
-Rooms live in memory per process on Node and per isolate on Workers, they are never shared between instances. On Node every client of one process reaches every other. On Workers a connection runs in its own request context and workerd refuses to write to a socket owned by another one ("Cannot perform I/O on behalf of a different request"), so with the `hono` provider a publish reaches only the publisher's own socket. Use it for per-connection protocols there, and a Durable Object based provider (planned) to share rooms. A middleware that rewrites response headers after the handler can also break the upgrade on Workers.
+Rooms live in memory per process on Node and per isolate on Workers, they are never shared between instances. On Node every client of one process reaches every other. On Workers a connection runs in its own request context and workerd refuses to write to a socket owned by another one ("Cannot perform I/O on behalf of a different request"), so with the `hono` provider a publish reaches only the publisher's own socket. Use it for per-connection protocols there, and the `durable-objects` provider to share rooms. A middleware that rewrites response headers after the handler can also break the upgrade on Workers.
+
+#### websocket --provider durable-objects
+
+`kivo add websocket --provider durable-objects` (workers only) shares rooms across isolates through one Durable Object that uses the WebSocket Hibernation API. It generates the same port, session, registry and `getBroadcaster(env)` as `hono`, so your `g websocket` files and call sites stay as they are, plus:
+
+- `src/shared/websocket/room.ts`: the `WebSocketRooms` Durable Object. Every `/ws/<name>` connection lives in it, the handlers run inside it, and each connection keeps its id and rooms in its WebSocket attachment, so the object can sleep between messages and wake with rooms intact.
+- `socket.ts`: `defineSocket(definition)` now returns a route handler that forwards the upgrade request to the object (426 without an `Upgrade: websocket` header). The object finds your handler through `websocketDefinition(name)` in `src/websockets.generated.ts`.
+- The managed `src/handlers.generated.ts` re-exports `WebSocketRooms` and `src/index.ts` re-exports the handlers module, because Workers only see Durable Object classes exported from the entry.
+
+The CLI never edits `wrangler.jsonc`, so a REQUIRED hint prints what to add. Without it the Worker does not start:
+
+```jsonc
+"durable_objects": { "bindings": [{ "name": "WEBSOCKET_ROOMS", "class_name": "WebSocketRooms" }] },
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WebSocketRooms"] }]
+```
+
+Use the next tag when you already have migrations, then run `cf-typegen`. The binding name is fixed.
+
+Outside a socket handler (a route, a job, a listener) `getBroadcaster<ChatServerMessage>(env)` reaches the object over RPC. `publish` and `count` return a Promise, so `await` them (the port types them as `number | Promise<number>` for both providers). `join`, `leave` and `leaveAll` only work inside handlers and throw elsewhere.
+
+Limits: one object instance holds every connection and room of the app, so it is a throughput ceiling (a single Durable Object serves on the order of a thousand requests per second). A connection's rooms must fit in its ~2 KiB serialized attachment (about a dozen long room names). A join past that answers an error frame with code `too_many_rooms` and the connection stays open. Swapping providers keeps handlers and call sites, and re-renders the unedited `*.ws.test.ts` files for the new provider through the plan. An edited one is kept and a hint says so, because a test written for the other provider's rooms will not pass. `set runtime node` warns and suggests `hono`.
 
 ### Production readiness stack
 

@@ -4,6 +4,7 @@ import type { Manifest } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { toPascalCase } from './render.js'
 import {
+  isDurableObjects,
   MAX_WEBSOCKET_NAME,
   WEBSOCKET_REGISTRY_PATH,
   websocketFilePath,
@@ -53,7 +54,9 @@ export async function generateWebsocket(
     io,
     [],
     (current) =>
-      websocketsOf(current).some((socket) => socket.name === name) ? websocketFiles(name) : {},
+      websocketsOf(current).some((socket) => socket.name === name)
+        ? websocketFiles(name, isDurableObjects(current))
+        : {},
   )
   return {
     changes,
