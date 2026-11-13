@@ -267,6 +267,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
+| `ai` | `anthropic` | workers, node | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
 | `mail` | `smtp` | node | Requires `config`. Same `Mailer` port, `nodemailer` adapter reading `SMTP_URL`. See below. |
@@ -561,6 +562,51 @@ Logger correlation (installed together with `logger`, in any order):
 - Installing either side renders the same files in any order: the logger adapter reads `traceFields()` from the managed `src/shared/telemetry/log-context.ts` (+ `log-context.test.ts`) and `src/shared/telemetry/tracing.ts` keeps the request span in an `AsyncLocalStorage`. Without `telemetry` the adapter has no OpenTelemetry code. Swapping `console` and `pino` keeps the correlation.
 - The `request` line logged by `requestLogger` is inside the request span, so it has the ids too. This relies on the telemetry middleware wrapping the logger middleware, which `MIDDLEWARE_ORDER` guarantees (telemetry first). `trace_id` and `span_id` win over fields of the same name passed to the logger.
 - Workers need the same `nodejs_als` (or `nodejs_compat`) compatibility flag as Async work above, and the same hint is printed.
+
+### ai
+
+`kivo add ai --provider anthropic` (both runtimes, needs `config`) adds the `LanguageModel` port over the official Anthropic TypeScript SDK (`@anthropic-ai/sdk`, pinned; it runs on Workers through `fetch`). Managed files:
+
+- `src/shared/ports/language-model.port.ts`: `LanguageModel` (`generateText`, `generateObject(schema, request)`, `streamText`), the request and result types, and `AiError`.
+- `src/shared/adapters/anthropic-language-model.adapter.ts` (+ `.test.ts`): `createLanguageModel(env, { fetch? })`.
+- `src/shared/ai/client.ts`: `getLanguageModel(env)`, memoized per env like `getMailer`. Import it, not the adapter.
+- `src/shared/ai/sse.ts`: `streamTextSse(c, (signal) => model.streamText({ ...request, signal }))` answers a Hono context with Server-Sent Events and aborts the upstream call when the client disconnects.
+- `src/shared/ai/fake-model.ts`: `createFakeLanguageModel({ text?, object?, deltas?, error? })` returns `{ model, calls }` so use cases are tested without network.
+
+Config keys (added to `src/config.ts`):
+
+| Env var | Config key | Notes |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | `aiApiKey` | Secret. Required with `APP_ENV=production`. Outside production a missing key builds the model, and every call fails with `AiError` `auth`. |
+| `ANTHROPIC_BASE_URL` | `aiBaseUrl` | Optional URL override (a gateway, or a fake endpoint in tests). |
+| `AI_MODEL` | `aiModel` | Default `claude-opus-5-5` (latest GA Claude at implementation time). A request can override it with `model`. |
+| `AI_TIMEOUT_MS` | `aiTimeoutMs` | Default `120000`. For `streamText` it is also the idle limit between events: a stream that stops sending fails with `timeout`. |
+| `AI_MAX_TOKENS` | `aiMaxTokens` | Default `16000`. A request can override it with `maxTokens`. |
+
+Example, a streaming chat endpoint and a structured extraction:
+
+```ts
+app.post('/chat', async (c) => {
+  const { message } = await c.req.json()
+  const model = getLanguageModel(c.env)
+  return streamTextSse(c, (signal) =>
+    model.streamText({ messages: [{ role: 'user', content: message }], signal }),
+  )
+})
+
+const { object } = await getLanguageModel(env).generateObject(
+  z.object({ title: z.string(), tags: z.array(z.string()) }),
+  { system: 'Extract the title and tags.', messages: [{ role: 'user', content: text }] },
+)
+```
+
+- `generateObject` sends the Zod schema as a JSON Schema structured output (converted with the SDK's `zodOutputFormat`, which adapts it to the keywords the API accepts), then validates the reply with the schema. A reply that is not JSON, fails the schema, or stops on `max_tokens` or a refusal throws `invalid_output`.
+- SSE events: `text` with `{"delta": "..."}`, then `done`. A failure after the stream started is sent as an `error` event with `{"code": "<AiErrorCode>"}`, because the status line is already sent.
+- `AiError.code`: `auth` (401, 403, or a missing key), `rate_limited` (429, `retryAfter` set when the provider sends it), `overloaded` (529), `invalid_output`, `timeout`, `aborted` (the request `signal` fired), `provider` (anything else, including a stream that ends before the provider's final event). `status` carries the HTTP status when there was one.
+- The SDK's own retries are off (`maxRetries: 0`): `429` and `529` surface immediately as `AiError`, so retry policy stays in your code.
+- `streamText` yields text only, so a `max_tokens` cutoff of a stream is not reported; use `generateText` when you need `finishReason`.
+- Tools and function calling, embeddings and extended thinking controls are not exposed by the port.
+- Tests: the generated adapter test uses an injected `fetch`. To test against a fake HTTP endpoint set `ANTHROPIC_BASE_URL` to its URL.
 
 ### Production readiness stack
 

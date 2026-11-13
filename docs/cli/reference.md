@@ -153,6 +153,7 @@ kivo add scheduler --provider native
 kivo add resilience --provider native
 kivo add http --provider fetch          # needs config, retries + breaker with resilience
 kivo add telemetry --provider otel      # needs config
+kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
 ```
 
 ```text
@@ -214,7 +215,8 @@ demo/
 │       │   ├── event-bus.port.ts          kivo add events
 │       │   ├── queue.port.ts              kivo add queue
 │       │   ├── storage.port.ts            kivo add storage
-│       │   └── http.port.ts               kivo add http
+│       │   ├── http.port.ts               kivo add http
+│       │   └── language-model.port.ts     kivo add ai
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node), adds trace_id and span_id with telemetry
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
@@ -223,6 +225,7 @@ demo/
 │       │   ├── cloudflare-queue.adapter.ts (+ .test.ts) kivo add queue --provider cloudflare-queues
 │       │   ├── memory-rate-limit.adapter.ts
 │       │   ├── fetch-http.adapter.ts      (+ .test.ts) kivo add http
+│       │   ├── anthropic-language-model.adapter.ts (+ .test.ts) kivo add ai
 │       │   ├── otel-telemetry.adapter.ts  (+ .test.ts) kivo add telemetry
 │       │   └── s3-storage.adapter.ts      (+ .test.ts) kivo add storage (r2-storage.adapter.ts with --provider r2-binding, fs-storage.adapter.ts with --provider fs)
 │       ├── cache/
@@ -242,6 +245,10 @@ demo/
 │       │   └── retry.ts, timeout.ts, circuit-breaker.ts, errors.ts, index.ts (+ resilience.test.ts)  kivo add resilience
 │       ├── http/
 │       │   └── client.ts                  getHttpClient(env, name?), kivo add http, g http-client
+│       ├── ai/
+│       │   ├── client.ts                  getLanguageModel(env), kivo add ai
+│       │   ├── sse.ts                     streamTextSse(c, deltas)
+│       │   └── fake-model.ts              createFakeLanguageModel()
 │       ├── telemetry/
 │       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
 │       │   ├── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler, events or http

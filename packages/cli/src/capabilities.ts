@@ -1,4 +1,22 @@
 import {
+  AI_CLIENT_PATH,
+  AI_FAKE_PATH,
+  AI_PORT_PATH,
+  AI_SSE_PATH,
+  ANTHROPIC_AI_ADAPTER_PATH,
+  ANTHROPIC_AI_TEST_PATH,
+  aiClientFile,
+  aiConfigMapping,
+  aiConfigRefine,
+  aiConfigSchema,
+  aiFakeFile,
+  aiPort,
+  aiProviderHints,
+  aiSseFile,
+  anthropicAdapter,
+  anthropicTestFile,
+} from './ai-templates.js'
+import {
   AUTH_USER_PATH,
   authUserFile,
   CLERK_AUTH_PATH,
@@ -375,6 +393,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: telemetryConfigSchema(),
       mapping: telemetryConfigMapping(),
       refine: telemetryConfigRefine(),
+    },
+    installed.ai?.provider === 'anthropic' && {
+      schema: aiConfigSchema(),
+      mapping: aiConfigMapping(),
+      refine: aiConfigRefine(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -957,6 +980,24 @@ export const capabilities: CapabilityRegistry = {
                 },
               ]
             : [],
+      },
+    },
+  },
+  ai: {
+    providers: {
+      anthropic: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [`@anthropic-ai/sdk@${versions.anthropicSdk}`, `zod@${versions.zod}`],
+        hints: aiProviderHints,
+        requires: { capabilities: ['config'] },
+        files: (manifest) => ({
+          [AI_PORT_PATH]: aiPort(),
+          [ANTHROPIC_AI_ADAPTER_PATH]: anthropicAdapter(manifest),
+          [ANTHROPIC_AI_TEST_PATH]: anthropicTestFile(),
+          [AI_CLIENT_PATH]: aiClientFile(manifest.runtime),
+          [AI_SSE_PATH]: aiSseFile(),
+          [AI_FAKE_PATH]: aiFakeFile(),
+        }),
       },
     },
   },
