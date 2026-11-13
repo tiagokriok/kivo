@@ -302,7 +302,7 @@ describe('retry', () => {
       retry(
         async () => {
           calls += 1
-          throw new Error('attempt ' + calls)
+          throw new Error(\`attempt \${calls}\`)
         },
         { ...clock, maxAttempts: 3 },
       ),

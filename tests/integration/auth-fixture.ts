@@ -65,7 +65,7 @@ beforeAll(async () => {
 
 const token = async (key = trusted.privateKey, offset = 300, azp = 'https://app.example.com') => {
   const now = Math.floor(Date.now() / 1000)
-  const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'ins_test' })
+  const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'ins_test', cat: 'cl_B7d4PD111AAA' })
   const claims = encode({
     sub: 'user_123',
     sid: 'sess_123',
