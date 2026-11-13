@@ -51,6 +51,7 @@ const manifestFor = (runtime: Runtime, provider: string, traced: boolean): Manif
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

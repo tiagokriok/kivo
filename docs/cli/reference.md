@@ -79,6 +79,7 @@ Optional top-level keys, omitted when empty:
 - `jobs`, `schedules`, `listeners`: generated jobs (`name`), scheduled tasks (`name`, `cron`) and event listeners (`name`, `event`). Empty by default, v0.3 manifests parse without them.
 - `httpClients`: named http clients from `g http-client` (`name`, `baseUrl`). Optional, absent until the first one.
 - `websockets`: sockets from `g websocket` (`name`). Optional, absent until the first one.
+- `mcpTools`: MCP tools from `g mcp-tool` (`name`). Optional, absent until the first one.
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -130,6 +131,7 @@ kivo g job send-welcome                 # needs queue
 kivo g schedule cleanup --cron "0 * * * *"  # needs scheduler
 kivo g http-client github --base-url https://api.github.com  # needs http
 kivo g websocket chat                   # needs websocket
+kivo g mcp-tool lookup-order            # needs mcp
 kivo add config --provider zod
 kivo add cors --provider hono
 kivo add logger --provider console
@@ -157,6 +159,7 @@ kivo add http --provider fetch          # needs config, retries + breaker with r
 kivo add telemetry --provider otel      # needs config
 kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
 kivo add websocket --provider hono
+kivo add mcp --provider hono            # needs config
 ```
 
 ```text
@@ -209,6 +212,10 @@ demo/
 │   ├── listeners/                         g listener
 │   │   ├── user-created.listener.ts
 │   │   └── user-created.listener.test.ts
+│   ├── mcp.generated.ts                   kivo add mcp, g mcp-tool
+│   ├── mcp/                               g mcp-tool
+│   │   ├── lookup-order.tool.ts
+│   │   └── lookup-order.tool.test.ts
 │   └── shared/                            kivo add
 │       ├── ports/
 │       │   ├── cache.port.ts
@@ -220,6 +227,7 @@ demo/
 │       │   ├── storage.port.ts            kivo add storage
 │       │   ├── http.port.ts               kivo add http
 │       │   └── language-model.port.ts     kivo add ai
+│       │   └── mcp.port.ts                kivo add mcp
 │       ├── adapters/
 │       │   ├── console-logger.adapter.ts  pino-logger.adapter.ts with --provider pino (node), adds trace_id and span_id with telemetry
 │       │   ├── memory-cache.adapter.ts    (+ .test.ts)
@@ -254,6 +262,8 @@ demo/
 │       │   └── fake-model.ts              createFakeLanguageModel()
 │       ├── websocket/
 │       │   └── client.ts, session.ts, socket.ts (+ session.test.ts)  getBroadcaster(env), kivo add websocket
+│       ├── mcp/
+│       │   └── server.ts                  handleMcpRequest (+ server.test.ts), kivo add mcp
 │       ├── telemetry/
 │       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
 │       │   ├── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler, events or http
@@ -262,6 +272,7 @@ demo/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts
 │           ├── rate-limit.middleware.ts
+│           ├── mcp.middleware.ts          kivo add mcp
 │           └── telemetry.middleware.ts    kivo add telemetry
 ├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types
 ├── wrangler.jsonc                         Workers only

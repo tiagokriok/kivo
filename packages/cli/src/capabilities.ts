@@ -153,6 +153,7 @@ import {
   resendMailTestFile,
 } from './mail-templates.js'
 import type { Manifest } from './manifest.js'
+import { mcpConfigMapping, mcpConfigSchema, mcpFiles, mcpProviderHints } from './mcp-templates.js'
 import { hasProtectedResource, OPENAPI_PATH, openApiFile } from './openapi-templates.js'
 import {
   PRISMA_CONFIG_PATH,
@@ -401,6 +402,10 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: aiConfigSchema(),
       mapping: aiConfigMapping(),
       refine: aiConfigRefine(),
+    },
+    installed.mcp?.provider === 'hono' && {
+      schema: mcpConfigSchema(),
+      mapping: mcpConfigMapping(),
     },
   ].filter((contribution): contribution is ConfigContribution => Boolean(contribution))
 }
@@ -1020,9 +1025,35 @@ export const capabilities: CapabilityRegistry = {
       },
     },
   },
+  mcp: {
+    providers: {
+      hono: {
+        runtimes: ['cloudflare-workers', 'node'],
+        dependencies: [
+          `@modelcontextprotocol/sdk@${versions.modelContextProtocolSdk}`,
+          `zod@${versions.zod}`,
+        ],
+        hints: mcpProviderHints,
+        requires: { capabilities: ['config'] },
+        middleware: {
+          imports: ["import { mcpMiddleware } from './shared/middleware/mcp.middleware'"],
+          call: 'mcpMiddleware',
+        },
+        files: mcpFiles,
+      },
+    },
+  },
 }
 
-export const MIDDLEWARE_ORDER = ['telemetry', 'logger', 'cors', 'auth', 'rate-limit', 'websocket']
+export const MIDDLEWARE_ORDER = [
+  'telemetry',
+  'logger',
+  'cors',
+  'auth',
+  'rate-limit',
+  'websocket',
+  'mcp',
+]
 
 const importPath = (line: string) => /from '([^']+)'/.exec(line)?.[1] ?? line
 

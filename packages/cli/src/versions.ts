@@ -39,6 +39,7 @@ export const versions = {
   anthropicSdk: '1.3.0',
   ws: '8.22.0',
   typesWs: '8.18.2',
+  modelContextProtocolSdk: '1.32.2',
 } as const
 
 export const compatibilityDate = '2026-11-01'

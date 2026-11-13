@@ -139,6 +139,20 @@ Needs the `websocket` capability (`kivo add websocket --provider hono`), otherwi
 
 The socket is recorded in the manifest as `websockets: [{ name }]`. Rerunning is a no-op and keeps your edited files. `set runtime` and provider changes re-render the managed files from the manifest.
 
+## generate mcp-tool
+
+```bash
+kivo g mcp-tool lookup-order
+```
+
+Needs the `mcp` capability (`kivo add mcp --provider hono`), otherwise exits `2` with that hint. The name is lowercase letters, digits and `-`, starting with a letter, at most 32 characters, and becomes the MCP tool name. Two names that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
+
+- `src/mcp/lookup-order.tool.ts`: a Zod input schema (`lookupOrderInputSchema`) and `lookupOrderTool` (`description`, `input`, `handler`), for you to replace. The same schema is the MCP input schema, so it is declared once. The handler receives the parsed input and returns any JSON-serializable value. Throw `McpToolError` to give the agent a message, any other error answers `tool failed`.
+- `src/mcp/lookup-order.tool.test.ts`: checks the schema, the handler and a call through the MCP server in process.
+- Updates the managed `src/mcp.generated.ts` (the `mcpTools` registry).
+
+The tool is recorded in the manifest as `mcpTools: [{ name }]`. Rerunning is a no-op and keeps your edited tool file.
+
 ## generate resource
 
 ```bash
@@ -290,6 +304,41 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `storage` | `r2-binding` | workers | Requires `config`. Same `Storage` port over a Cloudflare R2 binding, no access keys. `signedUrl` is unsupported. See below. |
 | `storage` | `fs` | node | Requires `config`. Same `Storage` port over a local directory (`STORAGE_DIR`), safe against path traversal. `signedUrl` is unsupported. See below. |
 | `http` | `fetch` | workers, node | Requires `config`. Typed `HttpClient` port over `fetch`: JSON in and out, optional Zod response schema, default timeout, typed `HttpError`. Works without `resilience`, and gains retries and a circuit breaker per client when it is installed (either order). See below. |
+| `mcp` | `hono` | workers, node | Requires `config`. MCP server over stateless Streamable HTTP at `MCP_PATH`, `kivo g mcp-tool <name>` registers tools with a Zod input schema. See below. |
+
+### mcp
+
+`kivo add mcp --provider hono` (both runtimes, needs `config`) makes the app an MCP server over stateless Streamable HTTP. It adds `@modelcontextprotocol/sdk` (pinned), using its Web Standard transport, so the same code serves Node and Workers with no extra adapter. Managed files:
+
+- `src/shared/ports/mcp.port.ts`: `McpToolDefinition` (`description`, `input` Zod object, `handler`), `McpToolMap` and `McpToolError`.
+- `src/shared/mcp/server.ts`: `handleMcpRequest(request, tools, info)` builds a fresh `McpServer` and transport per request (stateless, JSON responses, no session id) and registers every tool with its Zod `input` as the MCP input schema. Invalid input is rejected by the SDK before the handler runs.
+- `src/shared/mcp/server.test.ts`: client round trips against the server (list, call, tool errors, no session).
+- `src/shared/middleware/mcp.middleware.ts`: answers requests whose path is `MCP_PATH` and passes everything else on. It is registered last in `src/middleware.generated.ts`.
+- `src/mcp.generated.ts`: the `mcpTools` registry, regenerated from the manifest by `kivo g mcp-tool`.
+
+| Env | Config key | Meaning |
+|---|---|---|
+| `MCP_PATH` | `mcpPath` | Endpoint path, default `/mcp`. Must start with `/` and not end with it. |
+| `MCP_SERVER_NAME` | `mcpServerName` | Server name sent on `initialize`, default `mcp-server`. |
+| `MCP_SERVER_VERSION` | `mcpServerVersion` | Server version, default `0.1.0`. |
+
+Example, a tool over a use case:
+
+```ts
+export const lookupOrderTool = {
+  description: 'Look an order up by id',
+  input: lookupOrderInputSchema,
+  async handler(input: LookupOrderInput) {
+    return makeLookupOrder(ordersPort).execute(input.id)
+  },
+} satisfies McpToolDefinition<typeof lookupOrderInputSchema>
+```
+
+Notes:
+
+- The endpoint is unauthenticated, so protect the path before exposing sensitive tools.
+- Stateless means no server-initiated messages, no sessions and no resumability. Any method other than `POST` answers `405` with `Allow: POST`, so clients do not wait on a stream.
+- Resources, prompts, stdio and OAuth are out of scope.
 
 ### mail
 

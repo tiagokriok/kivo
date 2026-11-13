@@ -35,6 +35,7 @@ const manifestFor = (jobs: string[] = [], provider = 'cloudflare-queues'): Manif
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

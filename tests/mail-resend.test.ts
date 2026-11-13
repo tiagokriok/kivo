@@ -121,6 +121,7 @@ describe('mail resend provider', () => {
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     }
     const files = renderManifestFiles(manifest)
     const targets: string[] = []

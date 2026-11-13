@@ -51,6 +51,7 @@ function manifestWith(
     listeners: [],
     httpClients: [],
     websockets: [],
+    mcpTools: [],
   }
   const resource = addResource(base, name, {
     entity,

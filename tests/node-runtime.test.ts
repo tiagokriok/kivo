@@ -26,6 +26,7 @@ const nodeManifest = {
   listeners: [] as never[],
   httpClients: [] as never[],
   websockets: [] as never[],
+  mcpTools: [] as never[],
 } as const
 
 async function create(extra: string[], options: { isTTY?: boolean; stdin?: Readable } = {}) {

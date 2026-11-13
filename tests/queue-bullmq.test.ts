@@ -45,6 +45,7 @@ const manifestFor = (
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

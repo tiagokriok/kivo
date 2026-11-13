@@ -35,6 +35,7 @@ const manifestFor = (runtime: Manifest['runtime'], resilience: boolean): Manifes
   listeners: [],
   httpClients: [],
   websockets: [],
+  mcpTools: [],
   files: {},
 })
 

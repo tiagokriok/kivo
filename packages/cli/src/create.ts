@@ -127,6 +127,7 @@ export async function createMain(
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     } satisfies Manifest
 
     try {

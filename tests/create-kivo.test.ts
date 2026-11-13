@@ -77,6 +77,7 @@ describe('create-kivo with defaults', () => {
       listeners: [],
       httpClients: [],
       websockets: [],
+      mcpTools: [],
     })
   })
 
