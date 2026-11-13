@@ -110,7 +110,11 @@ pnpm build       # tsc for both packages
 pnpm typecheck
 pnpm lint        # Biome
 pnpm test        # Vitest
+pnpm ci:fast     # install, build, typecheck, lint and unit tests (integration skipped)
+pnpm ci:local    # same plus the full integration suite against a Redis container (needs Docker)
 ```
+
+GitHub Actions is disabled, so run `pnpm ci:local` before merging. Both run at low CPU and IO priority with one Vitest worker; set `KIVO_CI_WORKERS` for more.
 
 Layout: `packages/cli` (`@tiagokriok/kivo`, binary `kivo`), `packages/create-kivo` (bootstrap and starter templates), `tests/` (unit, snapshot and integration tests).
 

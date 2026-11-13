@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "ci:local": "bash scripts/ci.sh",
+    "ci:fast": "bash scripts/ci.sh --fast"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
