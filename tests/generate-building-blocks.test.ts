@@ -235,7 +235,9 @@ export const missing = client.nope
     )
 
     const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')),
+      Object.entries(process.env).filter(
+        ([key]) => key === 'VITEST_MAX_WORKERS' || !key.startsWith('VITEST'),
+      ),
     )
     await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: root, env })
     await run('npm', ['run', 'typecheck'], { cwd: root, env })

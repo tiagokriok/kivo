@@ -13,7 +13,8 @@ const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379'
 const env = {
   ...Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !key.startsWith('VITEST') && !key.startsWith('NODE_ENV'),
+      ([key]) =>
+        (key === 'VITEST_MAX_WORKERS' || !key.startsWith('VITEST')) && !key.startsWith('NODE_ENV'),
     ),
   ),
   CI: '1',
