@@ -45,7 +45,7 @@ Commands:
   generate job <name>   (requires queue: kivo add queue --provider memory)
   generate schedule <name> --cron "<expr>"   (requires scheduler: kivo add scheduler --provider native)
   generate http-client <name> --base-url <url>   (requires http: kivo add http --provider fetch)
-  generate websocket <name>   (requires websocket: kivo add websocket --provider hono)
+  generate websocket <name> [--protected]   (requires websocket: kivo add websocket --provider hono; --protected requires auth)
   generate resource <name> [--entity <name>] [--validation <zod|none>] [--no-tests] [--crud] [--adapter <memory|db>] [--protected]
   generate mcp-tool <name>   (requires mcp: kivo add mcp --provider hono)
   remove module <name>     Delete a generated module (edited files need --force)
@@ -75,7 +75,8 @@ type Result = {
 }
 
 type Request =
-  | { kind: 'module' | 'controller' | 'listener' | 'job' | 'websocket' | 'mcp-tool'; name: string }
+  | { kind: 'module' | 'controller' | 'listener' | 'job' | 'mcp-tool'; name: string }
+  | { kind: 'websocket'; name: string; protected: boolean | undefined }
   | { kind: 'schedule'; name: string; cron: string | undefined }
   | { kind: 'http-client'; name: string; baseUrl: string | undefined }
   | { kind: 'resource'; name: string; input: ResourceInput }
@@ -212,16 +213,12 @@ async function runGenerator(
     throw new UsageError('--port is only valid for adapter')
   }
   if (kind !== 'resource') {
-    for (const flag of [
-      'entity',
-      'validation',
-      'no-tests',
-      'crud',
-      'adapter',
-      'protected',
-    ] as const) {
+    for (const flag of ['entity', 'validation', 'no-tests', 'crud', 'adapter'] as const) {
       if (values[flag] !== undefined) throw new UsageError(`--${flag} is only valid for resource`)
     }
+  }
+  if (kind !== 'resource' && kind !== 'websocket' && values.protected !== undefined) {
+    throw new UsageError('--protected is only valid for resource and websocket')
   }
   const request: Request =
     kind === 'resource'
@@ -239,7 +236,11 @@ async function runGenerator(
           },
         }
       : kind === 'websocket'
-        ? ({ kind, name: validateWebsocketName(name) } as const)
+        ? ({
+            kind,
+            name: validateWebsocketName(name),
+            protected: values.protected ? true : undefined,
+          } as const)
         : kind === 'job'
           ? ({ kind, name: validateName('job', name) } as const)
           : kind === 'mcp-tool'
@@ -394,7 +395,7 @@ async function plan(
     return generateHttpClient(root, manifest, request.name, request.baseUrl, options, io)
   }
   if (request.kind === 'websocket') {
-    return generateWebsocket(root, manifest, request.name, options, io)
+    return generateWebsocket(root, manifest, request.name, request.protected, options, io)
   }
   if (request.kind === 'mcp-tool') {
     return { changes: await generateMcpTool(root, manifest, request.name, options, io) }

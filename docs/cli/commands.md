@@ -129,6 +129,7 @@ The client is recorded in the manifest as `httpClients: [{ name, baseUrl }]`. Re
 
 ```bash
 kivo g websocket chat
+kivo g websocket account --protected
 ```
 
 Needs the `websocket` capability (`kivo add websocket --provider hono`), otherwise exits `2` with that hint. The name is lowercase letters, digits and `-`, starting with a letter, at most 20 characters. Two names that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
@@ -137,7 +138,9 @@ Needs the `websocket` capability (`kivo add websocket --provider hono`), otherwi
 - `src/websockets/chat.ws.test.ts`: drives the handler without a network (join, leave, publish, close, invalid frame, publish from app code).
 - Updates the managed `src/websockets.generated.ts`, which mounts every socket at `/ws/<name>` through `mountWebSockets(app)`, called from `src/middleware.generated.ts`. The upgrade request goes through the same middleware as any route (logger, cors, auth, rate-limit), so a middleware installed later applies to it.
 
-The socket is recorded in the manifest as `websockets: [{ name }]`. Rerunning is a no-op and keeps your edited files. `set runtime` and provider changes re-render the managed files from the manifest.
+The socket is recorded in the manifest as `websockets: [{ name }]`, or `{ name, protected: true }` with `--protected`. Rerunning is a no-op and keeps your edited files. `set runtime` and provider changes re-render the managed files from the manifest.
+
+`--protected` needs `auth` (otherwise exits `2` with `--protected requires auth. Run: kivo add auth`) and works with both providers. The registry mounts the route behind `requireAuth`, the same guard as protected routes, so an upgrade without a valid bearer is answered `401 {"error":"Unauthorized"}` before any socket exists. The handler is typed with `ProtectedSocketContext`, so `context.user` is a non-null `AuthUser` in `onOpen`, `onMessage` and `onClose`. `--protected` is sticky: rerunning `g websocket` without the flag keeps the socket protected, and there is no flag to unprotect it. Sockets without `--protected` stay open, and still receive `context.user` (possibly `undefined`) once `auth` is installed. Browsers cannot set an `Authorization` header on a WebSocket, so connect from a non-browser client or put your own session in front. With `durable-objects` the Worker authenticates, forwards the user to the Durable Object in an internal header it always overwrites, and the object keeps it in the connection's attachment, so `context.user` survives hibernation.
 
 ## generate mcp-tool
 
@@ -713,6 +716,8 @@ The CLI never edits `wrangler.jsonc`. Add it yourself (printed as a REQUIRED hin
 - `src/shared/websocket/session.ts` (+ test) and `socket.ts`: `defineSocket(definition)` validates every inbound text frame (JSON parse, then the Zod schema) and answers a bad one with a typed error frame, `{ type: 'error', code: 'invalid_json' | 'invalid_message' | 'internal_error', message, issues? }`, keeping the connection open. A throwing handler becomes an `internal_error` frame.
 - `src/websockets.generated.ts`: the registry `g websocket` extends.
 
+With `logger` installed, every connection logs `websocket connected` and `websocket disconnected`, and every frame answered with a typed error logs `websocket message rejected` with its `code`, as `warn`. Each line carries `socket` (the name, as in `/ws/<name>`) and `id` (the connection). The managed `src/shared/websocket/logger.ts` picks the installed logger (`console` or `pino`). Install order of `websocket`, `auth` and `logger` does not matter: the managed files are re-rendered from the manifest when either arrives. On Workers the `hono` provider never receives the runtime's open event, so `onOpen` and the connect log run on the first frame (or on close); `durable-objects` and Node run them at the upgrade.
+
 On Node, `add` wires `src/index.ts` (when still the starter) to pass `websocket: { server: websocketServer }` to `serve()`. An edited entry is left alone and a warning prints the one line to add. It installs `ws` and `@types/ws` (the hint prints them) and needs no other package: `@hono/node-server` 2.x already ships the upgrade support.
 
 Publish from any app code (a route, a job, a listener) with `getBroadcaster<ChatServerMessage>(env).publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })`. It returns how many subscribers it reached (a Promise of it with `durable-objects`). A client leaves every room when its socket closes.
@@ -748,7 +753,7 @@ Use the next tag when you already have migrations, then run `cf-typegen`. The bi
 
 Outside a socket handler (a route, a job, a listener) `getBroadcaster<ChatServerMessage>(env)` reaches the object over RPC. `publish` and `count` return a Promise, so `await` them (the port types them as `number | Promise<number>` for both providers). `join`, `leave` and `leaveAll` only work inside handlers and throw elsewhere.
 
-Limits: one object instance holds every connection and room of the app, so it is a throughput ceiling (a single Durable Object serves on the order of a thousand requests per second). A connection's rooms must fit in its ~2 KiB serialized attachment (about a dozen long room names). A join past that answers an error frame with code `too_many_rooms` and the connection stays open. Swapping providers keeps handlers and call sites, and re-renders the unedited `*.ws.test.ts` files for the new provider through the plan. An edited one is kept and a hint says so, because a test written for the other provider's rooms will not pass. `set runtime node` warns and suggests `hono`.
+Limits: one object instance holds every connection and room of the app, so it is a throughput ceiling (a single Durable Object serves on the order of a thousand requests per second). A connection's rooms must fit in its ~2 KiB serialized attachment (about a dozen long room names, fewer when `auth` is installed and the user has a long name or email, since the user is stored there too). A join past that answers an error frame with code `too_many_rooms` and the connection stays open. Swapping providers keeps handlers and call sites, and re-renders the unedited `*.ws.test.ts` files for the new provider through the plan. An edited one is kept and a hint says so, because a test written for the other provider's rooms will not pass. `set runtime node` warns and suggests `hono`.
 
 ### Production readiness stack
 
