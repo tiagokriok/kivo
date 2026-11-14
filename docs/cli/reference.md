@@ -271,7 +271,10 @@ demo/
 │       ├── telemetry/
 │       │   ├── client.ts                  getTelemetry(env), kivo add telemetry
 │       │   ├── tracing.ts                 (+ memory-exporter.ts, tracing.test.ts) with queue, scheduler, events or http
-│       │   └── http.ts                    (+ http.test.ts) with http
+│       │   ├── http.ts                    (+ http.test.ts) with http
+│       │   ├── websocket.ts               (+ websocket.test.ts) with websocket
+│       │   ├── ai.ts                      (+ ai.test.ts) with ai
+│       │   └── mcp.ts                     (+ mcp.test.ts) with mcp
 │       └── middleware/
 │           ├── cors.middleware.ts
 │           ├── logger.middleware.ts

@@ -1,4 +1,6 @@
 import type { Manifest } from './manifest.js'
+import { aiTracingHint, tracesAi } from './telemetry-ai-templates.js'
+import { tracingAsyncHints } from './telemetry-async-templates.js'
 
 export const AI_PORT_PATH = 'src/shared/ports/language-model.port.ts'
 export const ANTHROPIC_AI_ADAPTER_PATH = 'src/shared/adapters/anthropic-language-model.adapter.ts'
@@ -20,13 +22,33 @@ export const aiProviderHints = (_packageManager?: string, manifest?: Manifest) =
   'ai: AI_MODEL / AI_MAX_TOKENS defaults differ per provider; update or unset them if you swapped providers',
   'ai: test use cases with createFakeLanguageModel from src/shared/ai/fake-model, stream to clients with streamTextSse from src/shared/ai/sse',
   ...(manifest && hasResilience(manifest) ? [aiResilienceHint] : []),
+  ...(manifest && tracesAi(manifest) ? [aiTracingHint, ...tracingAsyncHints(manifest)] : []),
 ]
+
+export const modelStatement = (resilient: boolean, traced: boolean, provider: string) => {
+  const base = traced
+    ? `traceLanguageModel(createLanguageModel(env), {
+      provider: '${provider}',
+      model: getConfig(env).aiModel,
+      telemetry: () => getTelemetry(env),
+    })`
+    : 'createLanguageModel(env)'
+  if (!resilient) return `  const model = ${traced ? base.replace(/\n {2}/g, '\n') : base}`
+  return `  const model = withAiRetry(${traced ? `\n    ${base}` : base}${traced ? ',\n  ' : ''})`
+}
 
 export const aiClientFile = (
   runtime: Manifest['runtime'],
   resilient = false,
-) => `import { createLanguageModel } from '../adapters/anthropic-language-model.adapter'
+  traced = false,
+) => `${traced ? "import { getConfig } from '../../config'\n" : ''}import { createLanguageModel } from '../adapters/anthropic-language-model.adapter'
 import type { LanguageModel } from '../ports/language-model.port'${
+  traced
+    ? `
+import { traceLanguageModel } from '../telemetry/ai'
+import { getTelemetry } from '../telemetry/client'`
+    : ''
+}${
   resilient
     ? `
 import { withAiRetry } from './retry'`
@@ -40,7 +62,7 @@ export function getLanguageModel(${
 }): LanguageModel {
   const cached = models.get(env)
   if (cached) return cached
-  const model = ${resilient ? 'withAiRetry(createLanguageModel(env))' : 'createLanguageModel(env)'}
+${modelStatement(resilient, traced, 'anthropic')}
   models.set(env, model)
   return model
 }

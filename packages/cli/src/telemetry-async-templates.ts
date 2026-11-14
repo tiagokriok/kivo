@@ -14,7 +14,10 @@ export const tracesAsyncWork = (manifest: Manifest) =>
       manifest.capabilities.scheduler ||
       manifest.capabilities.events ||
       manifest.capabilities.http ||
-      manifest.capabilities.logger,
+      manifest.capabilities.logger ||
+      manifest.capabilities.websocket ||
+      manifest.capabilities.ai ||
+      manifest.capabilities.mcp,
   )
 
 export const ASYNC_LOCAL_STORAGE_HINT =

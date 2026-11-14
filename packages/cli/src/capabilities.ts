@@ -227,9 +227,11 @@ import {
   storageConfigSchema,
   storagePort,
 } from './storage-templates.js'
+import { aiTracingFiles, tracesAi } from './telemetry-ai-templates.js'
 import { isTraced, tracingAsyncHints, tracingFiles } from './telemetry-async-templates.js'
 import { httpTracingFiles, tracesHttp } from './telemetry-http-templates.js'
 import { loggerTraceFiles } from './telemetry-logger-templates.js'
+import { mcpTracingFiles } from './telemetry-mcp-templates.js'
 import {
   OTEL_TELEMETRY_ADAPTER_PATH,
   OTEL_TELEMETRY_TEST_PATH,
@@ -246,6 +248,7 @@ import {
   telemetryPort,
   telemetryProviderHints,
 } from './telemetry-templates.js'
+import { websocketTracingFiles } from './telemetry-websocket-templates.js'
 import { versions } from './versions.js'
 import {
   WEBSOCKET_ROOM_CLASS,
@@ -1004,6 +1007,9 @@ export const capabilities: CapabilityRegistry = {
           [ENV_PATH]: renderEnv(manifest),
           ...tracingFiles(manifest),
           ...httpTracingFiles(manifest),
+          ...websocketTracingFiles(manifest),
+          ...aiTracingFiles(manifest),
+          ...mcpTracingFiles(manifest),
         }),
         entryWrappers: (manifest) =>
           manifest.runtime === 'cloudflare-workers'
@@ -1028,7 +1034,11 @@ export const capabilities: CapabilityRegistry = {
           [AI_PORT_PATH]: aiPort(),
           [ANTHROPIC_AI_ADAPTER_PATH]: anthropicAdapter(manifest),
           [ANTHROPIC_AI_TEST_PATH]: anthropicTestFile(),
-          [AI_CLIENT_PATH]: aiClientFile(manifest.runtime, hasResilience(manifest)),
+          [AI_CLIENT_PATH]: aiClientFile(
+            manifest.runtime,
+            hasResilience(manifest),
+            tracesAi(manifest),
+          ),
           [AI_SSE_PATH]: aiSseFile(),
           [AI_FAKE_PATH]: aiFakeFile(),
           ...(hasResilience(manifest) ? { [AI_RETRY_PATH]: aiRetryFile() } : {}),
@@ -1044,7 +1054,7 @@ export const capabilities: CapabilityRegistry = {
           [AI_PORT_PATH]: aiPort(),
           [WORKERS_AI_ADAPTER_PATH]: workersAiAdapter(),
           [WORKERS_AI_TEST_PATH]: workersAiTestFile(),
-          [AI_CLIENT_PATH]: workersAiClientFile(hasResilience(manifest)),
+          [AI_CLIENT_PATH]: workersAiClientFile(hasResilience(manifest), tracesAi(manifest)),
           [AI_SSE_PATH]: aiSseFile(),
           [AI_FAKE_PATH]: aiFakeFile(),
           ...(hasResilience(manifest) ? { [AI_RETRY_PATH]: aiRetryFile() } : {}),
