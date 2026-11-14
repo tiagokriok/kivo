@@ -15,7 +15,8 @@ const run = promisify(execFile)
 const env = {
   ...Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !key.startsWith('VITEST') && !key.startsWith('NODE_ENV'),
+      ([key]) =>
+        (key === 'VITEST_MAX_WORKERS' || !key.startsWith('VITEST')) && !key.startsWith('NODE_ENV'),
     ),
   ),
   WRANGLER_SEND_METRICS: 'false',
