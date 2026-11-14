@@ -1,5 +1,7 @@
-import { aiResilienceHint, hasResilience } from './ai-templates.js'
+import { aiResilienceHint, hasResilience, modelStatement } from './ai-templates.js'
 import type { Manifest } from './manifest.js'
+import { aiTracingHint, tracesAi } from './telemetry-ai-templates.js'
+import { tracingAsyncHints } from './telemetry-async-templates.js'
 
 export const WORKERS_AI_ADAPTER_PATH = 'src/shared/adapters/workers-ai-language-model.adapter.ts'
 export const WORKERS_AI_TEST_PATH = 'src/shared/adapters/workers-ai-language-model.adapter.test.ts'
@@ -14,12 +16,20 @@ export const workersAiProviderHints = (_packageManager?: string, manifest?: Mani
   'ai: generateObject uses Workers AI JSON mode for the models listed in the adapter (JSON_MODE_MODELS), other models get the schema in the prompt. Output is always validated with your Zod schema',
   'ai: wrangler dev always calls the remote Workers AI (needs a Cloudflare login and bills your account). Test use cases with createFakeLanguageModel from src/shared/ai/fake-model, stream to clients with streamTextSse from src/shared/ai/sse',
   ...(manifest && hasResilience(manifest) ? [aiResilienceHint] : []),
+  ...(manifest && tracesAi(manifest) ? [aiTracingHint, ...tracingAsyncHints(manifest)] : []),
 ]
 
 export const workersAiClientFile = (
   resilient = false,
-) => `import { createLanguageModel } from '../adapters/workers-ai-language-model.adapter'
+  traced = false,
+) => `${traced ? "import { getConfig } from '../../config'\n" : ''}import { createLanguageModel } from '../adapters/workers-ai-language-model.adapter'
 import type { LanguageModel } from '../ports/language-model.port'${
+  traced
+    ? `
+import { traceLanguageModel } from '../telemetry/ai'
+import { getTelemetry } from '../telemetry/client'`
+    : ''
+}${
   resilient
     ? `
 import { withAiRetry } from './retry'`
@@ -31,7 +41,7 @@ const models = new WeakMap<object, LanguageModel>()
 export function getLanguageModel(env: object): LanguageModel {
   const cached = models.get(env)
   if (cached) return cached
-  const model = ${resilient ? 'withAiRetry(createLanguageModel(env))' : 'createLanguageModel(env)'}
+${modelStatement(resilient, traced, 'cloudflare.workers_ai')}
   models.set(env, model)
   return model
 }

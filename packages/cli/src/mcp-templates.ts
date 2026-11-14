@@ -1,6 +1,8 @@
 import { byBiomeOrder } from './events-templates.js'
 import type { Manifest } from './manifest.js'
 import { eventKey, toPascalCase } from './render.js'
+import { tracingAsyncHints } from './telemetry-async-templates.js'
+import { mcpTracingHint, tracesMcp } from './telemetry-mcp-templates.js'
 
 export const MCP_PORT_PATH = 'src/shared/ports/mcp.port.ts'
 export const MCP_SERVER_PATH = 'src/shared/mcp/server.ts'
@@ -51,9 +53,16 @@ export class McpToolError extends Error {
 
 export const mcpServerFile = (manifest: Manifest) => {
   const auth = hasMcpAuth(manifest)
+  const traced = tracesMcp(manifest)
   return `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { ${auth ? 'type McpContext, ' : ''}McpToolError, type McpToolMap } from '../ports/mcp.port'
+import { ${auth ? 'type McpContext, ' : ''}McpToolError, type McpToolMap } from '../ports/mcp.port'${
+    traced
+      ? `
+import { type McpTelemetry, traceMcpTool } from '../telemetry/mcp'
+import { activeContext } from '../telemetry/tracing'`
+      : ''
+  }
 
 export type McpServerInfo = { name: string; version: string }
 
@@ -68,11 +77,11 @@ const failureText = (error: unknown) =>
 export async function handleMcpRequest(
   request: Request,
   tools: McpToolMap,
-  info: McpServerInfo,${auth ? '\n  context: McpContext,' : ''}
+  info: McpServerInfo,${auth ? '\n  context: McpContext,' : ''}${traced ? '\n  telemetry?: McpTelemetry,' : ''}
 ): Promise<Response> {
   if (request.method !== 'POST') {
     return new Response(null, { status: 405, headers: { allow: 'POST' } })
-  }
+  }${traced ? '\n  const parent = activeContext()' : ''}
   const server = new McpServer(info)
   for (const [name, tool] of Object.entries(tools)) {
     server.registerTool(
@@ -80,7 +89,15 @@ export async function handleMcpRequest(
       { description: tool.description, inputSchema: tool.input },
       async (input) => {
         try {
-          const result = await tool.handler(input${auth ? ', context' : ''})
+          const result = await ${
+            traced
+              ? auth
+                ? `traceMcpTool(telemetry, name, parent, () =>
+            tool.handler(input, context),
+          )`
+                : 'traceMcpTool(telemetry, name, parent, () => tool.handler(input))'
+              : `tool.handler(input${auth ? ', context' : ''})`
+          }
           return textResult(JSON.stringify(result ?? null), false)
         } catch (error) {
           return textResult(failureText(error), true)
@@ -283,18 +300,19 @@ export const mcpTestFetch = (tools: McpToolMap) => (input: string | URL, init?: 
 export const mcpMiddlewareFile = (manifest: Manifest) => {
   const auth = hasMcpAuth(manifest)
   const node = manifest.runtime === 'node'
+  const traced = tracesMcp(manifest)
   const guard = auth
     ? `  const user = c.get('user')
   if (!user) return c.json({ error: 'Unauthorized' }, 401)
 `
     : ''
-  const context = auth ? ', { user }' : ''
+  const context = `${auth ? ', { user }' : ''}${traced ? `, () => getTelemetry(${node ? '' : 'c.env'})` : ''}`
   return node
     ? `import type { MiddlewareHandler } from 'hono'
 import { getConfig } from '../../config'
 import type { AppEnv } from '../../env'
 import { mcpTools } from '../../mcp.generated'
-import { handleMcpRequest } from '../mcp/server'
+import { handleMcpRequest } from '../mcp/server'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
 const config = getConfig()
 const info = { name: config.mcpServerName, version: config.mcpServerVersion }
@@ -308,7 +326,7 @@ ${guard}  return handleMcpRequest(c.req.raw, mcpTools, info${context})
 import { getConfig } from '../../config'
 import type { AppEnv } from '../../env'
 import { mcpTools } from '../../mcp.generated'
-import { handleMcpRequest } from '../mcp/server'
+import { handleMcpRequest } from '../mcp/server'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
 export const mcpMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const config = getConfig(c.env)
@@ -431,4 +449,5 @@ export const mcpProviderHints = (_packageManager: string, manifest: Manifest) =>
       ? 'The endpoint requires the same bearer as protected routes (401 without it) and tools receive the AuthUser as handler(input, { user })'
       : 'The endpoint is open: kivo add auth to require a bearer, or protect it before exposing the app'
   }`,
+  ...(tracesMcp(manifest) ? [mcpTracingHint, ...tracingAsyncHints(manifest)] : []),
 ]

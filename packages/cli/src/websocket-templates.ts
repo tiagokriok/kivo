@@ -1,6 +1,8 @@
 import { byBiomeOrder } from './events-templates.js'
 import type { Manifest } from './manifest.js'
 import { toPascalCase } from './render.js'
+import { tracingAsyncHints } from './telemetry-async-templates.js'
+import { tracesWebsocket, websocketTracingHint } from './telemetry-websocket-templates.js'
 
 export const WEBSOCKET_PORT_PATH = 'src/shared/ports/websocket.port.ts'
 export const WEBSOCKET_ADAPTER_PATH = 'src/shared/adapters/memory-broadcaster.adapter.ts'
@@ -201,8 +203,11 @@ export const websocketPort = (durable = false, auth = false) => {
     .replace("'internal_error'", "'internal_error' | 'too_many_rooms'")
 }
 
-const websocketSessionBase = (logging: boolean) => `import type { z } from 'zod'
-${logging ? "import type { Logger } from '../ports/logger.port'\n" : ''}import type { ErrorFrame, Socket, SocketContext, SocketDefinition } from '../ports/websocket.port'
+const websocketSessionBase = (
+  logging: boolean,
+  tracing: boolean,
+) => `${tracing ? "import type { Context } from '@opentelemetry/api'\n" : ''}import type { z } from 'zod'
+${logging ? "import type { Logger } from '../ports/logger.port'\n" : ''}import type { ErrorFrame, Socket, SocketContext, SocketDefinition } from '../ports/websocket.port'${tracing ? "\nimport { traceWebsocketMessage, type WebsocketTelemetry } from '../telemetry/websocket'" : ''}
 
 export type RawSocket = {
   send(data: string): void
@@ -210,7 +215,7 @@ export type RawSocket = {
 }
 
 export type SessionOptions = {
-  id?: string${logging ? '\n  name?: string\n  logger?: Logger' : ''}
+  id?: string${logging || tracing ? '\n  name?: string' : ''}${logging ? '\n  logger?: Logger' : ''}${tracing ? '\n  telemetry?: WebsocketTelemetry\n  parent?: Context\n  waitUntil?: (promise: Promise<unknown>) => void' : ''}
 }
 
 export type SocketSession<Out> = {
@@ -294,15 +299,27 @@ ${logging ? "      options.logger?.info('websocket disconnected', fields)\n" : '
         })
         return
       }
-      await guard(() => definition.onMessage(parsed.data, socket, context))
+${
+  tracing
+    ? `      await guard(() =>
+        traceWebsocketMessage(
+          options.telemetry,
+          options.name ?? 'unknown',
+          options.parent,
+          () => definition.onMessage(parsed.data, socket, context),
+          options.waitUntil,
+        ),
+      )`
+    : '      await guard(() => definition.onMessage(parsed.data, socket, context))'
+}
       if (closed) await guard(() => definition.onClose?.(socket, context))
     },
   }
 }
 `
 
-export const websocketSessionFile = (durable = false, logging = false) => {
-  const base = websocketSessionBase(logging)
+export const websocketSessionFile = (durable = false, logging = false, tracing = false) => {
+  const base = websocketSessionBase(logging, tracing)
   if (!durable) return base
   return base
     .replace(
@@ -448,9 +465,11 @@ ${
 export const websocketSocketFile = (
   auth = false,
   logging = false,
+  tracing = false,
+  node = false,
 ) => `${logging ? "import type { MiddlewareHandler } from 'hono'\n" : ''}import type { WSContext, WSEvents } from 'hono/ws'
 import type { z } from 'zod'
-import type { SocketDefinition } from '../ports/websocket.port'
+import type { SocketDefinition } from '../ports/websocket.port'${tracing ? "\nimport { getTelemetry } from '../telemetry/client'\nimport { activeContext } from '../telemetry/tracing'" : ''}
 import { upgradeWebSocket } from './client'
 ${logging ? "import { socketLogger } from './logger'\n" : ''}import { createSocketSession, type SocketSession } from './session'
 ${
@@ -468,15 +487,31 @@ export function namedSocket(name: string): MiddlewareHandler {
 export function defineSocket<In extends z.ZodType, Out>(definition: SocketDefinition<In, Out>) {
   return upgradeWebSocket((c) => {
     const context = { env: c.env as object${auth ? ", user: c.get('user') ?? undefined" : ''} }${
-      logging
+      tracing
         ? `
+    const options = {
+      name: c.get('socketName'),${logging ? '\n      logger: socketLogger,' : ''}
+      telemetry: () => getTelemetry(${node ? '' : 'c.env'}),
+      parent: activeContext(),${
+        node
+          ? ''
+          : `
+      waitUntil: (promise: Promise<unknown>) => {
+        try {
+          c.executionCtx.waitUntil(promise)
+        } catch {}
+      },`
+      }
+    }`
+        : logging
+          ? `
     const options = { name: c.get('socketName'), logger: socketLogger }`
-        : ''
+          : ''
     }
     let session: SocketSession<Out> | undefined
     let opening: Promise<void> | undefined
     const start = (ws: WSContext) => {
-      session ??= createSocketSession(definition, ws, context${logging ? ', options' : ''})
+      session ??= createSocketSession(definition, ws, context${logging || tracing ? ', options' : ''})
       opening ??= session.open()
       return { session, opening }
     }
@@ -555,9 +590,12 @@ export function getBroadcaster<Out = unknown>(env: object = {}): Broadcaster<Out
 }
 `
 
-export const durableSocketFile = (auth = false) => `import type { Context } from 'hono'
+export const durableSocketFile = (
+  auth = false,
+  tracing = false,
+) => `import type { Context } from 'hono'
 import type { z } from 'zod'
-import type { SocketDefinition } from '../ports/websocket.port'
+import type { SocketDefinition } from '../ports/websocket.port'${tracing ? "\nimport { injectUpgradeTrace } from '../telemetry/websocket'" : ''}
 import { ${auth ? 'getRoomsStub, USER_HEADER' : 'getRoomsStub'} } from './client'
 
 export function defineSocket<In extends z.ZodType, Out>(_definition: SocketDefinition<In, Out>) {
@@ -566,11 +604,15 @@ export function defineSocket<In extends z.ZodType, Out>(_definition: SocketDefin
       return c.text('expected websocket upgrade', 426)
     }
 ${
-  auth
-    ? `    const request = new Request(c.req.raw)
+  auth || tracing
+    ? `    const request = new Request(c.req.raw)${
+        auth
+          ? `
     request.headers.delete(USER_HEADER)
     const user = c.get('user')
-    if (user) request.headers.set(USER_HEADER, encodeURIComponent(JSON.stringify(user)))
+    if (user) request.headers.set(USER_HEADER, encodeURIComponent(JSON.stringify(user)))`
+          : ''
+      }${tracing ? '\n    injectUpgradeTrace(request.headers)' : ''}
     return getRoomsStub(c.env).fetch(request)`
     : '    return getRoomsStub(c.env).fetch(c.req.raw)'
 }
@@ -581,10 +623,18 @@ ${
 export const durableRoomFile = (
   auth = false,
   logging = false,
+  tracing = false,
 ) => `import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
 import { websocketDefinition } from '../../websockets.generated'
-import type { Broadcaster } from '../ports/websocket.port'
+import type { Broadcaster } from '../ports/websocket.port'${
+  tracing
+    ? `
+import { getTelemetry } from '../telemetry/client'
+import { extractTraceContext, traceCarrierSchema } from '../telemetry/tracing'
+import { upgradeTraceOf } from '../telemetry/websocket'`
+    : ''
+}
 import { ${auth ? 'registerLocalBroadcaster, USER_HEADER' : 'registerLocalBroadcaster'} } from './client'
 ${logging ? "import { socketLogger } from './logger'\n" : ''}import { createSocketSession, FrameError, type SocketSession } from './session'
 
@@ -601,7 +651,7 @@ ${
 }const attachmentSchema = z.object({
   id: z.string(),
   name: z.string(),
-  rooms: z.array(z.string()),${auth ? '\n  user: userSchema.optional(),' : ''}
+  rooms: z.array(z.string()),${auth ? '\n  user: userSchema.optional(),' : ''}${tracing ? '\n  trace: traceCarrierSchema.optional(),' : ''}
 })
 
 type Attachment = z.infer<typeof attachmentSchema>
@@ -642,7 +692,16 @@ export class ${WEBSOCKET_ROOM_CLASS} extends DurableObject<CloudflareBindings> {
     }
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server)
-    this.write(server, { id: crypto.randomUUID(), name, rooms: []${auth ? ', user: this.userOf(request)' : ''} })
+${
+  tracing
+    ? `    this.write(server, {
+      id: crypto.randomUUID(),
+      name,
+      rooms: [],${auth ? '\n      user: this.userOf(request),' : ''}
+      trace: upgradeTraceOf(request.headers),
+    })`
+    : `    this.write(server, { id: crypto.randomUUID(), name, rooms: []${auth ? ', user: this.userOf(request)' : ''} })`
+}
     await this.sessionOf(server)?.open()
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -703,7 +762,16 @@ ${
       definition,
       ws,
       { env: this.handlerEnv${auth ? ', user: attachment.user' : ''} },
-      { id: attachment.id${logging ? ', name: attachment.name, logger: socketLogger' : ''} },
+      {
+        id: attachment.id${logging || tracing ? ',\n        name: attachment.name' : ''}${logging ? ',\n        logger: socketLogger' : ''}${
+          tracing
+            ? `,
+        telemetry: () => getTelemetry(this.env),
+        parent: extractTraceContext(attachment.trace),
+        waitUntil: (promise) => this.ctx.waitUntil(promise)`
+            : ''
+        },
+      },
     )
     this.sessions.set(ws, session)
     this.sockets.set(session.socket, ws)
@@ -798,8 +866,9 @@ export const websocketRegistryFile = (
   sockets: WebsocketEntry[],
   durable = false,
   logging = false,
+  tracing = false,
 ) => {
-  const named = logging && !durable
+  const named = logging && !durable && !tracing
   const guarded = new Set(sockets.filter((socket) => socket.protected).map((socket) => socket.name))
   const names = [...new Set(sockets.map((socket) => socket.name))].sort(byBiomeOrder)
   const imports = [
@@ -811,6 +880,7 @@ export const websocketRegistryFile = (
       : []),
     ...(durable ? ["import type { SocketDefinition } from './shared/ports/websocket.port'"] : []),
     ...(named ? ["import { namedSocket } from './shared/websocket/socket'"] : []),
+    ...(tracing ? ["import { tracedSocket } from './shared/telemetry/websocket'"] : []),
     ...names.map((name) => {
       const { socket, definition } = websocketNames(name)
       return `import { ${durable ? `${socket}, ${definition}` : socket} } from './websockets/${name}.ws'`
@@ -834,7 +904,7 @@ ${names.map((name) => `    case '${name}':\n      return ${websocketNames(name).
     : ''
   const routes = names.map(
     (name) =>
-      `  app.get('${websocketRoute(name)}', ${guarded.has(name) ? 'requireAuth, ' : ''}${named ? `namedSocket('${name}'), ` : ''}${websocketNames(name).socket})\n`,
+      `  app.get('${websocketRoute(name)}', ${guarded.has(name) ? 'requireAuth, ' : ''}${named ? `namedSocket('${name}'), ` : ''}${tracing ? `tracedSocket('${name}'), ` : ''}${websocketNames(name).socket})\n`,
   )
   return `${imports.join('\n')}
 ${definitions}
@@ -1009,6 +1079,7 @@ export const websocketCapabilityFiles = (manifest: Manifest): Record<string, str
   const auth = hasWebsocketAuth(manifest)
   const loggerProvider = websocketLoggerProvider(manifest)
   const logging = loggerProvider !== undefined
+  const tracing = tracesWebsocket(manifest)
   return {
     [WEBSOCKET_PORT_PATH]: websocketPort(durable, auth),
     [WEBSOCKET_ADAPTER_PATH]: memoryBroadcasterAdapter(),
@@ -1016,11 +1087,18 @@ export const websocketCapabilityFiles = (manifest: Manifest): Record<string, str
     [WEBSOCKET_CLIENT_PATH]: durable
       ? durableClientFile(auth)
       : websocketClientFile(manifest.runtime),
-    [WEBSOCKET_SESSION_PATH]: websocketSessionFile(durable, logging),
+    [WEBSOCKET_SESSION_PATH]: websocketSessionFile(durable, logging, tracing),
     [WEBSOCKET_SESSION_TEST_PATH]: websocketSessionTestFile(logging),
-    [WEBSOCKET_SOCKET_PATH]: durable ? durableSocketFile(auth) : websocketSocketFile(auth, logging),
-    [WEBSOCKET_REGISTRY_PATH]: websocketRegistryFile(websocketsOf(manifest), durable, logging),
-    ...(durable ? { [WEBSOCKET_ROOM_PATH]: durableRoomFile(auth, logging) } : {}),
+    [WEBSOCKET_SOCKET_PATH]: durable
+      ? durableSocketFile(auth, tracing)
+      : websocketSocketFile(auth, logging, tracing, manifest.runtime === 'node'),
+    [WEBSOCKET_REGISTRY_PATH]: websocketRegistryFile(
+      websocketsOf(manifest),
+      durable,
+      logging,
+      tracing,
+    ),
+    ...(durable ? { [WEBSOCKET_ROOM_PATH]: durableRoomFile(auth, logging, tracing) } : {}),
     ...(loggerProvider ? { [WEBSOCKET_LOGGER_PATH]: websocketLoggerFile(loggerProvider) } : {}),
   }
 }
@@ -1031,6 +1109,9 @@ export const durableObjectsHints = () => [
 ]
 
 const websocketCrossHints = (manifest: Manifest) => [
+  ...(tracesWebsocket(manifest)
+    ? [websocketTracingHint(manifest), ...tracingAsyncHints(manifest)]
+    : []),
   hasWebsocketAuth(manifest)
     ? 'websocket: auth is installed. kivo g websocket <name> --protected answers 401 to an upgrade without a valid bearer and hands the AuthUser to handlers as context.user'
     : 'websocket: sockets are open. Run kivo add auth, then kivo g websocket <name> --protected, to require a bearer on the upgrade',
