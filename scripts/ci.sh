@@ -6,7 +6,7 @@ if [ -z "${KIVO_CI_NICED:-}" ]; then
   exec nice -n 10 ionice -c 3 bash "$0" "$@"
 fi
 
-export VITEST_MAX_WORKERS="${KIVO_CI_WORKERS:-3}"
+export VITEST_MAX_WORKERS="${KIVO_CI_WORKERS:-4}" npm_config_prefer_offline=true npm_config_update_notifier=false
 
 scratch="$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kivo-ci.XXXXXX")"
 export TMPDIR="$scratch"

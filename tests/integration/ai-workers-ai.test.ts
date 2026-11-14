@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 import {
   freePort,
@@ -147,7 +148,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai workers-ai (integ
       const added = await runCli(['kivo', ...args], { cwd: app })
       expect(added.code, added.stderr).toBe(0)
     }
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    await installDeps(app, { env })
   }, 300_000)
 
   afterAll(async () => {

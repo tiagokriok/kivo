@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 import { nodeScripts, workersScripts } from '../../packages/cli/src/templates.js'
 import { versions } from '../../packages/cli/src/versions.js'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 
 const run = promisify(execFile)
@@ -168,8 +169,7 @@ async function scaffold(root: string, runtime: 'node' | 'cloudflare-workers') {
   return app
 }
 
-const install = (app: string) =>
-  run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+const install = (app: string) => installDeps(app, { env })
 
 async function checks(app: string) {
   await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
