@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { installDeps } from './helpers/install-deps.js'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'
 
@@ -239,7 +240,7 @@ export const missing = client.nope
         ([key]) => key === 'VITEST_MAX_WORKERS' || !key.startsWith('VITEST'),
       ),
     )
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: root, env })
+    await installDeps(root, { env })
     await run('npm', ['run', 'typecheck'], { cwd: root, env })
     await run('npx', ['biome', 'check', '.'], { cwd: root, env })
   })

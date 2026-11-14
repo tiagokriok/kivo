@@ -8,6 +8,7 @@ import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 import { capabilities } from '../../packages/cli/src/capabilities.js'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 
 const run = promisify(execFile)
@@ -219,7 +220,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('telemetry async (int
     const dependencies = all.flatMap(
       ([name, provider]) => capabilities[name]?.providers[provider]?.dependencies ?? [],
     )
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    await installDeps(app, { env })
     await run('npm', ['install', '--no-audit', '--no-fund', ...dependencies, ...extras], {
       cwd: app,
       env,

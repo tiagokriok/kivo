@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 import { versions } from '../../packages/cli/src/versions.js'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 import { startFlakyAnthropic } from './ai-resilience-fixture.js'
 import { freePort, startServer, stopServer, waitForHealth } from './full-stack-fixture.js'
@@ -217,7 +218,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai + resilience (int
     const rerun = await runCli(['kivo', 'add', 'ai', '--provider', provider], { cwd: app })
     expect(rerun.code).toBe(0)
     expect(rerun.stdout).not.toMatch(/^(create|update|delete|conflict) /m)
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    await installDeps(app, { env })
     if (provider === 'anthropic') {
       await run(
         'npm',

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 
 const run = promisify(execFile)
@@ -80,7 +81,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('events memory (integ
       )
       expect(created.code).toBe(0)
       const app = join(root, 'my-api')
-      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+      await installDeps(app, { env })
 
       const added = await runCli(['kivo', 'add', 'events', '--provider', 'memory'], { cwd: app })
       expect(added.code, added.stderr).toBe(0)

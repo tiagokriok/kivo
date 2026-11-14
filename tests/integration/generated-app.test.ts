@@ -7,6 +7,7 @@ import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { versions } from '../../packages/cli/src/versions.js'
+import { installDeps } from '../helpers/install-deps.js'
 import { runCli } from '../helpers/run-cli.js'
 import { exerciseAuth } from './auth-fixture.js'
 import { exerciseBetterAuth } from './better-auth-fixture.js'
@@ -108,7 +109,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('generated app (integ
 
     app = join(cwd, 'my-api')
     wrangler = join(app, 'node_modules', '.bin', 'wrangler')
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+    await installDeps(app, { env })
   }, 300_000)
 
   afterAll(async () => {
@@ -635,7 +636,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       )
       expect(created.code).toBe(0)
       app = join(root, 'my-api')
-      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+      await installDeps(app, { env })
     }, 300_000)
 
     afterAll(async () => {
@@ -750,7 +751,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       )
       expect(created.code).toBe(0)
       app = join(root, 'my-api')
-      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: app, env })
+      await installDeps(app, { env })
     }, 300_000)
 
     afterAll(async () => {
