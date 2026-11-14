@@ -5,7 +5,7 @@ import type { Server } from './full-stack-fixture.js'
 
 type OtlpAttribute = { key: string; value: { stringValue?: string; intValue?: string | number } }
 
-type OtlpSpan = {
+export type OtlpSpan = {
   name: string
   kind: number
   traceId: string
@@ -19,7 +19,7 @@ const SPAN_KIND_CLIENT = 3
 const STATUS_ERROR = 2
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-0[01]$/
 
-const attribute = (span: OtlpSpan, key: string) => {
+export const attribute = (span: OtlpSpan, key: string) => {
   const value = span.attributes?.find((candidate) => candidate.key === key)?.value
   return value?.stringValue ?? (value?.intValue === undefined ? undefined : Number(value.intValue))
 }
@@ -54,6 +54,7 @@ export async function startReceiver() {
   }
   return {
     endpoint: `http://127.0.0.1:${port}`,
+    bodies: () => bodies,
     waitForSpans,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   }
@@ -90,7 +91,7 @@ type Upstream = Awaited<ReturnType<typeof startUpstream>>
 
 type LogLine = { message?: string; path?: string; trace_id?: string; span_id?: string }
 
-const logLines = (output: string, message: string): LogLine[] =>
+export const logLines = (output: string, message: string): LogLine[] =>
   output
     .split('\n')
     .flatMap((line) => {
@@ -104,7 +105,7 @@ const logLines = (output: string, message: string): LogLine[] =>
     })
     .filter((line) => line.message === message)
 
-async function waitForLog(server: Server, message: string) {
+export async function waitForLog(server: Server, message: string) {
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
     if (logLines(server.output(), message).length > 0) return
@@ -180,7 +181,7 @@ export const v05Routes = (node: boolean) => `.post('/users', async (c) => {
   })
   .get('/health'`
 
-const spanNamed = (spans: OtlpSpan[], name: string) => {
+export const spanNamed = (spans: OtlpSpan[], name: string) => {
   const span = spans.find((candidate) => candidate.name === name)
   if (!span) throw new Error(`no span ${name}`)
   return span

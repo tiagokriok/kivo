@@ -470,6 +470,56 @@ describe('set runtime warnings over the registry', () => {
     expect(v05.every((entry) => entry.supported)).toBe(true)
   })
 
+  type Expectation = {
+    name: string
+    provider: string
+    from: Runtime
+    to: Runtime
+    switchTo?: string
+  }
+
+  const v06Expectations: Expectation[] = [
+    {
+      name: 'websocket',
+      provider: 'durable-objects',
+      from: 'cloudflare-workers',
+      to: 'node',
+      switchTo: 'hono',
+    },
+    { name: 'websocket', provider: 'hono', from: 'cloudflare-workers', to: 'node' },
+    { name: 'websocket', provider: 'hono', from: 'node', to: 'cloudflare-workers' },
+    {
+      name: 'ai',
+      provider: 'workers-ai',
+      from: 'cloudflare-workers',
+      to: 'node',
+      switchTo: 'anthropic',
+    },
+    { name: 'ai', provider: 'anthropic', from: 'cloudflare-workers', to: 'node' },
+    { name: 'ai', provider: 'anthropic', from: 'node', to: 'cloudflare-workers' },
+    { name: 'mcp', provider: 'hono', from: 'cloudflare-workers', to: 'node' },
+    { name: 'mcp', provider: 'hono', from: 'node', to: 'cloudflare-workers' },
+  ]
+
+  it.each(v06Expectations)(
+    'v0.6 $name $provider from $from to $to warns only when unsupported',
+    async ({ name, provider, from, to, switchTo }) => {
+      const root = await install(from, name, provider)
+
+      const result = await kivo(root, 'set', 'runtime', to, '--json')
+
+      expect(result.code, result.stdout + result.stderr).toBe(0)
+      const warnings = jsonOf(result).warnings ?? []
+      if (switchTo === undefined) expect(warnings).toEqual([])
+      else
+        expect(warnings).toEqual([
+          `${name} provider "${provider}" does not support ${to}. Switch with: kivo add ${name} --provider ${switchTo}`,
+        ])
+      expect((await manifestOf(root)).capabilities[name].provider).toBe(provider)
+    },
+    60_000,
+  )
+
   it('covers every db provider as unsupported on its opposite runtime', () => {
     const unsupported = cases.filter((entry) => entry.name === 'db' && !entry.supported)
     expect(unsupported.map((entry) => entry.provider).sort()).toEqual([

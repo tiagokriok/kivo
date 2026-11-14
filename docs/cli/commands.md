@@ -325,16 +325,44 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `MCP_SERVER_NAME` | `mcpServerName` | Server name sent on `initialize`, default `mcp-server`. |
 | `MCP_SERVER_VERSION` | `mcpServerVersion` | Server version, default `0.1.0`. |
 
-Example, a tool over a use case:
+Example, a tool over a use case (the `orders` module and its use case stand for your own). `kivo g mcp-tool lookup-order` generates `src/mcp/lookup-order.tool.ts`. Replace its handler with a call into the use case:
 
 ```ts
+import { z } from 'zod'
+import { makeOrdersAdapter } from '../modules/orders/adapters/orders.adapter'
+import { createLookupOrder } from '../modules/orders/application/lookup-order.use-case'
+import { type McpToolDefinition, McpToolError } from '../shared/ports/mcp.port'
+
+export const lookupOrderInputSchema = z.object({ id: z.string().min(1) })
+
+export type LookupOrderInput = z.infer<typeof lookupOrderInputSchema>
+
+const lookupOrder = createLookupOrder({ orders: makeOrdersAdapter() })
+
 export const lookupOrderTool = {
   description: 'Look an order up by id',
   input: lookupOrderInputSchema,
   async handler(input: LookupOrderInput) {
-    return makeLookupOrder(ordersPort).execute(input.id)
+    const order = await lookupOrder.execute(input.id)
+    if (!order) throw new McpToolError(`order ${input.id} not found`)
+    return order
   },
 } satisfies McpToolDefinition<typeof lookupOrderInputSchema>
+```
+
+Any MCP client can then call it. With the official SDK (the bearer is only needed when `auth` is installed):
+
+```ts
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
+const client = new Client({ name: 'my-agent', version: '1.0.0' })
+await client.connect(
+  new StreamableHTTPClientTransport(new URL('http://localhost:3000/mcp'), {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  }),
+)
+const result = await client.callTool({ name: 'lookup-order', arguments: { id: 'o1' } })
 ```
 
 With `auth` installed (any provider, either order) the endpoint is guarded and tools get the user:
@@ -665,17 +693,56 @@ Config keys (added to `src/config.ts`):
 | `AI_TIMEOUT_MS` | `aiTimeoutMs` | Default `120000`. For `streamText` it is also the idle limit between events: a stream that stops sending fails with `timeout`. |
 | `AI_MAX_TOKENS` | `aiMaxTokens` | Default `16000`. A request can override it with `maxTokens`. |
 
-Example, a streaming chat endpoint and a structured extraction:
+Example, a streaming chat endpoint. Add it to `src/app.ts` (on Node call `getLanguageModel()` without an argument):
 
 ```ts
+import { z } from 'zod'
+import { getLanguageModel } from './shared/ai/client'
+import { streamTextSse } from './shared/ai/sse'
+
+const chatSchema = z.object({ message: z.string().min(1) })
+
 app.post('/chat', async (c) => {
-  const { message } = await c.req.json()
+  const parsed = chatSchema.safeParse(await c.req.json())
+  if (!parsed.success) return c.json({ error: 'Invalid body' }, 400)
   const model = getLanguageModel(c.env)
   return streamTextSse(c, (signal) =>
-    model.streamText({ messages: [{ role: 'user', content: message }], signal }),
+    model.streamText({
+      system: 'You are a concise assistant.',
+      messages: [{ role: 'user', content: parsed.data.message }],
+      signal,
+    }),
   )
 })
+```
 
+The browser reads the SSE events (`text` with `{"delta": "..."}`, then `done`):
+
+```ts
+const response = await fetch('/chat', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ message: 'Hello' }),
+})
+if (!response.body) throw new Error('No response body')
+const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+let buffer = ''
+for (;;) {
+  const { value, done } = await reader.read()
+  if (done) break
+  buffer += value
+  const events = buffer.split('\n\n')
+  buffer = events.pop() ?? ''
+  for (const event of events) {
+    const data = /^data: (.*)$/m.exec(event)?.[1]
+    if (event.startsWith('event: text') && data) console.log(JSON.parse(data).delta)
+  }
+}
+```
+
+And a structured extraction:
+
+```ts
 const { object } = await getLanguageModel(env).generateObject(
   z.object({ title: z.string(), tags: z.array(z.string()) }),
   { system: 'Extract the title and tags.', messages: [{ role: 'user', content: text }] },
@@ -742,15 +809,57 @@ On Node, `add` wires `src/index.ts` (when still the starter) to pass `websocket:
 
 Publish from any app code (a route, a job, a listener) with `getBroadcaster<ChatServerMessage>(env).publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })`. It returns how many subscribers it reached (a Promise of it with `durable-objects`). A client leaves every room when its socket closes.
 
-Example, a chat room:
+Example, a chat room. `kivo g websocket chat --protected` generates `src/websockets/chat.ws.ts` with the `join`, `leave` and `publish` frames, so a working room needs no edit. To tag every message with its author, add `from` to the server message and read `user` from the context (the generated handler already receives it):
 
 ```ts
-// browser
-const ws = new WebSocket('ws://localhost:3000/ws/chat')
-ws.onopen = () => ws.send(JSON.stringify({ type: 'join', room: 'lobby' }))
-ws.onmessage = (event) => console.log(JSON.parse(event.data))
-ws.send(JSON.stringify({ type: 'publish', room: 'lobby', data: 'hello' }))
+export type ChatServerMessage =
+  | { type: 'joined'; room: string }
+  | { type: 'left'; room: string }
+  | { type: 'message'; room: string; data: string; from: string }
+  | ErrorFrame
+
+// in chatSocketDefinition
+onMessage(message, socket, { env, user }) {
+  const broadcaster = getBroadcaster<ChatServerMessage>(env)
+  switch (message.type) {
+    case 'join':
+      broadcaster.join(message.room, socket)
+      socket.send({ type: 'joined', room: message.room })
+      break
+    case 'leave':
+      broadcaster.leave(message.room, socket)
+      socket.send({ type: 'left', room: message.room })
+      break
+    case 'publish':
+      broadcaster.publish(message.room, {
+        type: 'message',
+        room: message.room,
+        data: message.data,
+        from: user.id,
+      })
+      break
+  }
+},
 ```
+
+A client (`ws` package or any non-browser client):
+
+```ts
+import WebSocket from 'ws'
+
+const ws = new WebSocket('ws://localhost:3000/ws/chat', {
+  headers: { authorization: `Bearer ${token}` },
+})
+ws.on('open', () => {
+  ws.send(JSON.stringify({ type: 'join', room: 'lobby' }))
+  ws.send(JSON.stringify({ type: 'publish', room: 'lobby', data: 'hello' }))
+})
+ws.on('message', (data) => console.log(JSON.parse(String(data))))
+```
+
+Without `--protected` (and without `auth`) drop `user` and the header, and a browser `new WebSocket('ws://localhost:3000/ws/chat')` works the same.
+
+A protected socket needs `Authorization: Bearer <token>` on the upgrade, which browsers cannot set on `WebSocket`, so use a non-browser client or issue a short-lived session from a route first.
 
 Rooms live in memory per process on Node and per isolate on Workers, they are never shared between instances. On Node every client of one process reaches every other. On Workers a connection runs in its own request context and workerd refuses to write to a socket owned by another one ("Cannot perform I/O on behalf of a different request"), so with the `hono` provider a publish reaches only the publisher's own socket. Use it for per-connection protocols there, and the `durable-objects` provider to share rooms. A middleware that rewrites response headers after the handler can also break the upgrade on Workers.
 
@@ -774,6 +883,16 @@ Use the next tag when you already have migrations, then run `cf-typegen`. The bi
 Outside a socket handler (a route, a job, a listener) `getBroadcaster<ChatServerMessage>(env)` reaches the object over RPC. `publish` and `count` return a Promise, so `await` them (the port types them as `number | Promise<number>` for both providers). `join`, `leave` and `leaveAll` only work inside handlers and throw elsewhere.
 
 Limits: one object instance holds every connection and room of the app, so it is a throughput ceiling (a single Durable Object serves on the order of a thousand requests per second). A connection's rooms must fit in its ~2 KiB serialized attachment (about a dozen long room names, fewer when `auth` is installed and the user has a long name or email, since the user is stored there too). A join past that answers an error frame with code `too_many_rooms` and the connection stays open. Swapping providers keeps handlers and call sites, and re-renders the unedited `*.ws.test.ts` files for the new provider through the plan. An edited one is kept and a hint says so, because a test written for the other provider's rooms will not pass. `set runtime node` warns and suggests `hono`.
+
+### Realtime, ai and mcp stack
+
+`websocket`, `ai` and `mcp` compose with `auth`, `resilience`, `logger` and `telemetry` in any install order:
+
+- `g websocket <name> --protected` and the MCP endpoint answer `401` without a valid bearer and hand `AuthUser` to the handler or tool.
+- Model calls retry `rate_limited` and `overloaded` only, other `AiError` codes fail fast, and a stream is never retried after its first token.
+- Spans: `websocket upgrade <name>` with `websocket message <name>` children, `chat <model>` for every model attempt (retries are separate spans), `tools/call <tool>`. Prompts, frames and tool results are never recorded.
+- Logs: `websocket connected`, `websocket disconnected` and `websocket message rejected` carry `socket` (the name) and `id`.
+- On Workers `durable-objects` needs the `WEBSOCKET_ROOMS` binding and migration in `wrangler.jsonc` and `nodejs_als` in `compatibility_flags` with `telemetry`. `workers-ai` needs the `ai` binding.
 
 ### Production readiness stack
 

@@ -57,9 +57,18 @@
 - The new providers (`resilience` native, `http` fetch, `telemetry` otel) run on both runtimes, so `set runtime` never warns about them
 - End-to-end integration on Workers and Node with the v0.4 stack, resilience, a named http client and telemetry, against a local OTLP receiver and upstream (#117)
 
-## v0.6+
+## v0.6: realtime, ai and mcp (shipped)
 
-WebSocket, MCP, AI, i18n, monorepo and microservices, MongoDB, TypeORM.
+- `websocket`: `hono` on both runtimes (typed frames, in-memory rooms) and `durable-objects` on workers (rooms shared across isolates, Hibernation API). `g websocket <name>`, `--protected` for auth (#129 family, #134 auth and logger)
+- `ai`: `LanguageModel` port with text, Zod-validated objects and streaming, SSE helper and a fake model. `anthropic` on both runtimes, `workers-ai` on workers. Retries only `rate_limited` and `overloaded` when `resilience` is installed (#130, #136)
+- `mcp`: `hono` MCP server over stateless Streamable HTTP on both runtimes, `g mcp-tool <name>`, guarded by the `auth` bearer with `AuthUser` handed to tools (#131, #135)
+- `telemetry` traces websocket upgrades and messages, ai model calls (GenAI attributes, no prompts) and mcp tool calls, and `logger` logs socket connect, disconnect and rejected frames
+- `set runtime` warns about `durable-objects` and `workers-ai` on `node` and suggests `hono` and `anthropic`
+- End-to-end integration on Workers (`durable-objects`, via `wrangler dev`) and Node (`hono`) with websocket, ai and mcp on top of auth, resilience, a named http client, logger and telemetry, against a local OTLP receiver, a fake Anthropic endpoint and real ws and MCP clients (#138)
+
+## v0.7+
+
+i18n, monorepo and microservices, MongoDB, TypeORM.
 
 ## Open
 
