@@ -11,12 +11,17 @@ export const renderEnv = (manifest: Manifest) => {
     authenticated ? 'user: AuthUser | null' : '',
     traced ? 'otelContext?: Context' : '',
   ].filter(Boolean)
-  const variables = fields.length > 0 ? `; Variables: { ${fields.join('; ')} }` : ''
+  const variables = fields.length > 0 ? `Variables: { ${fields.join('; ')} }` : ''
   const imports = [
     node ? "import type { HttpBindings } from '@hono/node-server'" : '',
     traced ? "import type { Context } from '@opentelemetry/api'" : '',
     authenticated ? "import type { AuthUser } from './shared/auth/auth-user'" : '',
   ].filter(Boolean)
   const head = imports.length > 0 ? `${imports.join('\n')}\n\n` : ''
-  return `${head}export type AppEnv = { Bindings: ${bindings}${variables} }\n`
+  const inline = `export type AppEnv = { Bindings: ${bindings}${variables ? `; ${variables}` : ''} }`
+  const type =
+    inline.length > 100
+      ? `export type AppEnv = {\n  Bindings: ${bindings}\n  ${variables}\n}`
+      : inline
+  return `${head}${type}\n`
 }
