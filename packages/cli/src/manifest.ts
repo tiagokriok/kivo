@@ -49,7 +49,11 @@ export const manifestSchema = z.object({
   httpClients: z
     .array(z.object({ name: z.string().regex(moduleNamePattern), baseUrl: httpUrl }))
     .default([]),
-  websockets: z.array(z.object({ name: z.string().regex(moduleNamePattern) })).default([]),
+  websockets: z
+    .array(
+      z.object({ name: z.string().regex(moduleNamePattern), protected: z.boolean().optional() }),
+    )
+    .default([]),
   mcpTools: z.array(z.object({ name: z.string().regex(moduleNamePattern) })).default([]),
 })
 
