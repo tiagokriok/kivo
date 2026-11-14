@@ -4,7 +4,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 
 - Generated apps run on plain Hono. **No Kivo runtime dependency**, no DI container, no decorators, no classes. Just factory functions and Hono routers.
 - Presets: Cloudflare Workers (default) and Node (`--runtime node`), switchable later with `kivo set runtime <x>`. Bun and Deno are planned.
-- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi` writes ports, adapters and Hono middleware you own.
+- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi | cache | queue | storage | mail | events | scheduler | resilience | http | telemetry | websocket | ai | mcp` writes ports, adapters and Hono middleware you own.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
 
 ## Quick start
@@ -39,6 +39,11 @@ pnpm dlx @tiagokriok/kivo add resilience --provider native       # retry, timeou
 pnpm dlx @tiagokriok/kivo add http --provider fetch              # typed client, retries with resilience
 pnpm dlx @tiagokriok/kivo g http-client billing --base-url https://billing.example.com
 pnpm dlx @tiagokriok/kivo add telemetry --provider otel          # OTLP spans for http, queue, scheduler, events
+pnpm dlx @tiagokriok/kivo add websocket --provider hono          # workers: hono | durable-objects (shared rooms)
+pnpm dlx @tiagokriok/kivo g websocket chat --protected           # typed frames, rooms, 401 without a bearer
+pnpm dlx @tiagokriok/kivo add ai --provider anthropic            # workers: workers-ai. Streaming, SSE helper, fake model
+pnpm dlx @tiagokriok/kivo add mcp --provider hono                # MCP server over Streamable HTTP
+pnpm dlx @tiagokriok/kivo g mcp-tool lookup-order                # tool over a use case, AuthUser with auth
 pnpm dlx @tiagokriok/kivo g job send-welcome
 pnpm dlx @tiagokriok/kivo g schedule cleanup --cron "0 * * * *"
 pnpm test
