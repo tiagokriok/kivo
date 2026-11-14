@@ -158,7 +158,7 @@ kivo add scheduler --provider native
 kivo add resilience --provider native
 kivo add http --provider fetch          # needs config, retries + breaker with resilience
 kivo add telemetry --provider otel      # needs config
-kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production
+kivo add ai --provider anthropic         # needs config, ANTHROPIC_API_KEY in production, retries 429/529 with resilience
 kivo add ai --provider workers-ai        # workers only, needs config, AI binding in wrangler.jsonc
 kivo add websocket --provider hono
 kivo add websocket --provider durable-objects   # workers only, REQUIRED wrangler binding + migration
@@ -261,6 +261,7 @@ demo/
 │       │   └── client.ts                  getHttpClient(env, name?), kivo add http, g http-client
 │       ├── ai/
 │       │   ├── client.ts                  getLanguageModel(env), kivo add ai
+│       │   ├── retry.ts                   withAiRetry(model), only with resilience
 │       │   ├── sse.ts                     streamTextSse(c, deltas)
 │       │   └── fake-model.ts              createFakeLanguageModel()
 │       ├── websocket/
