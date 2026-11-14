@@ -298,7 +298,7 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `scheduler` | `native` | workers, node | Cron tasks. Workers: Cron Triggers and the managed `scheduled` handler. Node: `croner` started on boot. `kivo g schedule <name> --cron "<expr>"` registers tasks. See below. |
 | `resilience` | `native` | workers, node | Retry with backoff, `timeout` on `AbortSignal` and `circuitBreaker` as app-owned code. No config, no dependencies. See below. |
 | `telemetry` | `otel` | workers, node | Requires `config`. OpenTelemetry request spans exported over OTLP/HTTP. Node starts the SDK before `serve()` and flushes on `SIGTERM`, Workers flush with `waitUntil`. See below. |
-| `ai` | `anthropic`, `workers-ai` | workers, node (`workers-ai`: workers only) | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK or the Workers AI `AI` binding. See below. |
+| `ai` | `anthropic`, `workers-ai` | workers, node (`workers-ai`: workers only) | Requires `config`. `LanguageModel` port (`generateText`, `generateObject` with a Zod schema, `streamText`), typed `AiError`, an SSE route helper and a fake model for tests, over the official Anthropic SDK or the Workers AI `AI` binding. Gains retries of `rate_limited` and `overloaded` when `resilience` is installed (either order). See below. |
 | `websocket` | `hono`, `durable-objects` | workers, node (`durable-objects`: workers only) | Zod-validated typed frames, rooms through `getBroadcaster(env)`, `g websocket <name>` for routes. `hono` keeps rooms in memory per process or isolate, `durable-objects` shares them across isolates. See below. |
 | `openapi` | `zod-openapi` | workers, node | Resource controllers become `OpenAPIHono` routes (`@hono/zod-openapi`). Serves `/openapi.json` and Swagger UI at `/docs`. Needs `validation: zod`. See below. |
 | `mail` | `resend` | workers, node | Requires `config`. Shared `Mailer` port and a Resend adapter over `fetch`. See below. |
@@ -677,7 +677,7 @@ const { object } = await getLanguageModel(env).generateObject(
 - `generateObject` sends the Zod schema as a JSON Schema structured output (converted with the SDK's `zodOutputFormat`, which adapts it to the keywords the API accepts), then validates the reply with the schema. A reply that is not JSON, fails the schema, or stops on `max_tokens` or a refusal throws `invalid_output`.
 - SSE events: `text` with `{"delta": "..."}`, then `done`. A failure after the stream started is sent as an `error` event with `{"code": "<AiErrorCode>"}`, because the status line is already sent.
 - `AiError.code`: `auth` (401, 403, or a missing key), `rate_limited` (429, `retryAfter` set when the provider sends it), `overloaded` (529), `invalid_output`, `timeout`, `aborted` (the request `signal` fired), `provider` (anything else, including a stream that ends before the provider's final event). `status` carries the HTTP status when there was one.
-- The SDK's own retries are off (`maxRetries: 0`): `429` and `529` surface immediately as `AiError`, so retry policy stays in your code.
+- The SDK's own retries are off (`maxRetries: 0`): `429` and `529` surface immediately as `AiError`. Install `resilience` to have them retried, see "ai with resilience" below, otherwise the retry policy stays in your code.
 - `streamText` yields text only, so a `max_tokens` cutoff of a stream is not reported; use `generateText` when you need `finishReason`.
 - Tools and function calling, embeddings and extended thinking controls are not exposed by the port.
 - Tests: the generated adapter test uses an injected `fetch`. To test against a fake HTTP endpoint set `ANTHROPIC_BASE_URL` to its URL.
@@ -705,6 +705,18 @@ The CLI never edits `wrangler.jsonc`. Add it yourself (printed as a REQUIRED hin
 - `AiError.code` is inferred from the binding error message: `429`, `3036` (daily neuron allocation) or rate limit is `rate_limited`, `3040` or capacity is `overloaded`, `401` or `403` is `auth`, anything else `provider`. A missing binding builds the model and every call fails with `provider`.
 - Local `wrangler dev` always calls the remote Workers AI: it needs a Cloudflare login and bills your account. There is no local model. Cover use cases with `createFakeLanguageModel`. The generated adapter test and the repo integration test use a fake binding, so they run offline in workerd.
 - Tools, embeddings and vision are not exposed by the port.
+
+#### ai with resilience
+
+With `resilience` installed (either order, `kivo add` re-renders the managed ai files, or reports a conflict when you edited them) both providers add `src/shared/ai/retry.ts` and `getLanguageModel` returns the model wrapped by `withAiRetry`. Without `resilience` none of this exists in the generated code.
+
+- Retried: `AiError` with code `rate_limited` or `overloaded`, on `generateText`, `generateObject` and `streamText`. Three attempts by default, exponential backoff with jitter. `retryAfterMs` (from the `retry-after-ms` header, preferred) or `retryAfter` (seconds or an HTTP date) is honoured when the provider sends it (`anthropic`), a wait above `maxDelayMs` (10s) is not taken and the error is thrown. `workers-ai` has no `retry-after`, so only the backoff applies.
+- Fail fast, never retried: `auth`, `invalid_output`, `timeout`, `aborted`, `provider` and any non-`AiError`. A timed out attempt is not retried either, each attempt gets the full `AI_TIMEOUT_MS`.
+- Streaming: `streamText` is retried only while no token was yielded (the connection, a `429` or `529` on open). After the first token a failure is thrown as is, never retried, since a replay would repeat text the caller already consumed.
+- Latency: each attempt has the full `AI_TIMEOUT_MS` (default 120s), so a call can take about 3 x `AI_TIMEOUT_MS` plus the waits (up to 10s each) before it fails. Lower `AI_TIMEOUT_MS` or pass `timeoutMs` per request to bound it, there is no overall deadline by default (`withAiRetry(model, { deadlineMs })` adds one).
+- A caller `signal` stops the retries, including during the backoff wait, and surfaces `AiError` `aborted`.
+- Change the policy by wrapping the model yourself: `withAiRetry(createLanguageModel(env), { maxAttempts: 5, baseDelayMs: 500, maxDelayMs: 30_000 })` (the `retry` options of `resilience`).
+- There is no circuit breaker for ai.
 
 ### websocket
 

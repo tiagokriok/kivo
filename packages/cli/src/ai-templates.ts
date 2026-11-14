@@ -4,21 +4,34 @@ export const AI_PORT_PATH = 'src/shared/ports/language-model.port.ts'
 export const ANTHROPIC_AI_ADAPTER_PATH = 'src/shared/adapters/anthropic-language-model.adapter.ts'
 export const ANTHROPIC_AI_TEST_PATH = 'src/shared/adapters/anthropic-language-model.adapter.test.ts'
 export const AI_CLIENT_PATH = 'src/shared/ai/client.ts'
+export const AI_RETRY_PATH = 'src/shared/ai/retry.ts'
 export const AI_SSE_PATH = 'src/shared/ai/sse.ts'
 export const AI_FAKE_PATH = 'src/shared/ai/fake-model.ts'
 export const AI_DEFAULT_MODEL = 'claude-opus-5-5'
 
-export const aiProviderHints = () => [
+export const hasResilience = (manifest: Manifest) => Boolean(manifest.capabilities.resilience)
+
+export const aiResilienceHint =
+  'ai: resilience installed, so getLanguageModel retries rate_limited and overloaded errors (3 attempts, backoff, honours retry-after, a wait above 10s is not taken) on generateText, generateObject and streamText. Other errors fail fast. A stream is retried only until its first token, never after. Wrap your own model with withAiRetry from src/shared/ai/retry to change the policy'
+
+export const aiProviderHints = (_packageManager?: string, manifest?: Manifest) => [
   'ai: import getLanguageModel from src/shared/ai/client (not the provider adapter) so swapping providers keeps your imports working',
   'ai: set ANTHROPIC_API_KEY (required in production); AI_MODEL, AI_TIMEOUT_MS and AI_MAX_TOKENS are optional',
   'ai: AI_MODEL / AI_MAX_TOKENS defaults differ per provider; update or unset them if you swapped providers',
   'ai: test use cases with createFakeLanguageModel from src/shared/ai/fake-model, stream to clients with streamTextSse from src/shared/ai/sse',
+  ...(manifest && hasResilience(manifest) ? [aiResilienceHint] : []),
 ]
 
 export const aiClientFile = (
   runtime: Manifest['runtime'],
+  resilient = false,
 ) => `import { createLanguageModel } from '../adapters/anthropic-language-model.adapter'
-import type { LanguageModel } from '../ports/language-model.port'
+import type { LanguageModel } from '../ports/language-model.port'${
+  resilient
+    ? `
+import { withAiRetry } from './retry'`
+    : ''
+}
 
 const models = new WeakMap<object, LanguageModel>()
 
@@ -27,9 +40,60 @@ export function getLanguageModel(${
 }): LanguageModel {
   const cached = models.get(env)
   if (cached) return cached
-  const model = createLanguageModel(env)
+  const model = ${resilient ? 'withAiRetry(createLanguageModel(env))' : 'createLanguageModel(env)'}
   models.set(env, model)
   return model
+}
+`
+
+export const aiRetryFile =
+  () => `import { AiError, type AiRequest, type LanguageModel } from '../ports/language-model.port'
+import { type RetryOptions, retry } from '../resilience'
+
+const isRetryable = (error: unknown) =>
+  error instanceof AiError && (error.code === 'rate_limited' || error.code === 'overloaded')
+
+export function withAiRetry(
+  model: LanguageModel,
+  options: Omit<RetryOptions, 'shouldRetry'> = {},
+): LanguageModel {
+  const attempt = async <T>(request: AiRequest, call: () => Promise<T>) => {
+    try {
+      return await retry(call, {
+        ...options,
+        shouldRetry: isRetryable,
+        ...(request.signal ? { signal: request.signal } : {}),
+      })
+    } catch (error) {
+      if (request.signal?.aborted && !(error instanceof AiError)) {
+        throw new AiError('aborted', 'model request aborted', { cause: error })
+      }
+      throw error
+    }
+  }
+
+  return {
+    generateText: (request) => attempt(request, () => model.generateText(request)),
+    generateObject: (schema, request) =>
+      attempt(request, () => model.generateObject(schema, request)),
+    async *streamText(request) {
+      const { iterator, first } = await attempt(request, async () => {
+        const iterator = model.streamText(request)[Symbol.asyncIterator]()
+        return { iterator, first: await iterator.next() }
+      })
+      try {
+        if (first.done) return
+        yield first.value
+        while (true) {
+          const next = await iterator.next()
+          if (next.done) return
+          yield next.value
+        }
+      } finally {
+        await iterator.return?.()
+      }
+    },
+  }
 }
 `
 
@@ -72,12 +136,18 @@ export type AiErrorCode =
   | 'aborted'
   | 'provider'
 
-export type AiErrorDetails = { status?: number; retryAfter?: string; cause?: unknown }
+export type AiErrorDetails = {
+  status?: number
+  retryAfter?: string
+  retryAfterMs?: number
+  cause?: unknown
+}
 
 export class AiError extends Error {
   readonly code: AiErrorCode
   readonly status: number | undefined
   readonly retryAfter: string | undefined
+  readonly retryAfterMs: number | undefined
 
   constructor(code: AiErrorCode, message: string, details: AiErrorDetails = {}) {
     super(message, { cause: details.cause })
@@ -85,6 +155,7 @@ export class AiError extends Error {
     this.code = code
     this.status = details.status
     this.retryAfter = details.retryAfter
+    this.retryAfterMs = details.retryAfterMs
   }
 }
 `
@@ -122,9 +193,12 @@ export function toAiError(error: unknown): AiError {
   if (error instanceof Anthropic.APIError) {
     const body = errorBodySchema.safeParse(error.error)
     const type = body.success ? body.data.error.type : undefined
+    const retryAfterMsHeader = error.headers?.get('retry-after-ms')
+    const retryAfterMs = retryAfterMsHeader ? Number(retryAfterMsHeader) : Number.NaN
     const details = {
       status: error.status,
       retryAfter: error.headers?.get('retry-after') ?? undefined,
+      ...(Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? { retryAfterMs } : {}),
       cause: error,
     }
     if (error.status === 401 || error.status === 403 || type === 'authentication_error') {

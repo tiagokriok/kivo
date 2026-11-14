@@ -1,27 +1,37 @@
+import { aiResilienceHint, hasResilience } from './ai-templates.js'
+import type { Manifest } from './manifest.js'
+
 export const WORKERS_AI_ADAPTER_PATH = 'src/shared/adapters/workers-ai-language-model.adapter.ts'
 export const WORKERS_AI_TEST_PATH = 'src/shared/adapters/workers-ai-language-model.adapter.test.ts'
 export const WORKERS_AI_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 export const WORKERS_AI_DEFAULT_BINDING = 'AI'
 
-export const workersAiProviderHints = () => [
+export const workersAiProviderHints = (_packageManager?: string, manifest?: Manifest) => [
   `wrangler.jsonc: REQUIRED, add "ai": { "binding": "${WORKERS_AI_DEFAULT_BINDING}" }. No API key needed, usage is billed to your Cloudflare account`,
   `ai: AI_MODEL (default ${WORKERS_AI_DEFAULT_MODEL}), AI_TIMEOUT_MS and AI_MAX_TOKENS (default 2048) are optional`,
   'ai: AI_MODEL / AI_MAX_TOKENS defaults differ per provider; update or unset them if you swapped providers',
   'ai: import getLanguageModel from src/shared/ai/client (not the provider adapter) so swapping providers keeps your imports working',
   'ai: generateObject uses Workers AI JSON mode for the models listed in the adapter (JSON_MODE_MODELS), other models get the schema in the prompt. Output is always validated with your Zod schema',
   'ai: wrangler dev always calls the remote Workers AI (needs a Cloudflare login and bills your account). Test use cases with createFakeLanguageModel from src/shared/ai/fake-model, stream to clients with streamTextSse from src/shared/ai/sse',
+  ...(manifest && hasResilience(manifest) ? [aiResilienceHint] : []),
 ]
 
-export const workersAiClientFile =
-  () => `import { createLanguageModel } from '../adapters/workers-ai-language-model.adapter'
-import type { LanguageModel } from '../ports/language-model.port'
+export const workersAiClientFile = (
+  resilient = false,
+) => `import { createLanguageModel } from '../adapters/workers-ai-language-model.adapter'
+import type { LanguageModel } from '../ports/language-model.port'${
+  resilient
+    ? `
+import { withAiRetry } from './retry'`
+    : ''
+}
 
 const models = new WeakMap<object, LanguageModel>()
 
 export function getLanguageModel(env: object): LanguageModel {
   const cached = models.get(env)
   if (cached) return cached
-  const model = createLanguageModel(env)
+  const model = ${resilient ? 'withAiRetry(createLanguageModel(env))' : 'createLanguageModel(env)'}
   models.set(env, model)
   return model
 }

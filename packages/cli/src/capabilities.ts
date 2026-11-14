@@ -2,6 +2,7 @@ import {
   AI_CLIENT_PATH,
   AI_FAKE_PATH,
   AI_PORT_PATH,
+  AI_RETRY_PATH,
   AI_SSE_PATH,
   ANTHROPIC_AI_ADAPTER_PATH,
   ANTHROPIC_AI_TEST_PATH,
@@ -12,9 +13,11 @@ import {
   aiFakeFile,
   aiPort,
   aiProviderHints,
+  aiRetryFile,
   aiSseFile,
   anthropicAdapter,
   anthropicTestFile,
+  hasResilience,
 } from './ai-templates.js'
 import {
   AUTH_USER_PATH,
@@ -1025,9 +1028,10 @@ export const capabilities: CapabilityRegistry = {
           [AI_PORT_PATH]: aiPort(),
           [ANTHROPIC_AI_ADAPTER_PATH]: anthropicAdapter(manifest),
           [ANTHROPIC_AI_TEST_PATH]: anthropicTestFile(),
-          [AI_CLIENT_PATH]: aiClientFile(manifest.runtime),
+          [AI_CLIENT_PATH]: aiClientFile(manifest.runtime, hasResilience(manifest)),
           [AI_SSE_PATH]: aiSseFile(),
           [AI_FAKE_PATH]: aiFakeFile(),
+          ...(hasResilience(manifest) ? { [AI_RETRY_PATH]: aiRetryFile() } : {}),
         }),
       },
       'workers-ai': {
@@ -1036,13 +1040,14 @@ export const capabilities: CapabilityRegistry = {
         dependencies: [`zod@${versions.zod}`],
         hints: workersAiProviderHints,
         requires: { capabilities: ['config'] },
-        files: () => ({
+        files: (manifest) => ({
           [AI_PORT_PATH]: aiPort(),
           [WORKERS_AI_ADAPTER_PATH]: workersAiAdapter(),
           [WORKERS_AI_TEST_PATH]: workersAiTestFile(),
-          [AI_CLIENT_PATH]: workersAiClientFile(),
+          [AI_CLIENT_PATH]: workersAiClientFile(hasResilience(manifest)),
           [AI_SSE_PATH]: aiSseFile(),
           [AI_FAKE_PATH]: aiFakeFile(),
+          ...(hasResilience(manifest) ? { [AI_RETRY_PATH]: aiRetryFile() } : {}),
         }),
       },
     },
