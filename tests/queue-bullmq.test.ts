@@ -1,11 +1,15 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { capabilities } from '../packages/cli/src/capabilities.js'
 import type { Manifest } from '../packages/cli/src/manifest.js'
+import { bullmqWorkerEntryFile } from '../packages/cli/src/queue-bullmq-templates.js'
 import { renderManifestFiles } from '../packages/cli/src/render.js'
 import { versions } from '../packages/cli/src/versions.js'
 import { runCli } from './helpers/run-cli.js'
@@ -242,6 +246,54 @@ describe('bullmq queue adapter', () => {
     logJobFailure(logger, undefined, new Error('boom'))
 
     expect(logger.error).toHaveBeenCalledOnce()
+  })
+})
+
+describe('bullmq worker entry', () => {
+  async function stopTwice(closeMs: number, gapMs: number) {
+    const script = join(await makeTempDir(), 'worker.mjs')
+    const entry = stripTypeScriptTypes(bullmqWorkerEntryFile(true)).replace(/^import .*$/gm, '')
+    await writeFile(
+      script,
+      `const keepAlive = setInterval(() => {}, 1000)
+const startWorker = () => ({
+  close: () => new Promise((resolve) => setTimeout(resolve, ${closeMs})).finally(() => clearInterval(keepAlive)),
+})
+const getTelemetry = () => ({ shutdown: async () => console.log('flushed') })
+${entry}`,
+    )
+    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      output += chunk
+    })
+    const closed = once(child, 'close')
+    await once(child.stdout, 'data')
+
+    child.kill('SIGTERM')
+    await setTimeout(gapMs)
+    child.kill('SIGTERM')
+
+    const [code] = await closed
+    return { code, output }
+  }
+
+  it('flushes telemetry when the signal is forwarded twice', async () => {
+    const { code, output } = await stopTwice(300, 50)
+
+    expect(code, output).toBe(0)
+    expect(output).toContain('flushed')
+  })
+
+  it('forces the exit when the signal is sent again later', async () => {
+    const { code, output } = await stopTwice(5_000, 1_500)
+
+    expect(code, output).toBe(1)
+    expect(output).toContain('received again, forcing exit')
+    expect(output).not.toContain('flushed')
   })
 })
 
