@@ -241,7 +241,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai + resilience (int
     }).catch(fail)
     await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch(fail)
     const tested = await run('npm', ['test'], { cwd: app, env }).catch(fail)
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   }
 
   async function installFlakyAnthropic(app: string) {

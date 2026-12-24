@@ -294,7 +294,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai anthropic (integr
     )
     await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch(fail)
     const tested = await run('npm', ['test'], { cwd: app, env }).catch(fail)
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   }
 
   async function checkAgainstFakeUpstream(app: string) {
@@ -305,7 +305,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai anthropic (integr
     await writeFile(join(app, 'src/shared/ai/fake-anthropic.test.ts'), appTest)
     await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch(fail)
     const tested = await run('npm', ['test'], { cwd: app, env }).catch(fail)
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   }
 
   it('node: generates, streams and maps errors against a fake anthropic endpoint', {

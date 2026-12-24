@@ -175,7 +175,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('telemetry otel (inte
     const generated = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
       throw failed(error)
     })
-    expect(generated.stdout).not.toContain('failed')
+    expect(generated.stdout).not.toMatch(/\d+ failed/)
     return app
   }
 

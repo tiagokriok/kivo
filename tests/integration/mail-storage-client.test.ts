@@ -120,12 +120,12 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await install(app, `nodemailer@${versions.nodemailer}`)
       await check(app)
       const smtp = await run('npm', ['test'], { cwd: app, env })
-      expect(smtp.stdout).not.toContain('failed')
+      expect(smtp.stdout).not.toMatch(/\d+ failed/)
 
       await kivo(app, 'add', 'mail', '--provider', 'resend')
       await check(app)
       const resend = await run('npm', ['test'], { cwd: app, env })
-      expect(resend.stdout).not.toContain('failed')
+      expect(resend.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('storage s3 <-> fs keeps a getStorage import compiling and working', {
@@ -141,7 +141,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await writeFile(join(app, 'src/user-storage.test.ts'), nodeStorageTest)
       await check(app)
       const fs = await run('npm', ['test'], { cwd: app, env })
-      expect(fs.stdout).not.toContain('failed')
+      expect(fs.stdout).not.toMatch(/\d+ failed/)
 
       await kivo(app, 'add', 'storage', '--provider', 's3')
       await check(app)

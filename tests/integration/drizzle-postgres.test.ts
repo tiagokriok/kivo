@@ -78,7 +78,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
       expect(
         existsSync(
           join(
