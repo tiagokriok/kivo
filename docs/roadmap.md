@@ -72,4 +72,4 @@ i18n, monorepo and microservices, MongoDB, TypeORM.
 
 ## Open
 
-- **npm naming and project name:** postponed, and the project name may change. Preferred scope is `@kivo` (`@kivo/cli`, `@kivo/<package>`), with `@kivojs` as the fallback. `create-kivo` is free. The unscoped `kivo` package is taken, but the bin can still be called `kivo`.
+- **npm naming and project name:** postponed, and the project name may change. Preferred scope is `@kivo` (`@kivo/cli`, `@kivo/<package>`), with `@kivojs` as the fallback. The unscoped `kivo` package is taken, but the bin can still be called `kivo`.
