@@ -118,7 +118,7 @@ Run your package manager install first, or Kivo will skip the formatter.
 Real output of:
 
 ```bash
-pnpm create kivo demo
+kivo create demo
 cd demo
 kivo g resource products --entity product --crud
 kivo g module billing

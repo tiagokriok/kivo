@@ -1,22 +1,23 @@
 # Getting started
 
-## 1. Create a project
+## 1. Install the CLI and create a project
+
+Kivo is not on npm yet. Build it from source and set the `kivo` alias as in the [Quick start](../../README.md#quick-start), then run it outside the clone:
 
 ```bash
-pnpm dlx @tiagokriok/kivo create my-api   # or: pnpm create kivo my-api
+kivo create my-api --package-manager pnpm
+cd my-api
 ```
 
-`kivo create` and `create-kivo` are equivalent. See [create-kivo](create-kivo.md) for flags. This writes the starter, installs dependencies and makes an initial git commit.
+See [create-kivo](create-kivo.md) for flags. This writes the starter, installs dependencies and makes an initial git commit.
 
 ## 2. Run the `kivo` CLI
 
-The CLI is `@tiagokriok/kivo` (binary `kivo`). Generated projects do not depend on it. Run it from inside the project (any subdirectory works, the root is the nearest ancestor with `.kivo/manifest.json`):
+Generated projects do not depend on the CLI. Run it from inside the project (any subdirectory works, the root is the nearest ancestor with `.kivo/manifest.json`):
 
 ```bash
-pnpm dlx @tiagokriok/kivo --help
+kivo --help
 ```
-
-Examples below write `kivo` for short.
 
 ## 3. Generate a resource
 
