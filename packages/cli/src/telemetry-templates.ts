@@ -222,14 +222,22 @@ export function getTelemetry(env: NodeJS.ProcessEnv = process.env): Telemetry {
 
 export function startTelemetry(env: NodeJS.ProcessEnv = process.env): () => Promise<void> {
   const telemetry = getTelemetry(env)
+  let stopped: Promise<void> | undefined
+  const stop = () => {
+    stopped ??= telemetry.shutdown()
+    return stopped
+  }
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.once(signal, () => {
-      void telemetry.shutdown().then(() => {
+    // Stays registered while flushing, so a repeated signal does not kill the process first.
+    const onSignal = () => {
+      void stop().then(() => {
+        process.off(signal, onSignal)
         if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
       })
-    })
+    }
+    process.on(signal, onSignal)
   }
-  return () => telemetry.shutdown()
+  return stop
 }
 `
     : `import { getConfig } from '../../config'
