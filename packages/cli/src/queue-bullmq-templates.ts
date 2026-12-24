@@ -245,16 +245,19 @@ export const bullmqWorkerEntryFile = (
 ) => `import { startWorker } from './shared/queue/worker'${traced ? "\nimport { getTelemetry } from './shared/telemetry/client'" : ''}
 
 const worker = startWorker()${traced ? '\nconst telemetry = getTelemetry()' : ''}
-let closing = false
+let closingAt: number | undefined
 
 const SHUTDOWN_TIMEOUT_MS = 10_000
+const REPEATED_SIGNAL_MS = 1_000
 
 const shutdown = (signal: NodeJS.Signals) => {
-  if (closing) {
+  if (closingAt !== undefined) {
+    // tsx and npm forward signals, so one stop request can arrive twice.
+    if (performance.now() - closingAt < REPEATED_SIGNAL_MS) return
     console.error(\`\${signal} received again, forcing exit\`)
     process.exit(1)
   }
-  closing = true
+  closingAt = performance.now()
   setTimeout(() => {
     console.error('shutdown timed out, forcing exit')
     process.exit(1)
