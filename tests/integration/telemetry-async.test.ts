@@ -282,6 +282,11 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('telemetry async (int
     return { child, state }
   }
 
+  // The tsx bin repeats a signal its child does not acknowledge within 30 ms, then sends SIGKILL.
+  // On a busy machine that drops spans, so run the app without that parent process.
+  const spawnApp = (entry: string, cwd: string, extraEnv: Record<string, string>) =>
+    spawnGroup(process.execPath, ['--import', 'tsx', entry], cwd, extraEnv)
+
   async function stopGroup(child: ChildProcess, signal: NodeJS.Signals) {
     if (isDead(child)) return
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
@@ -326,7 +331,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('telemetry async (int
     await check(app)
     const receiver = await newReceiver()
     const port = await freePort()
-    const server = spawnGroup(join(app, 'node_modules', '.bin', 'tsx'), ['src/index.ts'], app, {
+    const server = spawnApp('src/index.ts', app, {
       PORT: String(port),
       OTEL_EXPORTER_OTLP_ENDPOINT: receiver.endpoint,
       OTEL_SERVICE_NAME: 'integration-api',
@@ -380,12 +385,12 @@ await queue.close()
 `
       await writeFile(join(app, 'src/clear.ts'), clear)
       await run(tsx, ['src/clear.ts'], { cwd: app, env: { ...env, ...common } })
-      const server = spawnGroup(tsx, ['src/index.ts'], app, {
+      const server = spawnApp('src/index.ts', app, {
         ...common,
         PORT: String(port),
         OTEL_SERVICE_NAME: 'integration-api',
       })
-      const worker = spawnGroup(tsx, ['src/worker.ts'], app, {
+      const worker = spawnApp('src/worker.ts', app, {
         ...common,
         OTEL_SERVICE_NAME: 'integration-worker',
       })
