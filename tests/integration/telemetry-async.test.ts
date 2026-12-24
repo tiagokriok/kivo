@@ -398,11 +398,14 @@ await queue.close()
         await stopGroup(server.child, 'SIGTERM')
         await stopGroup(worker.child, 'SIGTERM')
 
-        const spans = await receiver.waitForSpans([
-          'POST /users',
-          'enqueue send-welcome',
-          'consume send-welcome',
-        ])
+        const spans = await receiver
+          .waitForSpans(['POST /users', 'enqueue send-welcome', 'consume send-welcome'])
+          .catch((error) => {
+            const { exitCode, signalCode } = worker.child
+            throw new Error(
+              `${error.message}\nworker exit: ${exitCode ?? signalCode}\n${worker.state.output}`,
+            )
+          })
         assertAsyncSpans(spans, false)
         expect(worker.state.output).toContain('worker started')
       } finally {
