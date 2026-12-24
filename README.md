@@ -9,47 +9,60 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 
 ## Quick start
 
+Kivo is not on npm yet, so build it from source. You need Node >= 22, pnpm and git.
+
 ```bash
-pnpm dlx @tiagokriok/kivo create my-api   # or: pnpm create kivo my-api, npm create kivo@latest my-api
+git clone https://github.com/tiagokriok/kivo.git
+cd kivo
+pnpm install
+pnpm build
+alias kivo="node '$PWD/packages/cli/dist/bin.js'"   # lasts for this shell session
+```
+
+Then create a project outside the clone:
+
+```bash
+cd ..
+kivo create my-api --package-manager pnpm --yes   # without the flags it asks, npm is the default
 cd my-api
 pnpm dev                     # wrangler dev, GET /health
 ```
 
-For Node: `kivo create my-api --runtime node` (`pnpm dev` runs `tsx watch`, `pnpm build && pnpm start` runs the esbuild bundle).
+For Node: add `--runtime node` (`pnpm dev` runs `tsx watch`, `pnpm build && pnpm start` runs the esbuild bundle).
 
-Generate code with the `kivo` CLI (package `@tiagokriok/kivo`). It is not a dependency of the generated app, so run it through your package runner:
+Generated apps do not depend on the CLI. Run it from inside the project to generate code. Some `add` commands print packages to install and setup steps, which Kivo does not run for you. Do those before `pnpm test`:
 
 ```bash
-pnpm dlx @tiagokriok/kivo g resource products --crud
-pnpm dlx @tiagokriok/kivo add config --provider zod
-pnpm dlx @tiagokriok/kivo add cors --provider hono
-pnpm dlx @tiagokriok/kivo add logger --provider console
-pnpm dlx @tiagokriok/kivo add rate-limit --provider memory
-pnpm dlx @tiagokriok/kivo add db --provider drizzle-d1           # node: drizzle-sqlite | drizzle-postgres | prisma
-pnpm dlx @tiagokriok/kivo add auth --provider better-auth        # or clerk | workos
-pnpm dlx @tiagokriok/kivo add openapi --provider zod-openapi     # /openapi.json and /docs
-pnpm dlx @tiagokriok/kivo g resource notes --crud --adapter db --protected
-pnpm dlx @tiagokriok/kivo add cache --provider kv                # node: redis | memory
-pnpm dlx @tiagokriok/kivo add queue --provider cloudflare-queues # node: bullmq | memory
-pnpm dlx @tiagokriok/kivo add storage --provider r2-binding      # node: fs | s3
-pnpm dlx @tiagokriok/kivo add mail --provider resend             # node: smtp
-pnpm dlx @tiagokriok/kivo add events --provider memory
-pnpm dlx @tiagokriok/kivo add scheduler --provider native
-pnpm dlx @tiagokriok/kivo add resilience --provider native       # retry, timeout, circuit breaker
-pnpm dlx @tiagokriok/kivo add http --provider fetch              # typed client, retries with resilience
-pnpm dlx @tiagokriok/kivo g http-client billing --base-url https://billing.example.com
-pnpm dlx @tiagokriok/kivo add telemetry --provider otel          # OTLP spans for http, queue, scheduler, events
-pnpm dlx @tiagokriok/kivo add websocket --provider hono          # workers: hono | durable-objects (shared rooms)
-pnpm dlx @tiagokriok/kivo g websocket chat --protected           # typed frames, rooms, 401 without a bearer
-pnpm dlx @tiagokriok/kivo add ai --provider anthropic            # workers: workers-ai. Streaming, SSE helper, fake model
-pnpm dlx @tiagokriok/kivo add mcp --provider hono                # MCP server over Streamable HTTP
-pnpm dlx @tiagokriok/kivo g mcp-tool lookup-order                # tool over a use case, AuthUser with auth
-pnpm dlx @tiagokriok/kivo g job send-welcome
-pnpm dlx @tiagokriok/kivo g schedule cleanup --cron "0 * * * *"
+kivo g resource products --crud
+kivo add config --provider zod
+kivo add cors --provider hono
+kivo add logger --provider console
+kivo add rate-limit --provider memory
+kivo add db --provider drizzle-d1           # node: drizzle-sqlite | drizzle-postgres | prisma
+kivo add auth --provider better-auth        # or clerk | workos
+kivo add openapi --provider zod-openapi     # /openapi.json and /docs
+kivo g resource notes --crud --adapter db --protected
+kivo add cache --provider kv                # node: redis | memory
+kivo add queue --provider cloudflare-queues # node: bullmq | memory
+kivo add storage --provider r2-binding      # node: fs | s3
+kivo add mail --provider resend             # node: smtp
+kivo add events --provider memory
+kivo add scheduler --provider native
+kivo add resilience --provider native       # retry, timeout, circuit breaker
+kivo add http --provider fetch              # typed client, retries with resilience
+kivo g http-client billing --base-url https://billing.example.com
+kivo add telemetry --provider otel          # OTLP spans for http, queue, scheduler, events
+kivo add websocket --provider hono          # workers: hono | durable-objects (shared rooms)
+kivo g websocket chat --protected           # typed frames, rooms, 401 without a bearer
+kivo add ai --provider anthropic            # workers: workers-ai. Streaming, SSE helper, fake model
+kivo add mcp --provider hono                # MCP server over Streamable HTTP
+kivo g mcp-tool lookup-order                # tool over a use case, AuthUser with auth
+kivo g job send-welcome
+kivo g schedule cleanup --cron "0 * * * *"
 pnpm test
 ```
 
-Packages are not published yet (version `0.0.0`). To try them now, build this repo (see [Development](#development)) and run `node packages/cli/dist/bin.js create my-api` (or `node packages/create-kivo/dist/bin.js my-api`).
+The [docs](#docs) already show the commands for the published packages (`pnpm dlx @tiagokriok/kivo`, `npm create kivo`). Until the packages are on npm, do not run those: use the `kivo` alias above.
 
 ## Core concepts
 
