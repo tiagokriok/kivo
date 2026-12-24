@@ -245,7 +245,7 @@ describe('config', () => {
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('adds logger and logs request JSON via app.request()', { timeout: 120_000 }, async () => {
@@ -279,7 +279,7 @@ describe('logger', () => {
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('adds rate-limit with cors, config and logger installed and answers 429 past the limit', {
@@ -405,7 +405,7 @@ describe('rate limit config', () => {
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('v0.2 full stack: crud resource with CORS, 429 and log line through every middleware', {
@@ -472,7 +472,7 @@ describe('v0.2 full stack', () => {
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('adds clerk auth and answers 401 without a token, 200 with a valid one on a protected resource', {
@@ -577,7 +577,7 @@ describe('openapi', () => {
     await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
     await run('npm', ['run', 'typecheck'], { cwd: app, env })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   describe('workos auth', () => {
@@ -688,7 +688,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
       expect(tested.stdout).toContain('27 passed')
 
       await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
@@ -813,7 +813,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
         throw new Error(`${error.stdout}${error.stderr}`)
       })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
 
       await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
       const [migration] = (await readdir(join(app, 'drizzle'))).filter((name) =>

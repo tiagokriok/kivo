@@ -68,7 +68,7 @@ describe('products', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('adds cors and serves its headers', { timeout: 120_000 }, async () => {
@@ -90,7 +90,7 @@ describe('cors', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('adds config, reads cors origins from it and rejects invalid env', {
@@ -143,7 +143,7 @@ describe('config', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('adds logger and logs request JSON via app.request()', { timeout: 120_000 }, async () => {
@@ -177,7 +177,7 @@ describe('logger', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('swaps logger to pino and logs structured request and error lines', {
@@ -321,7 +321,7 @@ describe('pino logger', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('adds rate-limit with cors, config and logger installed and answers 429 past the limit', {
@@ -461,7 +461,7 @@ describe('rate limit config', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('v0.2 full stack: boots with env, CORS on 200 and 429, pino log lines, invalid env exits', {
@@ -590,7 +590,7 @@ describe('rate limit config', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
       expect(
         existsSync(
           join(
@@ -684,7 +684,7 @@ describe('rate limit config', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('adds openapi on top of auth and keeps every route, security and hc inference', {
@@ -784,7 +784,7 @@ describe('rate limit config', () => {
       await run(join(app, 'node_modules', '.bin', 'biome'), ['check', '.'], { cwd: app, env })
       await run('npm', ['run', 'typecheck'], { cwd: app, env })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     describe('workos auth', () => {

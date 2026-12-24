@@ -121,6 +121,6 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('v0.4 storage fs (int
     const tested = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
       throw new Error(`${error.stdout}${error.stderr}`)
     })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 })

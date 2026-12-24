@@ -456,8 +456,17 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       const generated = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
         throw failed(error)
       })
-      expect(generated.stdout).not.toContain('failed')
+      expect(generated.stdout).not.toMatch(/\d+ failed/)
+      if (variant.ai === 'workers-ai') await dropAiBinding(app)
       return app
+    }
+
+    // A real AI binding makes wrangler dev open a remote session, which needs a Cloudflare login.
+    // The routes use fakeBinding, so the served app does not need it.
+    async function dropAiBinding(app: string) {
+      const path = join(app, 'wrangler.jsonc')
+      const { ai: _ai, ...config } = JSON.parse(await readFile(path, 'utf8'))
+      await writeFile(path, `${JSON.stringify(config, null, 2)}\n`)
     }
 
     async function withServer(

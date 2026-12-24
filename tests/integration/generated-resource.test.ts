@@ -166,7 +166,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('g resource (integrat
     it('passes its own vitest suite', { timeout: 120_000 }, async () => {
       const tested = await run('npm', ['test'], { cwd: apps[validation], env })
       expect(tested.stdout).toContain('passed')
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     })
 
     it('compiles modules without Cloudflare types', { timeout: 120_000 }, async () => {

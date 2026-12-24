@@ -72,7 +72,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('cache memory (integr
         throw new Error(`${error.stdout}${error.stderr}`)
       })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
     },
   )
 })

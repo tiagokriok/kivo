@@ -98,7 +98,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
         throw new Error(`${error.stdout}${error.stderr}`)
       })
       const tested = await run('npm', ['test'], { cwd: app, env })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
 
       await run('npx', ['drizzle-kit', 'generate'], { cwd: app, env })
       const wrangler = join(app, 'node_modules', '.bin', 'wrangler')
