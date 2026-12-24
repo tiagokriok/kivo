@@ -62,7 +62,7 @@ kivo g schedule cleanup --cron "0 * * * *"
 pnpm test
 ```
 
-The [docs](#docs) already show the commands for the published packages (`pnpm dlx @tiagokriok/kivo`, `npm create kivo`). Until the packages are on npm, do not run those: use the `kivo` alias above.
+The [docs](#docs) use the same `kivo` alias.
 
 ## Core concepts
 

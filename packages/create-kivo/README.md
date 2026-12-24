@@ -2,11 +2,10 @@
 
 Scaffolds a Hono + TypeScript project (Cloudflare Workers by default, Node with `--runtime node`) ready for the `kivo` CLI.
 
+Not on npm yet. Build the repository from source and set the `kivo` alias as in the [Quick start](../../README.md#quick-start). `kivo create` does the same thing as this package:
+
 ```bash
-npm create kivo@latest my-api
-pnpm create kivo my-api
-yarn create kivo my-api
-bun create kivo my-api
+kivo create my-api
 ```
 
 Options: `--package-manager <npm|pnpm|yarn|bun>`, `--validation <zod|none>`, `--runtime <cloudflare-workers|node>`, `--yes`, `--skip-install`, `--skip-git`, `--help`.
