@@ -1,6 +1,9 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { capabilities, installedMiddleware } from '../packages/cli/src/capabilities.js'
@@ -300,5 +303,38 @@ describe('telemetry on node', () => {
     expect(result.stdout).not.toContain('update src/index.ts')
     expect(result.stderr).toContain('startTelemetry')
     expect(await read(root, 'src/index.ts')).toBe(edited)
+  })
+
+  it('flushes before exiting when the signal is repeated', async () => {
+    const client = renderManifestFiles(manifestFor('node'))[CLIENT] ?? ''
+    const start = client.indexOf('export function startTelemetry')
+    expect(start).toBeGreaterThan(-1)
+    const script = join(await makeTempDir(), 'client.mjs')
+    await writeFile(
+      script,
+      `const telemetry = {
+  shutdown: () => new Promise((resolve) => setTimeout(resolve, 300)).then(() => console.log('flushed')),
+}
+const getTelemetry = () => telemetry
+${stripTypeScriptTypes(client.slice(start))}
+startTelemetry()
+setInterval(() => {}, 1000)
+console.log('ready')
+`,
+    )
+    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk
+    })
+    const closed = once(child, 'close')
+    await once(child.stdout, 'data')
+
+    child.kill('SIGTERM')
+    await setTimeout(50)
+    child.kill('SIGTERM')
+
+    expect(await closed).toEqual([null, 'SIGTERM'])
+    expect(output).toContain('flushed')
   })
 })
