@@ -2,5 +2,60 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "article-digest",
   "main": "src/index.ts",
-  "compatibility_date": "2026-11-01"
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": "public"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "article-digest",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "QUEUE",
+        "queue": "article-digest-jobs"
+      }
+    ],
+    // MAX_ATTEMPTS in summarize-article.use-case.ts is the first run plus these retries.
+    "consumers": [
+      {
+        "queue": "article-digest-jobs",
+        "max_batch_size": 1,
+        "max_retries": 2
+      }
+    ]
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "ratelimits": [
+    {
+      "name": "BURST_LIMITER",
+      "namespace_id": "4201",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "17 4 * * *"
+    ]
+  },
+  "vars": {
+    "DAILY_SUMMARY_LIMIT": "40",
+    "VISITOR_DAILY_LIMIT": "5"
+  }
 }

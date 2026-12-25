@@ -1,20 +1,14 @@
-import { describe, expect, it } from 'vitest'
-import type { Article } from '../../domain/entities/article.entity'
+import { expect, it } from 'vitest'
+import { anArticle, stubRepository } from '../../testing'
 import { createGetArticle } from './get-article.use-case'
 
-describe('getArticle', () => {
-  const item: Article = { id: '1', name: 'first' }
-  const articleRepository = {
-    list: async () => [item],
-    getById: async (id: string) => (id === item.id ? item : undefined),
-  }
-  const useCase = createGetArticle({ articleRepository })
-
-  it('returns the item when it exists', async () => {
-    expect(await useCase.execute('1')).toEqual(item)
+it('getArticle asks for the article of that owner', async () => {
+  const article = anArticle()
+  const articleRepository = stubRepository({
+    getById: async (ownerId, id) => (ownerId === 'ana' && id === article.id ? article : undefined),
   })
+  const { execute } = createGetArticle({ articleRepository })
 
-  it('returns undefined when it does not exist', async () => {
-    expect(await useCase.execute('missing')).toBeUndefined()
-  })
+  expect(await execute('ana', article.id)).toEqual(article)
+  expect(await execute('bia', article.id)).toBeUndefined()
 })

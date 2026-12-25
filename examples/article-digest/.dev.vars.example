@@ -1,0 +1,2 @@
+# Copy to .dev.vars. Any 32+ random characters work locally.
+BETTER_AUTH_SECRET=

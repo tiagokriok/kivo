@@ -1,34 +1,34 @@
-import { Cron } from 'croner'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
+import { articlesTable } from '../modules/articles/adapters/outbound/article.schema'
+import { dailyUsageTable } from '../modules/articles/adapters/outbound/daily-usage.schema'
+import { createDrizzleArticleRepository } from '../modules/articles/adapters/outbound/drizzle-article-repository.adapter'
+import { addGuest, createArticlesTestDb } from '../modules/articles/testing'
 import { schedules } from '../schedules.generated'
+import { user } from '../shared/auth/auth.schema'
 import { getScheduler } from '../shared/scheduler/client'
-import { runPurgeExpired } from './purge-expired.schedule'
+import { GUEST_RETENTION_DAYS } from './purge-expired.schedule'
 
-vi.mock('./purge-expired.schedule', () => ({
-  runPurgeExpired: vi.fn(),
-}))
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000)
 
-const name = 'purge-expired'
-const task = schedules.find((candidate) => candidate.name === name)
+it('purge-expired deletes old guests with their articles, and past usage', async () => {
+  const db = await createArticlesTestDb()
+  const repository = createDrizzleArticleRepository(db)
+  await addGuest(db, 'old', daysAgo(GUEST_RETENTION_DAYS + 1))
+  await addGuest(db, 'recent', daysAgo(GUEST_RETENTION_DAYS - 1))
+  await repository.create('old', 'https://example.com/')
+  await repository.create('recent', 'https://example.com/')
+  const today = new Date().toISOString().slice(0, 10)
+  await db.insert(dailyUsageTable).values([
+    { day: '2026-01-01', subject: 'model-calls', count: 9 },
+    { day: today, subject: 'model-calls', count: 1 },
+  ])
+  const task = schedules.find(({ name }) => name === 'purge-expired')
 
-describe(name, () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
+  await getScheduler().dispatch(task?.cron ?? '', { DB: db.$client })
 
-  it('is registered and runs when its cron is dispatched', async () => {
-    if (!task) throw new Error('schedule is not registered')
-
-    await getScheduler().dispatch(task.cron, {})
-
-    expect(runPurgeExpired).toHaveBeenCalledExactlyOnceWith({})
-  })
-
-  it('has a next run after the pinned clock', () => {
-    if (!task) throw new Error('schedule is not registered')
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-01-31T23:59:30.000Z'))
-
-    expect(new Cron(task.cron).nextRun(new Date())).toBeInstanceOf(Date)
-  })
+  expect((await db.select().from(user).all()).map(({ id }) => id)).toEqual(['recent'])
+  expect((await db.select().from(articlesTable).all()).map((row) => row.ownerId)).toEqual([
+    'recent',
+  ])
+  expect((await db.select().from(dailyUsageTable).all()).map(({ day }) => day)).toEqual([today])
 })

@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { anonymous } from 'better-auth/plugins/anonymous'
 import { bearer } from 'better-auth/plugins/bearer'
 import type { Context, MiddlewareHandler } from 'hono'
 import { type Config, getConfig } from '../../config'
@@ -8,18 +9,18 @@ import { createDb, type Db } from '../db/client'
 import * as schema from './auth.schema'
 import type { AuthUser } from './auth-user'
 
-const CLIENT_IP_HEADER = 'cf-connecting-ip'
-
 const createAuth = (db: Db, config: Config) =>
   betterAuth({
     database: drizzleAdapter(db, { provider: 'sqlite', schema }),
     secret: config.betterAuthSecret,
     baseURL: config.betterAuthUrl,
-    emailAndPassword: { enabled: true },
-    // The default follows NODE_ENV and trusts any x-forwarded-for a client sends.
-    rateLimit: { enabled: config.appEnv === 'production' },
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
-    plugins: [bearer()],
+    // Visitors get a guest session: no sign-up form, no email or password to keep.
+    // Guest sign-in is limited per IP by burstLimit, and no IP is stored with the session.
+    rateLimit: { enabled: false },
+    advanced: { ipAddress: { disableIpTracking: true } },
+    // A guest has no profile to edit.
+    disabledPaths: ['/update-user'],
+    plugins: [bearer(), anonymous()],
   })
 
 type Auth = ReturnType<typeof createAuth>
