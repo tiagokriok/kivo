@@ -2,7 +2,7 @@
 
 The `kivo` CLI: generates Hono + TypeScript hexagonal modules (ports, use cases, adapters, controllers, resources) into a project created by `kivo create` (or `create-kivo`). Development-time only, generated apps have no Kivo dependency.
 
-Not on npm yet. Build it from source and set the `kivo` alias as in the [Quick start](../../README.md#quick-start), then run it inside a project:
+To install it and create a project, follow the [Quick start](https://github.com/tiagokriok/kivo#quick-start). Then run it inside the project:
 
 ```bash
 kivo g resource products --crud
@@ -14,8 +14,8 @@ On `cloudflare-workers` the entry `src/index.ts` re-exports the managed `src/han
 
 Requires Node >= 22 and a `.kivo/manifest.json` in the project.
 
-Docs: [Commands](../../docs/cli/commands.md), [Reference](../../docs/cli/reference.md), [repository README](../../README.md).
+Docs: [Commands](https://github.com/tiagokriok/kivo/blob/main/docs/cli/commands.md), [Reference](https://github.com/tiagokriok/kivo/blob/main/docs/cli/reference.md), [repository README](https://github.com/tiagokriok/kivo#readme).
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/tiagokriok/kivo/blob/main/LICENSE)
