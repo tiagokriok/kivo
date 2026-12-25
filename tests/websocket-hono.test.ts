@@ -181,13 +181,14 @@ async function loadGenerated(names: string[]) {
     ...Object.assign({}, ...names.map((name) => websocketFiles(name))),
   }
   const stubClient = `import { createMemoryBroadcaster } from '../adapters/memory-broadcaster.adapter'
+import { scopeBroadcaster } from './scope'
 
 export const upgradeWebSocket = (factory: unknown) => factory
 
 const broadcaster = createMemoryBroadcaster()
 
-export function getBroadcaster(_env: object = {}) {
-  return broadcaster
+export function getBroadcaster(_env: object, socketName: string) {
+  return scopeBroadcaster(broadcaster, socketName)
 }
 `
   for (const path of websocketPaths(files)) {
@@ -462,9 +463,25 @@ describe('generated socket handler', () => {
     const client = connect(chat)
     await client.send({ type: 'join', room: 'lobby' })
 
-    getBroadcaster({}).publish('lobby', { type: 'message', room: 'lobby', data: 'from-job' })
+    getBroadcaster({}, 'chat').publish('lobby', {
+      type: 'message',
+      room: 'lobby',
+      data: 'from-job',
+    })
 
     expect(client.ws.sent).toContainEqual({ type: 'message', room: 'lobby', data: 'from-job' })
+  })
+
+  it('keeps rooms with the same name on two sockets apart', async () => {
+    const { chat, getBroadcaster } = await loadGenerated(['chat'])
+    const client = connect(chat)
+    await client.send({ type: 'join', room: 'lobby' })
+
+    expect(getBroadcaster({}, 'account').publish('lobby', { data: 'private' })).toBe(0)
+    expect(getBroadcaster({}, 'account').count('lobby')).toBe(0)
+    expect(getBroadcaster({}, 'chat').count('lobby')).toBe(1)
+
+    expect(client.ws.sent).toEqual([{ type: 'joined', room: 'lobby' }])
   })
 })
 

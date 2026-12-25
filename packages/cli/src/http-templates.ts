@@ -216,6 +216,12 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Htt
     }
   } = options
 
+  // Default headers carry the client's credentials, so they only go to the base url's origin.
+  const isForeign = (target: string) =>
+    baseUrl !== undefined &&
+    ABSOLUTE_URL.test(target) &&
+    (!URL.canParse(target) || new URL(target).origin !== new URL(baseUrl).origin)
+
   const buildUrl = (target: string, query: HttpQuery | undefined) => {
     const raw =
       ABSOLUTE_URL.test(target) || !baseUrl
@@ -247,7 +253,9 @@ ${
     requestOptions: HttpRequestOptions<z.ZodType> = {},
   ): Promise<unknown> {
     const headers = new Headers({ accept: 'application/json' })
-    for (const [name, value] of Object.entries(defaultHeaders)) headers.set(name, value)
+    if (!isForeign(target)) {
+      for (const [name, value] of Object.entries(defaultHeaders)) headers.set(name, value)
+    }
     for (const [name, value] of Object.entries(requestOptions.headers ?? {})) {
       headers.set(name, value)
     }${traced ? '\n    injectTraceHeaders(headers)' : ''}

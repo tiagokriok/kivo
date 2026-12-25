@@ -136,7 +136,7 @@ export function createInMemoryProductRepository(seed: Product[] = []): ProductRe
     getById: async (id) => items.find((item) => item.id === id),
     create: async (input) => {
       sequence += 1
-      const item = { id: String(sequence), ...input }
+      const item = { ...input, id: String(sequence) }
       items.push(item)
       return item
     },
@@ -144,7 +144,7 @@ export function createInMemoryProductRepository(seed: Product[] = []): ProductRe
       const index = items.findIndex((item) => item.id === id)
       const current = items[index]
       if (!current) return undefined
-      const updated = { ...current, ...input }
+      const updated = { ...current, ...input, id }
       items[index] = updated
       return updated
     },

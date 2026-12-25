@@ -9,12 +9,31 @@ export const BULLMQ_WORKER_RUNNER_PATH = 'src/shared/queue/worker.ts'
 export const BULLMQ_QUEUE_TRACING_TEST_PATH = 'src/shared/adapters/bullmq-queue.tracing.test.ts'
 export const BULLMQ_WORKER_ENTRY_PATH = 'src/worker.ts'
 
+export const BULLMQ_DEFAULT_QUEUE_NAME = 'jobs'
+
+export const bullmqConfigSchema = () => `
+    QUEUE_NAME: z.preprocess(
+      blankToUndefined,
+      z
+        .string()
+        .regex(/^[^:]+$/, 'must not contain :')
+        .optional(),
+    ),`
+
+export const bullmqConfigRefine = () => `
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV === 'production' && !env.QUEUE_NAME)
+      ctx.addIssue({ code: 'custom', path: ['QUEUE_NAME'], message: 'required in production' })
+  })`
+
+export const bullmqConfigMapping = () => `
+    queueName: env.QUEUE_NAME ?? '${BULLMQ_DEFAULT_QUEUE_NAME}',`
+
 export const bullmqQueueAdapter = (
   traced = false,
 ) => `import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
 import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport { parseTraceMetadata, traceConsume, traceEnqueue } from '../telemetry/tracing'" : ''}
 
-export const QUEUE_NAME = 'kivo'
 export const DEFAULT_MAX_ATTEMPTS = 3
 export const DEFAULT_BACKOFF_MS = 1000
 
@@ -172,7 +191,6 @@ import {
   consoleErrorLogger,
   createBullmqQueue,
   defaultJobOptions,
-  QUEUE_NAME,
 } from '../adapters/bullmq-queue.adapter'
 import type { Queue as JobQueue } from '../ports/queue.port'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
 
@@ -181,7 +199,7 @@ export const connectionFor = (env: NodeJS.ProcessEnv) => ({
 })
 
 export function createProducer(env: NodeJS.ProcessEnv) {
-  const producer = new Queue(QUEUE_NAME, {
+  const producer = new Queue(getConfig(env).queueName, {
     connection: { ...connectionFor(env), enableOfflineQueue: false },
     defaultJobOptions,
   })
@@ -201,13 +219,13 @@ export function getQueue(env: NodeJS.ProcessEnv = process.env): JobQueue<typeof 
 `
 
 export const bullmqWorkerRunnerFile = (traced = false) => `import { Worker } from 'bullmq'
+import { getConfig } from '../../config'
 import { jobs } from '../../jobs.generated'
 import {
   consoleErrorLogger,
   createBullmqQueue,
   createJobProcessor,
   logJobFailure,
-  QUEUE_NAME,
   type QueueLogger,
 } from '../adapters/bullmq-queue.adapter'
 ${traced ? "import { getTelemetry } from '../telemetry/client'\n" : ''}import { connectionFor, createProducer } from './client'
@@ -228,7 +246,10 @@ ${
   })`
     : `  const processor = createJobProcessor(jobs, createBullmqQueue(jobs, producer))`
 }
-  const worker = new Worker(QUEUE_NAME, processor, { connection: connectionFor(env), concurrency })
+  const worker = new Worker(getConfig(env).queueName, processor, {
+    connection: connectionFor(env),
+    concurrency,
+  })
   worker.on('failed', (job, error) => logJobFailure(logger, job, error))
   worker.on('error', (error) => logger.error('worker error', { error }))
   return {
@@ -375,6 +396,7 @@ export const bullmqQueueFiles = (manifest: Manifest): Record<string, string> => 
 
 export const bullmqProviderHints = () => [
   `REDIS_URL: connection url (default ${REDIS_DEFAULT_URL} outside production), required with APP_ENV=production. Redis must run with maxmemory-policy noeviction (docker run -p 6379:6379 redis:7 redis-server --maxmemory-policy noeviction)`,
+  `QUEUE_NAME: the BullMQ queue, default ${BULLMQ_DEFAULT_QUEUE_NAME} outside production, required with APP_ENV=production. Apps that share a Redis need different names, or each worker takes the other app's jobs`,
   'package.json scripts: add "worker": "tsx watch src/worker.ts", "build:worker": "esbuild src/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/worker.js" and "start:worker": "node dist/worker.js". Run the worker as its own process next to the app. Jobs enqueued while it is down wait in Redis',
   'queue: bullmq retries a failing job up to 3 attempts with exponential backoff from 1s (defaultJobOptions in bullmq-queue.adapter.ts), logging every failure. A job that exhausts its attempts stays in the failed set (last 1000 kept). The worker closes gracefully on SIGTERM and SIGINT. A second signal or 10s without closing forces exit 1. With Redis unreachable the worker logs connection errors in a loop until it is back, and enqueue rejects right away',
 ]

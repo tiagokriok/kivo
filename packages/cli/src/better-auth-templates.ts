@@ -10,6 +10,7 @@ export const usesBetterAuth = (manifest: Manifest) =>
 const dbProvider = (manifest: Manifest) => manifest.capabilities.db?.provider
 
 export const betterAuthFile = (manifest: Manifest) => {
+  const node = manifest.runtime === 'node'
   const prisma = dbProvider(manifest) === 'prisma'
   const perRequest = dbProvider(manifest) === 'drizzle-d1'
   const dialect = dbProvider(manifest) === 'drizzle-postgres' ? 'pg' : 'sqlite'
@@ -39,7 +40,7 @@ const authFor = (c: Context<AppEnv>) => {
     : `const auth = createAuth(db, getConfig())
 
 const authFor = (_c: Context<AppEnv>) => auth`
-  return `import { betterAuth } from 'better-auth'
+  return `${node ? "import { getConnInfo } from '@hono/node-server/conninfo'\n" : ''}import { betterAuth } from 'better-auth'
 ${adapterImport}
 import { bearer } from 'better-auth/plugins/bearer'
 import type { Context, MiddlewareHandler } from 'hono'
@@ -48,12 +49,17 @@ import type { AppEnv } from '../../env'
 ${dbImport}
 ${schemaImport}import type { AuthUser } from './auth-user'
 
+const CLIENT_IP_HEADER = '${node ? 'x-kivo-client-ip' : 'cf-connecting-ip'}'
+
 const createAuth = (db: Db, config: Config) =>
   betterAuth({
     database: ${database},
     secret: config.betterAuthSecret,
     baseURL: config.betterAuthUrl,
     emailAndPassword: { enabled: true },
+    // The default follows NODE_ENV and trusts any x-forwarded-for a client sends.
+    rateLimit: { enabled: config.appEnv === 'production' },
+    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     plugins: [bearer()],
   })
 
@@ -71,7 +77,28 @@ export const betterAuthSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
 }
 
-export const betterAuthHandler = (c: Context<AppEnv>) => authFor(c).handler(c.req.raw)
+${
+  node
+    ? `const clientIp = (c: Context<AppEnv>) => {
+  const forwarded = getConfig().trustProxy
+    ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()
+    : undefined
+  try {
+    return forwarded || getConnInfo(c).remote.address
+  } catch {
+    return undefined
+  }
+}
+
+export const betterAuthHandler = (c: Context<AppEnv>) => {
+  const headers = new Headers(c.req.raw.headers)
+  const ip = clientIp(c)
+  if (ip) headers.set(CLIENT_IP_HEADER, ip)
+  else headers.delete(CLIENT_IP_HEADER)
+  return authFor(c).handler(new Request(c.req.raw, { headers }))
+}`
+    : 'export const betterAuthHandler = (c: Context<AppEnv>) => authFor(c).handler(c.req.raw)'
+}
 `
 }
 
@@ -96,11 +123,17 @@ export const betterAuthConfigMapping = () => `
 export const betterAuthMigrationHint = (manifest: Manifest) =>
   dbProvider(manifest) === 'prisma'
     ? 'better-auth: the user, session, account and verification models are in prisma/schema.prisma. Run db:generate and db:migrate to create the tables'
-    : `better-auth: the user, session, account and verification tables are in ${BETTER_AUTH_SCHEMA_PATH}. Run db:generate and db:migrate to create them`
+    : dbProvider(manifest) === 'drizzle-d1'
+      ? `better-auth: the user, session, account and verification tables are in ${BETTER_AUTH_SCHEMA_PATH}. Run drizzle-kit generate, then wrangler d1 migrations apply, to create them`
+      : `better-auth: the user, session, account and verification tables are in ${BETTER_AUTH_SCHEMA_PATH}. Run db:generate and db:migrate to create them`
 
 export const betterAuthHints = (_packageManager: string, manifest: Manifest) => [
   betterAuthMigrationHint(manifest),
   'better-auth: set BETTER_AUTH_SECRET (32+ characters, required when APP_ENV=production) and BETTER_AUTH_URL (your public base URL)',
+  'better-auth: sign-in attempts are limited per client IP in production, counted in memory per process or isolate' +
+    (manifest.runtime === 'node'
+      ? '. Behind a proxy you control set TRUST_PROXY=true, or every client shares the proxy address'
+      : ''),
   ...(manifest.runtime === 'cloudflare-workers'
     ? [
         'wrangler.jsonc: add "compatibility_flags": ["nodejs_compat"], better-auth needs AsyncLocalStorage on Workers',
@@ -109,7 +142,7 @@ export const betterAuthHints = (_packageManager: string, manifest: Manifest) => 
 ]
 
 export const betterAuthRemovalHints = [
-  'better-auth tables (user, session, account, verification) stay in the database: run db:generate to create a drop migration, then db:migrate',
+  'better-auth tables (user, session, account, verification) stay in the database: generate a drop migration and apply it (db:generate and db:migrate, or drizzle-kit generate and wrangler d1 migrations apply on Workers)',
 ]
 
 const sqliteTimestamp = (column: string) => `integer('${column}', { mode: 'timestamp_ms' })`

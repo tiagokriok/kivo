@@ -77,7 +77,7 @@ process.exit(0)
 
 const clearScript = `import { Queue } from 'bullmq'
 
-const queue = new Queue('kivo', { connection: { url: process.env.REDIS_URL } })
+const queue = new Queue('jobs', { connection: { url: process.env.REDIS_URL } })
 await queue.obliterate({ force: true })
 await queue.close()
 `

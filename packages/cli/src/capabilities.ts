@@ -41,6 +41,7 @@ import {
   betterAuthHints,
   betterAuthRemovalHints,
   betterAuthSchemaFile,
+  usesBetterAuth,
 } from './better-auth-templates.js'
 import {
   KV_CACHE_ADAPTER_PATH,
@@ -172,6 +173,9 @@ import {
   prismaTestFile,
 } from './prisma-templates.js'
 import {
+  bullmqConfigMapping,
+  bullmqConfigRefine,
+  bullmqConfigSchema,
   bullmqProviderHints,
   bullmqQueueFiles,
   bullmqTelemetryHints,
@@ -271,6 +275,7 @@ import {
   workosConfigMapping,
   workosConfigRefine,
   workosConfigSchema,
+  workosHints,
 } from './workos-templates.js'
 
 export type Runtime = Manifest['runtime']
@@ -309,14 +314,14 @@ export type CapabilityRegistry = Record<string, Capability>
 export const CONFIG_PATH = 'src/config.ts'
 export const CORS_MIDDLEWARE_PATH = 'src/shared/middleware/cors.middleware.ts'
 
-const rateLimitSchema = (node: boolean) => `
+const rateLimitSchema = () => `
     RATE_LIMIT_MAX: z.preprocess(blankToUndefined, z.coerce.number().int().positive().default(100)),
     RATE_LIMIT_WINDOW_MS: z.preprocess(
       blankToUndefined,
       z.coerce.number().int().positive().default(60_000),
-    ),${
-      node
-        ? `
+    ),`
+
+const trustProxySchema = () => `
     TRUST_PROXY: z
       .preprocess(
         (value) => {
@@ -326,12 +331,13 @@ const rateLimitSchema = (node: boolean) => `
         z.enum(['true', 'false', '1', '0']).default('false'),
       )
       .transform((value) => value === 'true' || value === '1'),`
-        : ''
-    }`
 
-const rateLimitMapping = (node: boolean) => `
+const trustProxyMapping = () => `
+    trustProxy: env.TRUST_PROXY,`
+
+const rateLimitMapping = () => `
     rateLimitMax: env.RATE_LIMIT_MAX,
-    rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,${node ? '\n    trustProxy: env.TRUST_PROXY,' : ''}`
+    rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,`
 
 type ConfigContribution = { schema: string; mapping: string; refine?: string }
 
@@ -340,9 +346,14 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
   const { capabilities: installed } = manifest
   return [
     installed['rate-limit'] && {
-      schema: rateLimitSchema(node),
-      mapping: rateLimitMapping(node),
+      schema: rateLimitSchema(),
+      mapping: rateLimitMapping(),
     },
+    node &&
+      (installed['rate-limit'] || usesBetterAuth(manifest)) && {
+        schema: trustProxySchema(),
+        mapping: trustProxyMapping(),
+      },
     installed.db?.provider === 'drizzle-postgres' && {
       schema: postgresConfigSchema(),
       mapping: postgresConfigMapping(),
@@ -398,6 +409,11 @@ const configContributions = (manifest: Manifest): ConfigContribution[] => {
       schema: redisConfigSchema(),
       mapping: redisConfigMapping(),
       refine: redisConfigRefine(),
+    },
+    installed.queue?.provider === 'bullmq' && {
+      schema: bullmqConfigSchema(),
+      mapping: bullmqConfigMapping(),
+      refine: bullmqConfigRefine(),
     },
     installed.storage?.provider === 'fs' && {
       schema: fsConfigSchema(),
@@ -499,9 +515,15 @@ export function getConfig(env: object = {}): Config {
 }
 `
 
+const configHint = (manifest: Manifest) =>
+  manifest.runtime === 'node'
+    ? 'config: APP_ENV=production turns on the checks for variables that production needs. It defaults to production when NODE_ENV=production, else to development'
+    : 'config: APP_ENV=production turns on the checks for variables that production needs. The deploy script of new projects passes it; in older ones set "deploy": "wrangler deploy --var APP_ENV:production"'
+
 const zodConfigNode = (manifest: Manifest) => `${zodConfigHead(manifest)}
 export function getConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return parseConfig(env)
+  const inherited = env.NODE_ENV === 'production' ? { APP_ENV: 'production' } : {}
+  return parseConfig({ ...inherited, ...env })
 }
 `
 
@@ -539,6 +561,7 @@ export const capabilities: CapabilityRegistry = {
       zod: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: ['zod'],
+        hints: (_packageManager, manifest) => [configHint(manifest)],
         requires: { validation: 'zod' },
         files: (manifest) => ({
           [CONFIG_PATH]:
@@ -641,6 +664,7 @@ export const capabilities: CapabilityRegistry = {
       workos: {
         runtimes: ['cloudflare-workers', 'node'],
         dependencies: [`jose@${versions.jose}`],
+        hints: workosHints,
         requires: { capabilities: ['config'] },
         middleware: {
           imports: ["import { workosAuth } from './shared/auth/workos-auth.middleware'"],

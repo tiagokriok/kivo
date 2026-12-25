@@ -1,5 +1,6 @@
 import { byBiomeOrder } from './events-templates.js'
 import type { Manifest } from './manifest.js'
+import { ORIGIN_MIDDLEWARE_PATH, originMiddlewareFile } from './origin-templates.js'
 import { toPascalCase } from './render.js'
 import { tracingAsyncHints } from './telemetry-async-templates.js'
 import { tracesWebsocket, websocketTracingHint } from './telemetry-websocket-templates.js'
@@ -8,6 +9,7 @@ export const WEBSOCKET_PORT_PATH = 'src/shared/ports/websocket.port.ts'
 export const WEBSOCKET_ADAPTER_PATH = 'src/shared/adapters/memory-broadcaster.adapter.ts'
 export const WEBSOCKET_ADAPTER_TEST_PATH = 'src/shared/adapters/memory-broadcaster.adapter.test.ts'
 export const WEBSOCKET_CLIENT_PATH = 'src/shared/websocket/client.ts'
+export const WEBSOCKET_SCOPE_PATH = 'src/shared/websocket/scope.ts'
 export const WEBSOCKET_SESSION_PATH = 'src/shared/websocket/session.ts'
 export const WEBSOCKET_SESSION_TEST_PATH = 'src/shared/websocket/session.test.ts'
 export const WEBSOCKET_SOCKET_PATH = 'src/shared/websocket/socket.ts'
@@ -133,6 +135,25 @@ export function createMemoryBroadcaster<Out = unknown>(): Broadcaster<Out> {
     count(room) {
       return rooms.get(room)?.size ?? 0
     },
+  }
+}
+`
+
+export const websocketScopeFile =
+  () => `import type { Broadcaster, Subscriber } from '../ports/websocket.port'
+
+// Rooms belong to one socket: /ws/chat and /ws/account can both have a "lobby" and never meet.
+export function scopeBroadcaster<Out>(
+  broadcaster: Broadcaster,
+  socketName: string,
+): Broadcaster<Out> {
+  const scoped = (room: string) => \`\${socketName}:\${room}\`
+  return {
+    join: (room, subscriber) => broadcaster.join(scoped(room), subscriber as Subscriber),
+    leave: (room, subscriber) => broadcaster.leave(scoped(room), subscriber as Subscriber),
+    leaveAll: (subscriber) => broadcaster.leaveAll(subscriber as Subscriber),
+    publish: (room, message) => broadcaster.publish(scoped(room), message),
+    count: (room) => broadcaster.count(scoped(room)),
   }
 }
 `
@@ -547,6 +568,7 @@ export const socketLogger = createConsoleLogger()
 export const durableClientFile = (auth = false) => `import { z } from 'zod'
 import type { Broadcaster } from '../ports/websocket.port'
 import type { ${WEBSOCKET_ROOM_CLASS} } from './room'
+import { scopeBroadcaster } from './scope'
 
 export const WEBSOCKET_BINDING = '${WEBSOCKET_BINDING}'
 ${auth ? `export const USER_HEADER = '${WEBSOCKET_USER_HEADER}'\n` : ''}
@@ -576,17 +598,20 @@ const insideHandlersOnly = () => {
   )
 }
 
-export function getBroadcaster<Out = unknown>(env: object = {}): Broadcaster<Out> {
+export function getBroadcaster<Out = unknown>(env: object, socketName: string): Broadcaster<Out> {
   const existing = local.get(env)
-  if (existing) return existing as Broadcaster<Out>
+  if (existing) return scopeBroadcaster(existing, socketName)
   const stub = getRoomsStub(env)
-  return {
-    join: insideHandlersOnly,
-    leave: insideHandlersOnly,
-    leaveAll: insideHandlersOnly,
-    publish: (room, message) => stub.publish(room, message),
-    count: (room) => stub.count(room),
-  } as Broadcaster<Out>
+  return scopeBroadcaster(
+    {
+      join: insideHandlersOnly,
+      leave: insideHandlersOnly,
+      leaveAll: insideHandlersOnly,
+      publish: (room, message) => stub.publish(room, message),
+      count: (room) => stub.count(room),
+    } as Broadcaster,
+    socketName,
+  )
 }
 `
 
@@ -836,29 +861,37 @@ export const websocketClientFile = (runtime: Manifest['runtime']) =>
 import { WebSocketServer } from 'ws'
 import { createMemoryBroadcaster } from '../adapters/memory-broadcaster.adapter'
 import type { Broadcaster } from '../ports/websocket.port'
+import { scopeBroadcaster } from './scope'
 
 export { upgradeWebSocket }
 
-export const websocketServer = new WebSocketServer({ noServer: true })
+// ws accepts frames of up to 100 MiB by default. A larger frame closes the connection (1009).
+export const MAX_FRAME_BYTES = 1024 * 1024
+
+export const websocketServer = new WebSocketServer({
+  noServer: true,
+  maxPayload: MAX_FRAME_BYTES,
+})
 
 let broadcaster: Broadcaster | undefined
 
-export function getBroadcaster<Out = unknown>(_env: object = {}): Broadcaster<Out> {
+export function getBroadcaster<Out = unknown>(_env: object, socketName: string): Broadcaster<Out> {
   broadcaster ??= createMemoryBroadcaster()
-  return broadcaster as Broadcaster<Out>
+  return scopeBroadcaster(broadcaster, socketName)
 }
 `
     : `import { upgradeWebSocket } from 'hono/cloudflare-workers'
 import { createMemoryBroadcaster } from '../adapters/memory-broadcaster.adapter'
 import type { Broadcaster } from '../ports/websocket.port'
+import { scopeBroadcaster } from './scope'
 
 export { upgradeWebSocket }
 
 let broadcaster: Broadcaster | undefined
 
-export function getBroadcaster<Out = unknown>(_env: object = {}): Broadcaster<Out> {
+export function getBroadcaster<Out = unknown>(_env: object, socketName: string): Broadcaster<Out> {
   broadcaster ??= createMemoryBroadcaster()
-  return broadcaster as Broadcaster<Out>
+  return scopeBroadcaster(broadcaster, socketName)
 }
 `
 
@@ -867,14 +900,17 @@ export const websocketRegistryFile = (
   durable = false,
   logging = false,
   tracing = false,
+  auth = false,
 ) => {
   const named = logging && !durable && !tracing
+  const checked = auth && sockets.length > 0
   const guarded = new Set(sockets.filter((socket) => socket.protected).map((socket) => socket.name))
   const names = [...new Set(sockets.map((socket) => socket.name))].sort(byBiomeOrder)
   const imports = [
     "import type { Hono } from 'hono'",
     ...(durable ? ["import type { z } from 'zod'"] : []),
     "import type { AppEnv } from './env'",
+    ...(checked ? ["import { sameOriginOnly } from './shared/middleware/origin.middleware'"] : []),
     ...(guarded.size > 0
       ? ["import { requireAuth } from './shared/middleware/require-auth.middleware'"]
       : []),
@@ -904,7 +940,7 @@ ${names.map((name) => `    case '${name}':\n      return ${websocketNames(name).
     : ''
   const routes = names.map(
     (name) =>
-      `  app.get('${websocketRoute(name)}', ${guarded.has(name) ? 'requireAuth, ' : ''}${named ? `namedSocket('${name}'), ` : ''}${tracing ? `tracedSocket('${name}'), ` : ''}${websocketNames(name).socket})\n`,
+      `  app.get('${websocketRoute(name)}', ${checked ? 'sameOriginOnly, ' : ''}${guarded.has(name) ? 'requireAuth, ' : ''}${named ? `namedSocket('${name}'), ` : ''}${tracing ? `tracedSocket('${name}'), ` : ''}${websocketNames(name).socket})\n`,
   )
   return `${imports.join('\n')}
 ${definitions}
@@ -958,7 +994,7 @@ type Definition = ${
 export const ${definition}: Definition = {
   inbound: clientMessageSchema,
   onMessage(message, socket, { env }) {
-    const broadcaster = getBroadcaster<${server}>(env)
+    const broadcaster = getBroadcaster<${server}>(env, '${name}')
     switch (message.type) {
       case 'join':
         broadcaster.join(message.room, socket)
@@ -978,7 +1014,7 @@ export const ${definition}: Definition = {
     }
   },
   onClose(socket, { env }) {
-    getBroadcaster<${server}>(env).leaveAll(socket)
+    getBroadcaster<${server}>(env, '${name}').leaveAll(socket)
   },
 }
 
@@ -1057,7 +1093,11 @@ describe('${name} websocket', () => {
     const client = connect()
     await client.send({ type: 'join', room })
 
-    getBroadcaster(${env}).publish(room, { type: 'message', room, data: 'from-app' })
+    getBroadcaster(${env}, '${name}').publish(room, {
+      type: 'message',
+      room,
+      data: 'from-app',
+    })
 
     expect(client.sent).toContainEqual({ type: 'message', room, data: 'from-app' })
   })
@@ -1087,6 +1127,7 @@ export const websocketCapabilityFiles = (manifest: Manifest): Record<string, str
     [WEBSOCKET_CLIENT_PATH]: durable
       ? durableClientFile(auth)
       : websocketClientFile(manifest.runtime),
+    [WEBSOCKET_SCOPE_PATH]: websocketScopeFile(),
     [WEBSOCKET_SESSION_PATH]: websocketSessionFile(durable, logging, tracing),
     [WEBSOCKET_SESSION_TEST_PATH]: websocketSessionTestFile(logging),
     [WEBSOCKET_SOCKET_PATH]: durable
@@ -1097,7 +1138,9 @@ export const websocketCapabilityFiles = (manifest: Manifest): Record<string, str
       durable,
       logging,
       tracing,
+      auth,
     ),
+    ...(auth ? { [ORIGIN_MIDDLEWARE_PATH]: originMiddlewareFile(manifest.runtime) } : {}),
     ...(durable ? { [WEBSOCKET_ROOM_PATH]: durableRoomFile(auth, logging, tracing) } : {}),
     ...(loggerProvider ? { [WEBSOCKET_LOGGER_PATH]: websocketLoggerFile(loggerProvider) } : {}),
   }

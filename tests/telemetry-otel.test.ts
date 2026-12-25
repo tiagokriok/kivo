@@ -334,7 +334,7 @@ console.log('ready')
     await setTimeout(50)
     child.kill('SIGTERM')
 
-    expect(await closed).toEqual([null, 'SIGTERM'])
+    expect(await closed).toEqual([143, null])
     expect(output).toContain('flushed')
   })
 })

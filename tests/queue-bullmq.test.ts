@@ -167,6 +167,22 @@ describe('queue bullmq capability', () => {
       run(biome, ['lint', '--config-path', dir, join(dir, 'config.ts')]),
     ).resolves.toBeDefined()
   })
+
+  it('names the queue from QUEUE_NAME and requires it in production', async () => {
+    const dir = await makeTempDir()
+    const files = renderManifestFiles(manifestFor({ queue: 'bullmq' }))
+    await writeFile(join(dir, 'config.ts'), files[CONFIG] as string)
+    const { getConfig } = (await import(join(dir, 'config.ts'))) as {
+      getConfig: (env: Record<string, string>) => { queueName: string }
+    }
+
+    expect(getConfig({}).queueName).toBe('jobs')
+    expect(getConfig({ QUEUE_NAME: 'shop' }).queueName).toBe('shop')
+    expect(() => getConfig({ QUEUE_NAME: 'a:b' })).toThrow(/QUEUE_NAME/)
+    expect(() => getConfig({ APP_ENV: 'production', REDIS_URL: 'redis://x:1' })).toThrow(
+      /QUEUE_NAME/,
+    )
+  })
 })
 
 describe('bullmq queue adapter', () => {

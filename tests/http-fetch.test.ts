@@ -202,6 +202,25 @@ describe('generated fetch http client', () => {
     expect(new Headers(calls[0]?.init.headers).get('content-type')).toBe('application/json')
   })
 
+  it('keeps default headers off requests to another origin', async () => {
+    const { createFetchHttpClient } = await loadGenerated()
+    const { calls, fetchStub } = stubFetch(() => Response.json({}))
+    const http = createFetchHttpClient({
+      baseUrl: 'https://api.test/v1',
+      headers: { authorization: 'Bearer secret' },
+      fetch: fetchStub,
+    })
+
+    await http.get('/users')
+    await http.get('https://api.test/v1/users?page=2')
+    await http.get('https://elsewhere.test/users')
+    await http.get('http://api.test/v1/users')
+    await http.get('https://elsewhere.test/users', { headers: { authorization: 'Bearer own' } })
+
+    const sent = calls.map((call) => new Headers(call.init.headers).get('authorization'))
+    expect(sent).toEqual(['Bearer secret', 'Bearer secret', null, null, 'Bearer own'])
+  })
+
   it.each(['get', 'put', 'patch', 'delete'] as const)('uses the %s method', async (method) => {
     const { createFetchHttpClient } = await loadGenerated()
     const { calls, fetchStub } = stubFetch(() => Response.json({}))
