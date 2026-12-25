@@ -12,20 +12,22 @@ export const runtimes = z.enum(['cloudflare-workers', 'node'])
 
 export const resourceAdapters = z.enum(['memory', 'db'])
 
-export const manifestSchema = z.object({
+// Strict: an older CLI must refuse a manifest with fields it does not know. Dropping them
+// would erase what a newer CLI recorded on the next write.
+export const manifestSchema = z.strictObject({
   version: z.literal(1),
   runtime: runtimes,
   validation: z.enum(['zod', 'none']),
   modules: z.record(
     z.string(),
-    z.object({
+    z.strictObject({
       entity: z.string(),
       controllers: z.array(z.string()),
       useCases: z.array(z.object({ name: z.string(), uses: z.array(z.string()) })),
       ports: z.array(z.string()),
       adapters: z.array(z.object({ name: z.string(), port: z.string().nullable() })),
       resource: z
-        .object({
+        .strictObject({
           entity: z.string(),
           validation: z.enum(['zod', 'none']),
           tests: z.boolean(),

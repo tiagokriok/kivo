@@ -29,6 +29,23 @@ describe('package manager', () => {
     expect(result.calls.map((call) => call.cmd)).toEqual([pm])
   })
 
+  it.each([
+    ['cloudflare-workers', 'allowBuilds:\n  esbuild: true\n  workerd: true\n'],
+    ['node', 'allowBuilds:\n  esbuild: true\n'],
+  ])('approves the starter build scripts for pnpm on %s', async (runtime, expected) => {
+    const cwd = await makeTempDir()
+    await runCli([...quiet, '--package-manager', 'pnpm', '--runtime', runtime], { cwd })
+
+    expect(await readFile(join(cwd, 'my-api/pnpm-workspace.yaml'), 'utf8')).toBe(expected)
+  })
+
+  it('writes no pnpm file for other package managers', async () => {
+    const cwd = await makeTempDir()
+    await runCli([...quiet, '--package-manager', 'npm'], { cwd })
+
+    await expect(readFile(join(cwd, 'my-api/pnpm-workspace.yaml'))).rejects.toThrow('ENOENT')
+  })
+
   it('falls back to npm for an unknown user agent', async () => {
     const cwd = await makeTempDir()
     const result = await runCli(['create-kivo', 'my-api', '--yes', '--skip-git'], {

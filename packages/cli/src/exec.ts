@@ -3,7 +3,7 @@ import type { Exec } from './io.js'
 
 export const quoteForShell = (arg: string) => `"${arg.replaceAll('"', '""')}"`
 
-export const realExec: Exec = (cmd, args, { cwd, inherit, input }) =>
+export const realExec: Exec = (cmd, args, { cwd, inherit, quiet, input }) =>
   new Promise((resolve) => {
     const windows = process.platform === 'win32'
     const child = spawn(
@@ -15,7 +15,7 @@ export const realExec: Exec = (cmd, args, { cwd, inherit, input }) =>
         stdio: [
           input !== undefined ? 'pipe' : inherit ? 'inherit' : 'ignore',
           inherit ? 'inherit' : 'pipe',
-          'inherit',
+          quiet ? 'ignore' : 'inherit',
         ],
       },
     )

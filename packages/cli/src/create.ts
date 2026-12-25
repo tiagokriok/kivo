@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { type CliIo, type Exec, ExitCode, UsageError } from './io.js'
 import { type Manifest, manifestSchema, runtimes } from './manifest.js'
 import { renderStarter } from './templates.js'
+import { cliVersion } from './version.js'
 
 const usage = (program: string) => `${program} <name> [options]
 
@@ -17,6 +18,7 @@ Options:
   --skip-install          Do not install dependencies
   --skip-git              Do not initialize git
   --help                  Show this help
+  --version               Print the version
 `
 
 const packageManagers = z.enum(['npm', 'pnpm', 'yarn', 'bun'])
@@ -46,11 +48,16 @@ export async function createMain(
         'skip-install': { type: 'boolean' },
         'skip-git': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
       },
     })
 
     if (values.help) {
       io.stdout.write(usage(program))
+      return ExitCode.ok
+    }
+    if (values.version) {
+      io.stdout.write(`${await cliVersion()}\n`)
       return ExitCode.ok
     }
 
@@ -131,7 +138,9 @@ export async function createMain(
     } satisfies Manifest
 
     try {
-      for (const [path, contents] of Object.entries(renderStarter({ name, manifest }))) {
+      for (const [path, contents] of Object.entries(
+        renderStarter({ name, manifest, packageManager }),
+      )) {
         const file = join(target, path)
         await mkdir(dirname(file), { recursive: true })
         await writeFile(file, contents)
@@ -170,12 +179,15 @@ export async function createMain(
 }
 
 async function initGit(exec: Exec, cwd: string, io: CliIo): Promise<void> {
-  const inside = await exec('git', ['rev-parse', '--is-inside-work-tree'], { cwd })
+  const inside = await exec('git', ['rev-parse', '--is-inside-work-tree'], {
+    cwd,
+    quiet: true,
+  })
   if (inside.code === 0) {
     io.stdout.write('Inside an existing git repository, skipping git init\n')
     return
   }
-  const init = await exec('git', ['init'], { cwd })
+  const init = await exec('git', ['init'], { cwd, quiet: true })
   if (init.code !== 0) {
     io.stderr.write('warning: git init failed, skipped\n')
     return

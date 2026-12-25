@@ -132,7 +132,7 @@ pnpm ci:fast     # install, build, typecheck, lint and unit tests (integration s
 pnpm ci:local    # same plus the full integration suite against a Redis container (needs Docker)
 ```
 
-GitHub Actions is disabled, so run `pnpm ci:local` before merging. Both run at low CPU and IO priority with one Vitest worker; set `KIVO_CI_WORKERS` for more.
+GitHub Actions runs the same checks on Node 22 and 24 for every pull request and push to `main`. The two local scripts run at low CPU and IO priority with 4 Vitest workers; set `KIVO_CI_WORKERS` to change that.
 
 To publish a version to npm, see [Releasing](docs/releasing.md).
 

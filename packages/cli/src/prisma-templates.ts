@@ -103,7 +103,7 @@ ${signature(`export function createPrisma${e}Repository`, 'db: Db', `: ${e}Repos
     getById: find,`
   if (!crud) return `${head}\n  }\n}\n`
   return `${head}
-    create: async (input) => model.create({ data: { id: crypto.randomUUID(), ...input } }),
+    create: async (input) => model.create({ data: { ...input, id: crypto.randomUUID() } }),
     update: async (id, input) => {
       if (input.name === undefined) return find(id)
       const { count } = await model.updateMany({ where: { id }, data: { name: input.name } })
@@ -127,7 +127,7 @@ export const prismaProviderHints = (packageManager: string) => [
   'biome.json (add): "!src/shared/db/generated" to files.includes so the generated client is not linted',
   ...(packageManager === 'pnpm'
     ? [
-        'prisma and better-sqlite3 run install scripts: add "pnpm": { "onlyBuiltDependencies": ["better-sqlite3", "prisma", "@prisma/engines"] } to package.json, then reinstall',
+        'prisma and better-sqlite3 run install scripts, which pnpm blocks until approved (pnpm 11 and later fail the install). After installing, run: pnpm approve-builds better-sqlite3 prisma @prisma/engines',
       ]
     : []),
 ]
