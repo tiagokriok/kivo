@@ -40,3 +40,25 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  # The example is a project of its own, with its own lockfile.
+  example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/article-digest
+    env:
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: examples/article-digest/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm exec biome check .
+      - run: pnpm test
+      - run: pnpm exec wrangler deploy --dry-run

@@ -4,9 +4,9 @@ export type DeleteArticleDeps = {
   articleRepository: ArticleRepository
 }
 
-export function createDeleteArticle(_deps: DeleteArticleDeps) {
+export function createDeleteArticle(deps: DeleteArticleDeps) {
   return {
-    execute: async () => {},
+    execute: (ownerId: string, id: string) => deps.articleRepository.remove(ownerId, id),
   }
 }
 

@@ -6,7 +6,7 @@ export type ListArticlesDeps = {
 
 export function createListArticles(deps: ListArticlesDeps) {
   return {
-    execute: () => deps.articleRepository.list(),
+    execute: (ownerId: string) => deps.articleRepository.list(ownerId),
   }
 }
 

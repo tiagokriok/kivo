@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["packages/**", "tests/**", "*.json", "*.ts", "!**/dist", "!**/__snapshots__"]
+    "includes": [
+      "packages/**",
+      "tests/**",
+      "*.json",
+      "*.ts",
+      "!**/dist",
+      "!**/__snapshots__",
+      "!!examples"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

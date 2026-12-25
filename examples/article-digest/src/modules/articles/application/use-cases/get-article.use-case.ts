@@ -6,7 +6,7 @@ export type GetArticleDeps = {
 
 export function createGetArticle(deps: GetArticleDeps) {
   return {
-    execute: (id: string) => deps.articleRepository.getById(id),
+    execute: (ownerId: string, id: string) => deps.articleRepository.getById(ownerId, id),
   }
 }
 
