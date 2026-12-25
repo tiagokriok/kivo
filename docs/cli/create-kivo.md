@@ -34,7 +34,7 @@ kivo create <name> [options]
 - Git: runs `git init` (skipped inside an existing repository) and commits `chore: initial commit from create-kivo`. Without `user.name`/`user.email` it warns and skips the commit.
 - Exit codes: `0` ok, `1` unexpected error, `2` invalid usage. If writing fails, written files are removed.
 
-- With pnpm the project gets a `pnpm-workspace.yaml` approving the build scripts of `esbuild` and, on Workers, `workerd`. pnpm 11 and later fail the install without it.
+- With pnpm the project gets a `pnpm-workspace.yaml` approving the build scripts of `esbuild` and, on Workers, `workerd`. pnpm 11 and later fail the install without it. It also lists the project itself under `packages`, because pnpm 9 (the default in Cloudflare's builds) rejects the file otherwise. With pnpm 9, `pnpm add` needs `-w`.
 
 ## What you get
 

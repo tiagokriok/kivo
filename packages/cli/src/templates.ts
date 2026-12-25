@@ -144,7 +144,10 @@ export default defineConfig({
 `
 
 // pnpm 11 and later fail the install when a dependency has a build script nobody approved.
-const pnpmWorkspace = (runtime: Manifest['runtime']) => `allowBuilds:
+// pnpm 9, still the default in Cloudflare's builds, rejects a workspace file without packages.
+const pnpmWorkspace = (runtime: Manifest['runtime']) => `packages:
+  - .
+allowBuilds:
   esbuild: true
 ${runtime === 'node' ? '' : '  workerd: true\n'}`
 
