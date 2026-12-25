@@ -30,8 +30,8 @@ describe('package manager', () => {
   })
 
   it.each([
-    ['cloudflare-workers', 'allowBuilds:\n  esbuild: true\n  workerd: true\n'],
-    ['node', 'allowBuilds:\n  esbuild: true\n'],
+    ['cloudflare-workers', 'packages:\n  - .\nallowBuilds:\n  esbuild: true\n  workerd: true\n'],
+    ['node', 'packages:\n  - .\nallowBuilds:\n  esbuild: true\n'],
   ])('approves the starter build scripts for pnpm on %s', async (runtime, expected) => {
     const cwd = await makeTempDir()
     await runCli([...quiet, '--package-manager', 'pnpm', '--runtime', runtime], { cwd })
