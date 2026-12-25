@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --var APP_ENV:production",
+    "deploy": "wrangler deploy --var APP_ENV:production && wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings --include-runtime=false",
@@ -30,5 +30,18 @@
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "wrangler": "4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "BETTER_AUTH_SECRET": {
+        "description": "Signs the guest sessions. Use 32 or more random characters, such as the output of `openssl rand -base64 32`."
+      },
+      "DAILY_SUMMARY_LIMIT": {
+        "description": "Model calls per day for all visitors together. `0` turns new summaries off."
+      },
+      "VISITOR_DAILY_LIMIT": {
+        "description": "Links each visitor can send per day."
+      }
+    }
   }
 }

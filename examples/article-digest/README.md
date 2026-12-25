@@ -1,6 +1,6 @@
 # Article Digest
 
-Paste a link, get a short summary. A [Hono](https://hono.dev) API on Cloudflare Workers with guest sessions, D1, Queues and Workers AI, scaffolded with [Kivo](../../README.md).
+Paste a link, get a short summary. A [Hono](https://hono.dev) API on Cloudflare Workers with guest sessions, D1, Queues and Workers AI, scaffolded with [Kivo](https://github.com/tiagokriok/kivo).
 
 ```text
 POST /articles ──> checks the link, the guest and the daily limits ──> D1 + Queue ──> 202
@@ -82,14 +82,22 @@ pnpm dev
 
 ## Deploy
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/tiagokriok/kivo/tree/main/examples/article-digest)
+
+The button copies this folder to a new repository in your GitHub account, creates the D1 database and the queue, asks for `BETTER_AUTH_SECRET` (32 or more random characters) and deploys. Later pushes to your copy deploy again. Your copy does not follow changes made here.
+
+To deploy from a repository you already have, such as a fork, import it in the Cloudflare dashboard with `examples/article-digest` as the root directory and `pnpm run deploy` as the deploy command. Then add `BETTER_AUTH_SECRET` in the Worker's settings.
+
+If either build stops with an authentication error or asks for a `database_id`, its API token cannot manage the database or the queue. Add **D1: Edit** and **Queues: Edit** to that token under **My Profile > API Tokens** and retry the build.
+
+From a terminal:
+
 ```bash
-pnpm exec wrangler d1 create article-digest             # put the database_id in wrangler.jsonc
-pnpm exec wrangler queues create article-digest-jobs
-pnpm exec wrangler d1 migrations apply DB --remote
+pnpm exec wrangler login
+pnpm run deploy                                         # also creates the database and the queue
 pnpm exec wrangler secret put BETTER_AUTH_SECRET        # openssl rand -base64 32
-pnpm run deploy
 ```
 
-Then set `BETTER_AUTH_URL` to the public URL under `vars` in `wrangler.jsonc` and deploy again.
+`pnpm run deploy` uploads the code first and then applies the D1 migrations, so new code meets the old schema for a few seconds. The app answers with errors until the secret is set.
 
 `public/samples.json` holds the summaries shown to a first-time visitor, as `[{ "url", "digest" }]` copied from `GET /articles/:id`. The section stays hidden while it is empty.
