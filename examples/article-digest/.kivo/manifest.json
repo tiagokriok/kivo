@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "runtime": "cloudflare-workers",
+  "validation": "zod",
+  "modules": {
+    "articles": {
+      "entity": "Article",
+      "controllers": [
+        "articles"
+      ],
+      "useCases": [
+        {
+          "name": "list-articles",
+          "uses": [
+            "article-repository"
+          ]
+        },
+        {
+          "name": "get-article",
+          "uses": [
+            "article-repository"
+          ]
+        },
+        {
+          "name": "submit-article",
+          "uses": [
+            "article-repository",
+            "summary-quota"
+          ]
+        },
+        {
+          "name": "delete-article",
+          "uses": [
+            "article-repository"
+          ]
+        },
+        {
+          "name": "summarize-article",
+          "uses": [
+            "article-repository",
+            "article-fetcher",
+            "summary-quota"
+          ]
+        }
+      ],
+      "ports": [
+        "article-repository",
+        "article-fetcher",
+        "summary-quota"
+      ],
+      "adapters": [
+        {
+          "name": "drizzle-article-repository",
+          "port": "article-repository"
+        },
+        {
+          "name": "web-article-fetcher",
+          "port": "article-fetcher"
+        },
+        {
+          "name": "d1-summary-quota",
+          "port": "summary-quota"
+        }
+      ],
+      "resource": {
+        "entity": "Article",
+        "validation": "zod",
+        "tests": true,
+        "crud": false,
+        "adapter": "db",
+        "protected": true
+      }
+    }
+  },
+  "capabilities": {
+    "config": {
+      "provider": "zod"
+    },
+    "logger": {
+      "provider": "console"
+    },
+    "rate-limit": {
+      "provider": "memory"
+    },
+    "db": {
+      "provider": "drizzle-d1"
+    },
+    "auth": {
+      "provider": "better-auth"
+    },
+    "openapi": {
+      "provider": "zod-openapi"
+    },
+    "queue": {
+      "provider": "cloudflare-queues"
+    },
+    "resilience": {
+      "provider": "native"
+    },
+    "ai": {
+      "provider": "workers-ai"
+    },
+    "scheduler": {
+      "provider": "native"
+    }
+  },
+  "files": {
+    "src/modules.generated.ts": "sha256:de8e9be4edd3360c0072001a3615a871dc3e251085d8059eb4750212602f7175",
+    "src/middleware.generated.ts": "sha256:4ca8be41c894f458bc9c50cfca1ad292c7080f8606e347a76621e121a967d34c",
+    "src/handlers.generated.ts": "sha256:8a9ac3e1b570e6195d0db429dd653e609f6ad93aab14929158ecad0ff979f444",
+    "src/index.ts": "sha256:81f3ed84d8b7b1a4bf787894d2b93ebe43c104f27c82eda303c8c8fab6f6b560",
+    "src/config.ts": "sha256:49b83519063fa5adf02bef4c1fb532b624333aad5206ac08f429b2768f0c75cb",
+    "src/shared/ports/logger.port.ts": "sha256:788b7fd151fb92eb3110580f558c934cbfe6969c926d7d28ab355931e9786dae",
+    "src/shared/adapters/console-logger.adapter.ts": "sha256:c612d5b59d9de10f59053c2770eaaa422979decd052530c9759ae06e38e472ba",
+    "src/shared/middleware/logger.middleware.ts": "sha256:3ce758c6b8e0e22d9b951a38452352c88e5430c8b090f3653ae18b838c5fc023",
+    "src/shared/ports/rate-limit.port.ts": "sha256:b6ae0421208d344b5eedb1a5504646657add0504976583866826f305beb5760e",
+    "src/shared/adapters/memory-rate-limit.adapter.ts": "sha256:1dca2d7f0bf48ce39a8e330daf1456dcdd7466a08f596e91ae59c1691e7d7263",
+    "src/shared/middleware/rate-limit.middleware.ts": "sha256:40d9d8cf55d937cae604de2a7a6ca4a6c541ff2639f3e8a7fe2a3482a2a8cff2",
+    "src/shared/db/client.ts": "sha256:d524c6481dd578e87fef07e3af451edb021238d4574c3fcab446d13688d05ec1",
+    "drizzle.config.ts": "sha256:8deb03fe2f80360e28f6beacc0639da0e6e2f91f34988a42166943ef05873f02",
+    "src/shared/db/test-db.ts": "sha256:fa7d12b8cf489af89a108a9bf240ecf6406c0f49c4cd9b87fc9177681f725510",
+    "src/env.ts": "sha256:5b2728e8b30511ffbf8c19be62425054906bc92b28bb4b450d2a45164e1a520b",
+    "src/shared/auth/auth-user.ts": "sha256:f34b4e88240c51d98f5f745f5d1aaceffa414a8eb5a64ff02593953d2f61ebc4",
+    "src/shared/middleware/require-auth.middleware.ts": "sha256:cafa683a6c69c8652ab12413cd46580523977be8ec7a750b3f4328e1a2cfd6bf",
+    "src/shared/auth/better-auth.middleware.ts": "sha256:196482189777eba526c4fd055f50e5827f135824bc2418980be9c59186ec4ab8",
+    "src/shared/auth/auth.schema.ts": "sha256:70ea35a0f311c0c4a4b133a49bf309cfc72cb7c354487328bc6a296dda9825e0",
+    "src/openapi.generated.ts": "sha256:1f5b050ca8dede831a6b8490e83ce292f460203871b4dc2c7af78ed602c3983c",
+    "src/shared/ports/queue.port.ts": "sha256:5312a3ab363a65a2296bf6ff588e426f4f081237de6dfbbd42a8e94e76083efa",
+    "src/shared/adapters/memory-queue.adapter.ts": "sha256:8fc4603008133f3183592d73861b8db4f37a9e4d67fb611c4b5b71a8a1a452b7",
+    "src/shared/adapters/memory-queue.adapter.test.ts": "sha256:c5467afc60845c87b71bb6393f42666f47379185dd7842897edf47cf21bde0eb",
+    "src/shared/queue/dispatch.ts": "sha256:d2300b91986198c580764fd4013bb23ff21c25ac7cc90031991c15fb756e8e2b",
+    "src/shared/queue/client.ts": "sha256:8b4fedbdefc4b782f45593c36190564c0641a62b3fa81a98806d32c4aa07a045",
+    "src/jobs.generated.ts": "sha256:559d924f27a73510407ffd1eebda6aaa72357b70672424bc8610663789df5aa8",
+    "src/shared/adapters/cloudflare-queue.adapter.ts": "sha256:2a06c337336bc64a0d30f676de6f7bc5534510521c4047c545582aa38e8a64da",
+    "src/shared/adapters/cloudflare-queue.adapter.test.ts": "sha256:556fdfc96f1d02295e7f1be3a8c7cd4f6afc23279b081404a87a47e7c52371d8",
+    "src/shared/resilience/errors.ts": "sha256:1a6b4c7dc215f82c5df061d3f8f2c56272cdbe30a6b79b454b4cd0cf9b2aad1c",
+    "src/shared/resilience/retry.ts": "sha256:bfc483bb3e21a858df4f18dac46e2853fa826645e9ccf3d393a4dc2990d04efb",
+    "src/shared/resilience/timeout.ts": "sha256:db53b9c02ddd60f5556ff7ca6ded9aa97f829d8b6c88cfa2cf46d91e9dc3623c",
+    "src/shared/resilience/circuit-breaker.ts": "sha256:6d331928bf9741b911dd7357b3ceb83f36203fbfd3284837f0606ac9dd2333bc",
+    "src/shared/resilience/index.ts": "sha256:bf6e4d431d83fd871ddb65e25652b562d1e00476243a1edc0fa5f6a3630a6cab",
+    "src/shared/resilience/resilience.test.ts": "sha256:0e413fd0f7677652fc6abfb3739b20e83e12cd9d56b2552bb9dde5cb6f30991c",
+    "src/shared/ports/language-model.port.ts": "sha256:236f8f9b674d98c35b3f62c42b3e5514c219d5af70ea6efdd29b5aeee945a382",
+    "src/shared/adapters/workers-ai-language-model.adapter.ts": "sha256:b51987edd147b0942910bdb75513648de2c08f4abc379e9d7c4ec5915ffa0b9c",
+    "src/shared/adapters/workers-ai-language-model.adapter.test.ts": "sha256:5608b38bf65910a3def3abe013bcbfdf28fb186cdfa119e6571201298712b6ca",
+    "src/shared/ai/client.ts": "sha256:c3b0db3fa44104308912aeb367f1e83ff44cb90f73a1fdb78db8ac711627c789",
+    "src/shared/ai/sse.ts": "sha256:c068e746fc3ea1c599e2533270263bded52895f9f7c3918de8aaa372bc65486e",
+    "src/shared/ai/fake-model.ts": "sha256:78d2f91c67ae78f13240cdedca2fb4578d5aad6ab0dffcda60ac2a140af84159",
+    "src/shared/ai/retry.ts": "sha256:d1a50f3fc776ec83cf7a82eaca1ebbe8a314eac686a2f02c61fa8e6f20e66cdc",
+    "src/shared/ports/scheduler.port.ts": "sha256:6c23d99b3404be6e8be133d8817d8b12eac85d35a3eebf7241e78439b0fe8192",
+    "src/shared/adapters/native-scheduler.adapter.ts": "sha256:3c5c8c41287e1412afad83bffe95064f50726e3ac3ebb7d79b11bf3232f79269",
+    "src/shared/adapters/native-scheduler.adapter.test.ts": "sha256:faeeeaf3f587df961588f289f9ce8463945d144e23e17c773333c0470a83f8c3",
+    "src/shared/scheduler/client.ts": "sha256:1b2da3ad5526735603fbc8d9c89ab43c565ce5469a2431f82a8cf4eeb5820762",
+    "src/schedules.generated.ts": "sha256:2e09ff28b766997c5abc80079ed94056ff2a3c93702c84765df7b31ac11f0704",
+    "src/modules/articles/articles.module.ts": "sha256:21fc7f9e14799d47626999c1d547172fafdb5171fb718559d33c47be7fb7e89f",
+    "src/modules/articles/domain/entities/article.entity.ts": "sha256:f6b352a0ae4675161f84374cb6fd3f4ba1b7e053a32cd41d7b4f08d552b2c4ec",
+    "src/modules/articles/domain/ports/article-repository.port.ts": "sha256:e7863b8c341901a9db26b880ab245371e920ecc0af1a24ffa0c3e92ab6f4687f",
+    "src/modules/articles/application/use-cases/list-articles.use-case.ts": "sha256:de94c7b9310d190294c7a67434244d3bd692bb513391c1927000e9261fe0ca5c",
+    "src/modules/articles/application/use-cases/get-article.use-case.ts": "sha256:ae9539b830cb33ba877a234545dab469d87702157d3afaa8cbbd28f990443507",
+    "src/modules/articles/adapters/outbound/drizzle-article-repository.adapter.ts": "sha256:ee7d714424f5079d7d2803706b1883fec29d965444cdea917141e8bc0aaf8980",
+    "src/modules/articles/adapters/inbound/articles.controller.ts": "sha256:c787a1de90a3f335d18281a019e3902415004c479b8802cc38926fbf2e2396b1",
+    "src/modules/articles/adapters/outbound/article.schema.ts": "sha256:37045770c3f513f01bb1eaf6f3f234641e62daf34478f35f48a0b2b9888ed735",
+    "src/modules/articles/adapters/outbound/drizzle-article-repository.adapter.test.ts": "sha256:a0807329ba03b23fd8254997c79d352c0f67a386e52a7814a0a71f7ca62314bc",
+    "src/modules/articles/application/use-cases/list-articles.use-case.test.ts": "sha256:9c5e788036da726f066909fb7b6593188e9a8748e30d463c17cccb7f8729cdbc",
+    "src/modules/articles/application/use-cases/get-article.use-case.test.ts": "sha256:b338bf98db7c07629f31e9796d4391a03d40b2c82040871f64bcd87aeeeccfd3",
+    "src/modules/articles/adapters/inbound/articles.controller.test.ts": "sha256:28853f788f35e35faf0fe3130147dd200e97b649efdcba4dd4a8db6c2480151f",
+    "src/modules/articles/domain/ports/article-fetcher.port.ts": "sha256:a8089478e9451d28b9733622f0f5c98e746ea3c95333e777f0578e1843c4c2e3",
+    "src/modules/articles/domain/ports/summary-quota.port.ts": "sha256:dfb2feb1c6b65623c31fb501881b29295cae07685d1e09525e35534b87e36ff8",
+    "src/modules/articles/adapters/outbound/web-article-fetcher.adapter.ts": "sha256:d28613056667c284978dc1a0e9d143917bf0c5210ba00cbccd83c31e8d6fd802",
+    "src/modules/articles/adapters/outbound/d1-summary-quota.adapter.ts": "sha256:731b5602eb3382c66508fadc52ec180b0b73004ad4979f9bffc4ddbd64a9c07e",
+    "src/modules/articles/application/use-cases/submit-article.use-case.ts": "sha256:e1c5dbd4778b23b8a15febe0ec76a06329f7ca76e57849cf6826f008e568f1db",
+    "src/modules/articles/application/use-cases/delete-article.use-case.ts": "sha256:b27d9b6d3868f0486227f7c9ced11697e002c129b803dd8b3e7cc9208e68d981",
+    "src/modules/articles/application/use-cases/summarize-article.use-case.ts": "sha256:e2aead4f21a836531376d1acc54bd252014037856368e787a9c4d752ef047de2",
+    "src/jobs/summarize-article.job.ts": "sha256:af8a8ff582febdfc2f1fb355b6b2dc73537655964bf41bbfe5cc791961d1b771",
+    "src/jobs/summarize-article.job.test.ts": "sha256:61509cdfdfe61253039bc6d04c0d942b9a539bd1cac1367202e5030a035e46f3",
+    "src/schedules/purge-expired.schedule.ts": "sha256:966242dfdc99a75073a2d19f458908475f3d44a855096a57afdf55684af7c1ba",
+    "src/schedules/purge-expired.schedule.test.ts": "sha256:e6697239325a21a65b833c2e003f9ea474d62237cf8730f73746cc079fc86028"
+  },
+  "jobs": [
+    {
+      "name": "summarize-article"
+    }
+  ],
+  "schedules": [
+    {
+      "name": "purge-expired",
+      "cron": "17 4 * * *"
+    }
+  ],
+  "listeners": [],
+  "httpClients": [],
+  "websockets": [],
+  "mcpTools": []
+}
