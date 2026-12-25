@@ -104,7 +104,7 @@ ${signature(`export function createDrizzle${e}Repository`, 'db: Db', `: ${e}Repo
   if (!crud) return `${head}\n  }\n}\n`
   return `${head}
     create: async (input) => {
-      const values = { id: crypto.randomUUID(), ...input }
+      const values = { ...input, id: crypto.randomUUID() }
       const [row] = await db.insert(table).values(values).returning()
       return row
     },

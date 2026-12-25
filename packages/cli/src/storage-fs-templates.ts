@@ -59,6 +59,26 @@ const contained = async (base: string, target: string) => {
   }
 }
 
+// Opens the file on the first read. A body nobody reads (a HEAD request, a 304) would otherwise
+// hold its file descriptor forever.
+const readLazily = (file: string) => {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        reader ??= (
+          Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>
+        ).getReader()
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      },
+      cancel: (reason) => reader?.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  )
+}
+
 export function createFsStorage(rootDir: string): Storage {
   const root = resolve(rootDir)
   const objectsDir = join(root, 'objects')
@@ -136,7 +156,7 @@ export function createFsStorage(rootDir: string): Storage {
       }
       const stored = await readMetadata(meta)
       return {
-        body: Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>,
+        body: readLazily(file),
         size,
         ...(stored ? { contentType: stored.contentType } : {}),
       }

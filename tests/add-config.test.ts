@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -95,7 +95,24 @@ describe.each(runtimes)('kivo add config --provider zod (%s)', (runtime) => {
 
     const result = await kivo(root, 'add', 'config', '--provider', 'zod', '--json')
 
-    expect(result.json).toMatchObject({ hints: ['install: npm add zod'] })
+    expect(result.json).toMatchObject({
+      hints: ['install: npm add zod', expect.stringContaining('APP_ENV=production')],
+    })
+  })
+
+  it('reads production from NODE_ENV on node only, and an explicit APP_ENV wins', async () => {
+    const root = await makeProject(runtime)
+    await kivo(root, 'add', 'config', '--provider', 'zod')
+    await symlink(join(import.meta.dirname, '../node_modules'), join(root, 'node_modules'))
+    const { getConfig } = (await import(join(root, CONFIG))) as {
+      getConfig: (env: Record<string, string>) => { appEnv: string }
+    }
+
+    expect(getConfig({}).appEnv).toBe('development')
+    expect(getConfig({ NODE_ENV: 'production' }).appEnv).toBe(
+      runtime === 'node' ? 'production' : 'development',
+    )
+    expect(getConfig({ NODE_ENV: 'production', APP_ENV: 'test' }).appEnv).toBe('test')
   })
 
   it('cors without config does not read config', async () => {

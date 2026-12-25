@@ -211,6 +211,21 @@ describe('cloudflare queue adapter', () => {
     expect(stray.ack).toHaveBeenCalledOnce()
     expect(stray.retry).not.toHaveBeenCalled()
   })
+
+  it('retries when the handler itself throws a ZodError', async () => {
+    const { createQueueConsumer } = await loadAdapter()
+    const handler = () => void z.object({ total: z.number() }).parse({ error: 'try later' })
+    const consume = createQueueConsumer(
+      { charge: { schema, handler } },
+      { logger: { error: vi.fn() } },
+    )
+    const job = message({ job: 'charge', payload: { id: 'u1' } })
+
+    await consume({ messages: [job] }, { enqueue: vi.fn() })
+
+    expect(job.retry).toHaveBeenCalledOnce()
+    expect(job.ack).not.toHaveBeenCalled()
+  })
 })
 
 describe('kivo add queue --provider cloudflare-queues', () => {

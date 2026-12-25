@@ -33,7 +33,7 @@ export const d1TestFile =
 import { getTableName, is } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { Miniflare } from 'miniflare'
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
 import { afterAll } from 'vitest'
 
 const BINDING = '${D1_DEFAULT_BINDING}'
@@ -41,11 +41,13 @@ const BINDING = '${D1_DEFAULT_BINDING}'
 let instance: Miniflare | undefined
 
 const database = () => {
-  instance ??= new Miniflare({
-    modules: true,
-    script: 'export default { fetch: () => new Response("ok") }',
-    d1Databases: { [BINDING]: 'test' },
-  })
+  instance ??= new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: 'export default { fetch: () => new Response("ok") }',
+      d1Databases: { [BINDING]: 'test' },
+    }),
+  )
   return instance.getD1Database(BINDING)
 }
 
@@ -110,7 +112,7 @@ ${signature(`export function createDrizzle${e}Repository`, 'db: Db', `: ${e}Repo
   if (!crud) return `${head}\n  }\n}\n`
   return `${head}
     create: async (input) => {
-      const values = { id: crypto.randomUUID(), ...input }
+      const values = { ...input, id: crypto.randomUUID() }
       return db.insert(table).values(values).returning().get()
     },
     update: async (id, input) => {

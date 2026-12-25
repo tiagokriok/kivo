@@ -11,7 +11,7 @@ export const CLOUDFLARE_QUEUE_DEFAULT_NAME = 'jobs'
 
 export const cloudflareQueueAdapter = (traced = false) => `import { z } from 'zod'
 import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
-import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport {\n  parseTraceCarrier,\n  type TraceCarrier,\n  traceConsume,\n  traceEnqueue,\n} from '../telemetry/tracing'" : ''}
+import { assertJobPayload, dispatchJob, InvalidJobPayloadError } from '../queue/dispatch'${traced ? "\nimport {\n  parseTraceCarrier,\n  type TraceCarrier,\n  traceConsume,\n  traceEnqueue,\n} from '../telemetry/tracing'" : ''}
 
 export type QueueProducer = {
   send(message: unknown): Promise<void>
@@ -100,7 +100,7 @@ export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions 
         message.ack()
       } catch (error) {
         logger.error('job failed', { job, attempts: message.attempts, error })
-        if (error instanceof z.ZodError) {
+        if (error instanceof InvalidJobPayloadError) {
           message.ack()
           continue
         }

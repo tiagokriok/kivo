@@ -130,7 +130,8 @@ export function createStorage(env: object): Storage {
 }
 `
 
-export const r2StorageTestFile = () => `import { Miniflare } from 'miniflare'
+export const r2StorageTestFile =
+  () => `import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createR2Storage, createStorage, SignedUrlUnsupportedError } from './r2-storage.adapter'
 
@@ -140,11 +141,13 @@ let instance: Miniflare
 let bucket: R2Bucket
 
 beforeAll(async () => {
-  instance = new Miniflare({
-    modules: true,
-    script: 'export default { fetch: () => new Response("ok") }',
-    r2Buckets: { [BINDING]: 'test' },
-  })
+  instance = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: 'export default { fetch: () => new Response("ok") }',
+      r2Buckets: { [BINDING]: 'test' },
+    }),
+  )
   bucket = (await instance.getR2Bucket(BINDING)) as unknown as R2Bucket
 })
 

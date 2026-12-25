@@ -1,5 +1,6 @@
 import { byBiomeOrder } from './events-templates.js'
 import type { Manifest } from './manifest.js'
+import { ORIGIN_MIDDLEWARE_PATH, originMiddlewareFile } from './origin-templates.js'
 import { eventKey, toPascalCase } from './render.js'
 import { tracingAsyncHints } from './telemetry-async-templates.js'
 import { mcpTracingHint, tracesMcp } from './telemetry-mcp-templates.js'
@@ -313,12 +314,14 @@ import { getConfig } from '../../config'
 import type { AppEnv } from '../../env'
 import { mcpTools } from '../../mcp.generated'
 import { handleMcpRequest } from '../mcp/server'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
+import { isAllowedOrigin } from './origin.middleware'
 
 const config = getConfig()
 const info = { name: config.mcpServerName, version: config.mcpServerVersion }
 
 export const mcpMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.path !== config.mcpPath) return next()
+  if (!isAllowedOrigin(c)) return c.json({ error: 'Forbidden origin' }, 403)
 ${guard}  return handleMcpRequest(c.req.raw, mcpTools, info${context})
 }
 `
@@ -327,11 +330,13 @@ import { getConfig } from '../../config'
 import type { AppEnv } from '../../env'
 import { mcpTools } from '../../mcp.generated'
 import { handleMcpRequest } from '../mcp/server'${traced ? "\nimport { getTelemetry } from '../telemetry/client'" : ''}
+import { isAllowedOrigin } from './origin.middleware'
 
 export const mcpMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const config = getConfig(c.env)
   if (c.req.path !== config.mcpPath) return next()
   const info = { name: config.mcpServerName, version: config.mcpServerVersion }
+  if (!isAllowedOrigin(c)) return c.json({ error: 'Forbidden origin' }, 403)
 ${guard}  return handleMcpRequest(c.req.raw, mcpTools, info${context})
 }
 `
@@ -424,6 +429,7 @@ export const mcpFiles = (manifest: Manifest): Record<string, string> => ({
   [MCP_SERVER_TEST_PATH]: mcpServerTestFile(manifest),
   [MCP_TESTING_PATH]: mcpTestingFile(manifest),
   [MCP_MIDDLEWARE_PATH]: mcpMiddlewareFile(manifest),
+  [ORIGIN_MIDDLEWARE_PATH]: originMiddlewareFile(manifest.runtime),
   [MCP_REGISTRY_PATH]: mcpRegistryFile(manifest.mcpTools),
 })
 

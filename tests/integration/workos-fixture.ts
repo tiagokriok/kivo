@@ -78,13 +78,19 @@ afterAll(() => {
   vi.unstubAllGlobals()
 })
 
-const token = async (key = trusted.privateKey, offset = 300, issuer = 'https://api.workos.com/') => {
+const token = async (
+  key = trusted.privateKey,
+  offset = 300,
+  issuer = 'https://api.workos.com/',
+  clientId = 'client_test',
+) => {
   const now = Math.floor(Date.now() / 1000)
   const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'key_test' })
   const claims = encode({
     sub: 'user_123',
     sid: 'session_123',
     email: 'ada@example.com',
+    client_id: clientId,
     iss: issuer,
     iat: now - 10,
     exp: now + offset,
@@ -112,6 +118,13 @@ describe('workos protected notes', () => {
 
   it('answers 401 for an expired token', async () => {
     const response = await call('/notes', bearer(await token(trusted.privateKey, -60)))
+
+    expect(response.status).toBe(401)
+  })
+
+  it('answers 401 for a token issued to another client', async () => {
+    const other = await token(trusted.privateKey, 300, 'https://api.workos.com/', 'client_other')
+    const response = await call('/notes', bearer(other))
 
     expect(response.status).toBe(401)
   })

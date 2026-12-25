@@ -73,7 +73,7 @@ async function connect(url: string) {
 const notifyRoute = `
   .post('/notify', (c) =>
     c.json({
-      delivered: getBroadcaster(c.env).publish('lobby', {
+      delivered: getBroadcaster(c.env, 'chat').publish('lobby', {
         type: 'message',
         room: 'lobby',
         data: 'from-http',

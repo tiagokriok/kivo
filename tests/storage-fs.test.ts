@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -132,6 +132,30 @@ describe('storage fs provider', () => {
       'warning: storage provider "fs" does not support cloudflare-workers. Switch with: kivo add storage --provider s3',
     )
   })
+
+  it.skipIf(process.platform !== 'linux')(
+    'opens the file only when the body is read, so an unread body holds nothing',
+    async () => {
+      const root = await withFs()
+      await symlink(join(import.meta.dirname, '../node_modules'), join(root, 'node_modules'))
+      const { createFsStorage } = (await import(join(root, FS_ADAPTER))) as {
+        createFsStorage: (dir: string) => {
+          put(key: string, body: ArrayBuffer): Promise<void>
+          get(key: string): Promise<{ body: ReadableStream<Uint8Array> } | null>
+        }
+      }
+      const storage = createFsStorage(join(root, 'files'))
+      await storage.put('big.bin', new Uint8Array(1_000_000).buffer)
+      const opened = async () => (await readdir('/proc/self/fd')).length
+      const baseline = await opened()
+
+      const unread = await Promise.all(Array.from({ length: 50 }, () => storage.get('big.bin')))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect((await opened()) - baseline).toBeLessThan(10)
+      expect((await new Response(unread[0]?.body).arrayBuffer()).byteLength).toBe(1_000_000)
+    },
+  )
 
   it('renders byte-identical to biome format', async () => {
     const dir = await makeTempDir()

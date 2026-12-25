@@ -170,7 +170,7 @@ ${signature(`export function ${factory}`, `seed: ${n.entity}[] = []`, `: ${n.ent
     getById: async (id) => items.find((item) => item.id === id),
     create: async (input) => {
       sequence += 1
-      const item = { id: String(sequence), ...input }
+      const item = { ...input, id: String(sequence) }
       items.push(item)
       return item
     },
@@ -178,7 +178,7 @@ ${signature(`export function ${factory}`, `seed: ${n.entity}[] = []`, `: ${n.ent
       const index = items.findIndex((item) => item.id === id)
       const current = items[index]
       if (!current) return undefined
-      const updated = { ...current, ...input }
+      const updated = { ...current, ...input, id }
       items[index] = updated
       return updated
     },
