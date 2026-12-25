@@ -90,7 +90,7 @@ kivo g job send-welcome
 
 Needs the `queue` capability (`kivo add queue --provider memory`), otherwise exits `2` with that hint. The job name is lowercase letters, digits and `-`, starting with a letter (invalid or extra arguments: exit `2`). Two jobs that map to the same identifier (`a-1` and `a1`) are rejected. Creates:
 
-- `src/jobs/send-welcome.job.ts`: the Zod payload schema `sendWelcomeSchema` (starts as `{ id: z.string() }`, edit it), `SendWelcomePayload` and `sendWelcomeJob`, whose `handler(payload, ctx)` is empty for you to fill.
+- `src/jobs/send-welcome.job.ts`: the Zod payload schema `sendWelcomeSchema` (starts as `{ id: z.string() }`, edit it), `SendWelcomePayload` and `sendWelcomeJob`, whose `handler(payload, ctx)` is empty for you to fill. `ctx` holds `env` (bindings, or `process.env` on Node), `attempt` and `enqueue`.
 - `src/jobs/send-welcome.job.test.ts`: runs the job end to end on the memory adapter, invalid payloads at enqueue and at consume, and consumer failure with retries.
 - Updates the managed `src/jobs.generated.ts` (the `jobs` map).
 
@@ -461,12 +461,12 @@ Behavior:
 
 `kivo add queue --provider memory` (both runtimes, adds `zod` if missing, no config fields) generates, all managed:
 
-- `src/shared/ports/queue.port.ts`: `JobDefinition` (`schema` plus `handler(payload, ctx)`), `JobContext`, `JobMap` and `Queue<J>` with `enqueue(job, payload) => Promise<void>`. Job names and payload types come from the map of definitions.
-- `src/shared/queue/dispatch.ts`: `assertJobPayload` and `dispatchJob(jobs, job, payload)`. Providers share it: `enqueue` validates with `assertJobPayload`, the consumer calls `dispatchJob`, which looks the job up by name, parses the payload again and runs the handler.
-- `src/shared/adapters/memory-queue.adapter.ts`: `createMemoryQueue(jobs, { logger?, maxAttempts?, retryDelayMs?, waitUntil? })`, which also exposes `idle()` to await pending work (tests).
+- `src/shared/ports/queue.port.ts`: `JobDefinition` (`schema` plus `handler(payload, ctx)`), `JobContext` (`env`, `attempt`, `enqueue`), `JobScope` (the same without `attempt`), `JobMap` and `Queue<J>` with `enqueue(job, payload) => Promise<void>`. Job names and payload types come from the map of definitions.
+- `src/shared/queue/dispatch.ts`: `assertJobPayload` and `dispatchJob(jobs, job, payload, ctx)`. Providers share it: `enqueue` validates with `assertJobPayload`, the consumer calls `dispatchJob`, which looks the job up by name, parses the payload again and runs the handler.
+- `src/shared/adapters/memory-queue.adapter.ts`: `createMemoryQueue(jobs, { env?, logger?, maxAttempts?, retryDelayMs?, waitUntil? })`, which also exposes `idle()` to await pending work (tests).
 - `src/shared/adapters/memory-queue.adapter.test.ts`: enqueue, validation, retry and give-up.
 - `src/jobs.generated.ts`: the `jobs` map, rendered from the manifest `jobs`.
-- `src/shared/queue/client.ts`: `getQueue(env)` returns one shared queue per process with every job registered.
+- `src/shared/queue/client.ts`: `getQueue(env)` returns one queue per `env` (`process.env` by default on Node) with every job registered. On Workers pass `c.env`, it is what jobs receive as `ctx.env`.
 
 Behavior:
 
@@ -475,14 +475,17 @@ Behavior:
 - A failing handler is logged (`logger.error('job attempt failed', { job, attempt, maxAttempts, error })`, `console.error` by default) and retried. Defaults: `maxAttempts: 3` (total runs, including the first) and `retryDelayMs: 0` (retry right away, no backoff). After the last attempt it logs `job failed` and the job is dropped: no dead-letter store. A failing job never affects the caller or other jobs.
 - The queue lives in one process. Jobs are lost on restart, and on Workers every isolate has its own queue and work may stop when the isolate is recycled. Use it for development and tests, not durable work.
 - Consumers for other transports plug in through the same contract: validate with the job schema on enqueue, dispatch by job name with `dispatchJob` when consuming, and keep the same retry and failure logging defaults. Swap by implementing `Queue` and returning it from `getQueue`.
-- Handlers receive `ctx: { enqueue }` as their second argument and enqueue other jobs through it. Job files never import the queue client, so there is no import cycle. `dispatchJob(jobs, job, payload, ctx)` supplies the `ctx`, so every provider shares this shape.
+- Handlers receive `ctx: { env, attempt, enqueue }` as their second argument, the same with every provider:
+  - `env`: the Worker bindings, or `process.env` on Node. Pass it to the generated clients, such as `createDb(ctx.env)` with `drizzle-d1`, `getLanguageModel(ctx.env)` or `getConfig(ctx.env)`.
+  - `attempt`: `1` on the first run, `2` on the first retry. The limit belongs to the provider (`maxAttempts`, `max_retries` in `wrangler.jsonc`, `defaultJobOptions`).
+  - `enqueue(job, payload)`: enqueues another job. Job files never import the queue client, so there is no import cycle.
 - On Workers, jobs run fire-and-forget after the response and may be cut off when the isolate ends. `createMemoryQueue` accepts `waitUntil` (for example `ctx.waitUntil.bind(ctx)` from the `ExecutionContext`) to keep them alive. `getQueue(env)` returns the `Queue` port only, `idle()` exists on `createMemoryQueue` for tests.
 
 ### queue (cloudflare-queues)
 
 `kivo add queue --provider cloudflare-queues` (workers only, needs `config`, `node` is rejected and `set runtime node` suggests `bullmq`). Swaps with `memory` through the plan. It reuses the `Queue` port, `dispatchJob`, job files and `src/jobs.generated.ts` unchanged, so existing jobs keep working. Adds:
 
-- `src/shared/adapters/cloudflare-queue.adapter.ts` (+ `.test.ts`): `createCloudflareQueue(jobs, producer)` validates with `assertJobPayload` and sends `{ job, payload }`. `createQueueConsumer(jobs, { logger?, retryDelaySeconds? })` dispatches each message by job name with `dispatchJob`, then `ack()`s it, or `retry({ delaySeconds })`s it on failure (logged as `job failed`). A bad message never fails the rest of the batch.
+- `src/shared/adapters/cloudflare-queue.adapter.ts` (+ `.test.ts`): `createCloudflareQueue(jobs, producer)` validates with `assertJobPayload` and sends `{ job, payload }`. `createQueueConsumer(jobs, { logger?, retryDelaySeconds? })` returns `consume(batch, { env, enqueue })`, which dispatches each message by job name with `dispatchJob`, then `ack()`s it, or `retry({ delaySeconds })`s it on failure (logged as `job failed`). `ctx.attempt` is the `attempts` of the message. A bad message never fails the rest of the batch.
 - `src/shared/queue/client.ts`: `getQueue(env)` reads the producer binding named by `QUEUE_BINDING` (default `QUEUE`) and exports `queueHandler`, wired into the managed `src/handlers.generated.ts` as `queue`.
 - `QUEUE_BINDING` is added to `src/config.ts` as `queueBinding`.
 - The memory adapter stays rendered because generated job tests use it directly. `getQueue(env)` throws when the producer binding is missing.
@@ -507,7 +510,7 @@ Create the queues with `wrangler queues create jobs` and `wrangler queues create
 
 `kivo add queue --provider bullmq` (node only, needs `config`, adds `bullmq`, `ioredis` and `zod` if missing) keeps the same `Queue` port, `dispatchJob`, `jobs.generated.ts` and job files, so `g job` and existing jobs keep working after a swap from `memory` (through the plan, and back). It generates, all managed, on top of the shared port, dispatch, registry and memory adapter:
 
-- `src/shared/adapters/bullmq-queue.adapter.ts` (+ `.test.ts`): `createBullmqQueue(jobs, producer)` validates with `assertJobPayload` and adds the job to the BullMQ queue, `createJobProcessor(jobs, ctx)` consumes by job name with `dispatchJob`, `logJobFailure`, and `defaultJobOptions`.
+- `src/shared/adapters/bullmq-queue.adapter.ts` (+ `.test.ts`): `createBullmqQueue(jobs, producer)` validates with `assertJobPayload` and adds the job to the BullMQ queue, `createJobProcessor(jobs, { env, enqueue })` consumes by job name with `dispatchJob`, `logJobFailure`, and `defaultJobOptions`.
 - `src/shared/queue/client.ts`: `getQueue(env = process.env)` returns one producer per env. Producer connections fail fast (`enableOfflineQueue: false`): `enqueue` rejects while Redis is down. Generated job tests use `createMemoryQueue`, so they need no Redis.
 - `src/shared/queue/worker.ts`: `startWorker(env, { logger?, concurrency? })` (default `concurrency: 1`) returns `{ close() }`.
 - `src/worker.ts`: the worker entry, a separate process from the app. Handles `SIGTERM` and `SIGINT` by finishing active jobs, closing the connections and exiting `0`. A second signal, or 10s without closing, forces exit `1`.
@@ -647,7 +650,7 @@ Notes:
 
 - **Workers: `compatibility_flags` is required.** With `telemetry` plus `queue`, `scheduler`, `events`, `http`, `logger`, `websocket`, `ai` or `mcp` on Workers, add `"compatibility_flags": ["nodejs_als"]` (or `nodejs_compat`) to `wrangler.jsonc`. The CLI never edits `wrangler.jsonc` (it is hand-edited JSONC), so it prints this as a hint. Without the flag the Worker fails to start because `node:async_hooks` cannot be resolved. A managed `src/shared/telemetry/async-hooks.d.ts` types it, since the Workers `tsconfig` has no Node types. It can coexist with `@types/node` (tested with `"node"` added to `types`).
 - `activeContext()` (exported by `src/shared/telemetry/client.ts`) returns the current OpenTelemetry context for your own child spans: `tracer.startSpan(name, {}, activeContext())`. `context.active()` from `@opentelemetry/api` returns the root context, because no global context manager is registered.
-- `getEventBus(env)` and `getQueue(env)` (memory providers) build one shared instance and resolve telemetry from the latest `env` they were given at each publish or enqueue, so a first call without `env` on Workers does not leave it untraced.
+- `getEventBus(env)` (memory provider) builds one shared instance and resolves telemetry from the latest `env` it was given at each publish, so a first call without `env` on Workers does not leave it untraced. `getQueue(env)` builds one queue per `env`: on Workers pass `c.env`, or its jobs are not traced.
 - BullMQ: do not set the BullMQ `Queue` `telemetry` option (for example `bullmq-otel`) in `createProducer`. It overwrites `opts.telemetry.metadata` and breaks the link between enqueue and consume.
 - With telemetry disabled (no endpoint) nothing is traced and the queue messages are the same as without telemetry.
 - Retries of a Cloudflare queue message or a BullMQ job after a failure produce a new `consume` span per attempt, all children of the same `enqueue`.

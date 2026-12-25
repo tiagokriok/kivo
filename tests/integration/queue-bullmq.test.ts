@@ -48,7 +48,7 @@ if (!available) {
   )
 }
 
-const jobFile = `import { appendFileSync, readFileSync } from 'node:fs'
+const jobFile = `import { appendFileSync } from 'node:fs'
 import { z } from 'zod'
 import type { JobContext, JobDefinition } from '../shared/ports/queue.port'
 
@@ -60,11 +60,9 @@ export type SendWelcomePayload = z.infer<typeof sendWelcomeSchema>
 
 export const sendWelcomeJob = {
   schema: sendWelcomeSchema,
-  async handler(payload: SendWelcomePayload, _ctx: JobContext): Promise<void> {
-    const marker = process.env.KIVO_MARKER as string
-    appendFileSync(marker, \`\${payload.id}\\n\`)
-    const runs = readFileSync(marker, 'utf8').split('\\n').filter((line) => line === payload.id)
-    if (payload.id === 'retry' && runs.length < 2) throw new Error('first attempt fails')
+  async handler(payload: SendWelcomePayload, ctx: JobContext): Promise<void> {
+    appendFileSync(ctx.env.KIVO_MARKER as string, \`\${payload.id}:\${ctx.attempt}\\n\`)
+    if (payload.id === 'retry' && ctx.attempt < 2) throw new Error('first attempt fails')
   },
 } satisfies JobDefinition<typeof sendWelcomeSchema>
 `
@@ -170,7 +168,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1' || !available)(
         const consumed = await poll(async () => {
           if (!existsSync(marker)) return false
           const lines = (await readFile(marker, 'utf8')).split('\n')
-          return lines.includes('early') && lines.filter((line) => line === 'retry').length >= 2
+          return ['early:1', 'retry:1', 'retry:2'].every((line) => lines.includes(line))
         })
         expect(consumed, output).toBe(true)
         expect(output).toContain('job attempt failed')
