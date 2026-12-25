@@ -1,5 +1,5 @@
 {
-  "name": "@tiagokriok/kivo",
+  "name": "@kivojs/cli",
   "version": "0.6.0",
   "description": "CLI that scaffolds Hono + TypeScript apps with hexagonal architecture for Cloudflare Workers and Node. Generated code has no Kivo runtime dependency.",
   "keywords": [

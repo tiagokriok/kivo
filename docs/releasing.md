@@ -1,12 +1,12 @@
 # Releasing
 
-Two packages go to npm, always with the same version: `@tiagokriok/kivo` (`packages/cli`) and `create-kivo` (`packages/create-kivo`), which depends on that exact version of the CLI.
+Two packages go to npm, always with the same version: `@kivojs/cli` (`packages/cli`) and `create-kivo` (`packages/create-kivo`), which depends on that exact version of the CLI.
 
 Publish with pnpm, never `npm publish`: pnpm replaces `workspace:*` with the real version.
 
 ## Before the first publish
 
-- An npm account with two-factor authentication. The `@tiagokriok` scope only accepts packages from the npm user or organization with that name.
+- An npm account with two-factor authentication. The `@kivojs` scope belongs to the npm organization `kivojs`: create it once on npmjs.com (the free plan covers public packages), and publish with an account that is a member of it.
 - `npm login`, then `npm whoami`.
 
 ## Publish

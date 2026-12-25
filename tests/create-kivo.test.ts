@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hashContents } from '@tiagokriok/kivo'
+import { hashContents } from '@kivojs/cli'
 import { describe, expect, it } from 'vitest'
 import { runCli } from './helpers/run-cli.js'
 import { useTempDirs } from './helpers/temp-dir.js'

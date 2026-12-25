@@ -193,7 +193,7 @@ importers:
 
   packages/create-kivo:
     dependencies:
-      '@tiagokriok/kivo':
+      '@kivojs/cli':
         specifier: workspace:*
         version: link:../cli
 

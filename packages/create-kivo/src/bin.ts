@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createMain, realExec } from '@tiagokriok/kivo'
+import { createMain, realExec } from '@kivojs/cli'
 
 process.exitCode = await createMain(process.argv.slice(2), {
   cwd: process.cwd(),
