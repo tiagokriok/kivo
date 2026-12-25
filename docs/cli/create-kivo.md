@@ -25,6 +25,7 @@ kivo create <name> [options]
   --skip-install          Do not install dependencies
   --skip-git              Do not initialize git
   --help                  Show this help
+  --version               Print the version
 ```
 
 - `<name>`: 1-63 chars, lowercase letters, digits and `-`, no leading or trailing `-`. The directory must not exist or must be empty.
@@ -32,6 +33,8 @@ kivo create <name> [options]
 - Install runs `<pm> install`. A failure only warns.
 - Git: runs `git init` (skipped inside an existing repository) and commits `chore: initial commit from create-kivo`. Without `user.name`/`user.email` it warns and skips the commit.
 - Exit codes: `0` ok, `1` unexpected error, `2` invalid usage. If writing fails, written files are removed.
+
+- With pnpm the project gets a `pnpm-workspace.yaml` approving the build scripts of `esbuild` and, on Workers, `workerd`. pnpm 11 and later fail the install without it.
 
 ## What you get
 
@@ -54,7 +57,7 @@ my-api/
     modules.generated.ts      managed by Kivo, do not edit
 ```
 
-Scripts: `dev` (`wrangler dev`), `deploy`, `typecheck` (`tsc --noEmit`), `test` (`vitest run`), `cf-typegen`, `postinstall`.
+Scripts: `dev` (`wrangler dev`), `deploy` (`wrangler deploy --var APP_ENV:production`), `typecheck` (`tsc --noEmit`), `test` (`vitest run`), `cf-typegen`, `postinstall`.
 
 Dependencies: `hono`. With `--validation zod` also `zod` and `@hono/zod-validator`; with `none`, nothing else. Dev: Biome, TypeScript, Vitest, Wrangler, `@cloudflare/workers-types`. No Kivo package.
 

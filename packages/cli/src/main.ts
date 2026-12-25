@@ -31,6 +31,7 @@ import type { BuildingBlock } from './render.js'
 import { setRuntime } from './runtime.js'
 import { parseAdapter, parseRuntime, parseValidation, setValidation } from './set.js'
 import { runTypecheck } from './verify.js'
+import { cliVersion } from './version.js'
 
 const usage = `kivo <command>
 
@@ -60,6 +61,7 @@ Options:
   --yes      Skip the --force confirmation
   --json     Print { ok, code, changes, errors } as JSON
   --help     Show this help
+  --version  Print the version
 `
 
 type Result = {
@@ -100,6 +102,7 @@ const options = {
   adapter: { type: 'string' },
   protected: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
 } as const
 
 export async function main(argv: string[], io: CliIo): Promise<number> {
@@ -161,6 +164,9 @@ const handlers: Record<string, Handler> = {
 async function run(parsed: Parsed, io: CliIo): Promise<Result> {
   try {
     if (parsed.values.help) return { code: ExitCode.ok, changes: [], errors: [], help: true }
+    if (parsed.values.version) {
+      return { code: ExitCode.ok, changes: [], errors: [], message: await cliVersion() }
+    }
     const command = parsed.positionals[0]
     const handler = command === undefined ? undefined : handlers[command]
     if (!handler) throw new UsageError('unknown or missing command')
@@ -434,6 +440,7 @@ async function runSet(parsed: Parsed, io: CliIo): Promise<Result> {
     'crud',
     'adapter',
     'protected',
+    'cron',
     'base-url',
   ] as const
   for (const flag of invalid) {

@@ -28,6 +28,9 @@ export async function detectFormatter(root: string): Promise<Formatter | null> {
   return null
 }
 
+// Neither formatter handles .prisma without a plugin: both exit non-zero on it.
+const isFormattable = (path: string) => !path.endsWith('.prisma')
+
 export async function formatRendered(
   formatter: Formatter | null,
   root: string,
@@ -39,6 +42,7 @@ export async function formatRendered(
   const { exec } = io
   const entries = await Promise.all(
     Object.entries(rendered).map(async ([path, contents]) => {
+      if (!isFormattable(path)) return [path, contents] as const
       const result = await exec(formatter.bin, formatter.args(join(root, path)), {
         cwd: root,
         input: contents,

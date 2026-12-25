@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { execFile, spawnSync } from 'node:child_process'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -81,7 +81,7 @@ describe('kivo add db --provider prisma', () => {
     expect(result.stdout).toContain('"db:migrate": "prisma migrate dev"')
     expect(result.stdout).toContain('prisma migrate deploy')
     expect(result.stdout).toContain('src/shared/db/generated')
-    expect(result.stdout).not.toContain('onlyBuiltDependencies')
+    expect(result.stdout).not.toContain('approve-builds')
     const schema = await read(root, 'prisma/schema.prisma')
     expect(schema).toContain('provider = "prisma-client"')
     expect(schema).toContain('output   = "../src/shared/db/generated/prisma"')
@@ -105,9 +105,7 @@ describe('kivo add db --provider prisma', () => {
 
     const result = await kivo(root, 'add', 'db', '--provider', 'prisma')
 
-    expect(result.stdout).toContain(
-      '"pnpm": { "onlyBuiltDependencies": ["better-sqlite3", "prisma", "@prisma/engines"] }',
-    )
+    expect(result.stdout).toContain('pnpm approve-builds better-sqlite3 prisma @prisma/engines')
   })
 
   it('is a no-op when rerun', async () => {
@@ -181,6 +179,25 @@ describe('kivo add db --provider prisma', () => {
     expect(result.code, result.stderr).toBe(0)
     expect(result.stderr).toContain('db provider "prisma" does not support cloudflare-workers')
     expect(result.stderr).toContain('drizzle-d1')
+  })
+})
+
+describe('kivo add db --provider prisma with a formatter installed', () => {
+  it('leaves schema.prisma alone, biome and prettier exit non-zero on it', async () => {
+    const root = await makeProject('node')
+    await mkdir(join(root, 'node_modules/.bin'), { recursive: true })
+    await symlink(biome, join(root, 'node_modules/.bin/biome'))
+    const exec = (cmd: string, args: string[], cwd: string, input?: string) => {
+      const result = spawnSync(cmd, args, { cwd, input, encoding: 'utf8' })
+      return { code: result.status ?? 1, stdout: result.stdout }
+    }
+    const kivoWithBiome = (...args: string[]) => runCli(['kivo', ...args], { cwd: root, exec })
+    await kivoWithBiome('add', 'config', '--provider', 'zod')
+
+    const added = await kivoWithBiome('add', 'db', '--provider', 'prisma')
+
+    expect(added.code, added.stderr).toBe(0)
+    expect(await readFile(join(root, 'prisma/schema.prisma'), 'utf8')).toContain('datasource db')
   })
 })
 

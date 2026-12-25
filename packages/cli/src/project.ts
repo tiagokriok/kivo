@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { z } from 'zod'
 import { readIfExists } from './fs-utils.js'
 import { type CliIo, type Fs, UsageError } from './io.js'
 import { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
@@ -31,7 +32,13 @@ function parseManifest(raw: string): Manifest {
     throw new UsageError(`invalid ${MANIFEST_PATH}: not valid JSON`)
   }
   const parsed = manifestSchema.safeParse(json)
-  if (!parsed.success) throw new UsageError(`invalid ${MANIFEST_PATH}: ${parsed.error.message}`)
+  if (!parsed.success) {
+    const newer = parsed.error.issues.some(
+      (issue) => issue.code === 'unrecognized_keys' || issue.path[0] === 'version',
+    )
+    const advice = newer ? 'It was probably written by a newer kivo, update @kivojs/cli. ' : ''
+    throw new UsageError(`invalid ${MANIFEST_PATH}: ${advice}${z.prettifyError(parsed.error)}`)
+  }
   return parsed.data
 }
 

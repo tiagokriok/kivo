@@ -65,7 +65,7 @@ describe('kivo add db --provider drizzle-postgres', () => {
     expect(result.stdout).toContain('drizzle-kit generate')
     expect(result.stdout).toContain('drizzle-kit migrate')
     expect(result.stdout).toContain('"!drizzle"')
-    expect(result.stdout).not.toContain('onlyBuiltDependencies')
+    expect(result.stdout).not.toContain('approve-builds')
     const client = await read(root, 'src/shared/db/client.ts')
     expect(client).toContain("from 'drizzle-orm/postgres-js'")
     expect(client).toContain('getConfig().databaseUrl')

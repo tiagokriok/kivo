@@ -99,6 +99,22 @@ describe('create-kivo with defaults', () => {
   })
 })
 
+describe('--version', () => {
+  it.each([
+    ['kivo', '--version'],
+    ['kivo', '-v'],
+    ['create-kivo', '--version'],
+  ])('%s %s prints the package version', async (bin, flag) => {
+    const { version } = JSON.parse(
+      await readFile(join(import.meta.dirname, '../packages/cli/package.json'), 'utf8'),
+    )
+
+    const result = await runCli([bin, flag], { cwd: await makeTempDir() })
+
+    expect(result).toMatchObject({ code: 0, stdout: `${version}\n`, stderr: '' })
+  })
+})
+
 describe('create-kivo usage errors', () => {
   it('exits 2 and writes nothing when the target is non-empty', async () => {
     const cwd = await makeTempDir()

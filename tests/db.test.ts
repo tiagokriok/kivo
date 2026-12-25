@@ -75,7 +75,7 @@ describe('kivo add db', () => {
     expect(result.stdout).toContain('run db:migrate before dev')
     expect(result.stdout).toContain('*.db-journal')
     expect(result.stdout).toContain('"!drizzle"')
-    expect(result.stdout).not.toContain('onlyBuiltDependencies')
+    expect(result.stdout).not.toContain('approve-builds')
     const client = await read(root, 'src/shared/db/client.ts')
     expect(client).toContain("from 'better-sqlite3'")
     expect(client).toContain('getConfig().databaseUrl')
@@ -93,7 +93,7 @@ describe('kivo add db', () => {
 
     const result = await kivo(root, 'add', 'db', '--provider', 'drizzle-sqlite')
 
-    expect(result.stdout).toContain('"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }')
+    expect(result.stdout).toContain('pnpm approve-builds better-sqlite3')
   })
 
   it('keeps config free of DATABASE_URL without db', async () => {
