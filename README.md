@@ -136,7 +136,7 @@ GitHub Actions is disabled, so run `pnpm ci:local` before merging. Both run at l
 
 To publish a version to npm, see [Releasing](docs/releasing.md).
 
-Layout: `packages/cli` (`@tiagokriok/kivo`, binary `kivo`), `packages/create-kivo` (bootstrap and starter templates), `tests/` (unit, snapshot and integration tests).
+Layout: `packages/cli` (`@kivojs/cli`, binary `kivo`), `packages/create-kivo` (bootstrap and starter templates), `tests/` (unit, snapshot and integration tests).
 
 ## License
 

@@ -38,6 +38,6 @@
     "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && pnpm run build"
   },
   "dependencies": {
-    "@tiagokriok/kivo": "workspace:*"
+    "@kivojs/cli": "workspace:*"
   }
 }

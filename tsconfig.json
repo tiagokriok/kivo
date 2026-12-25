@@ -3,7 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "declaration": false,
-    "paths": { "@tiagokriok/kivo": ["./packages/cli/src/index.ts"] }
+    "paths": { "@kivojs/cli": ["./packages/cli/src/index.ts"] }
   },
   "include": ["packages/*/src", "tests", "vitest.config.ts"]
 }
