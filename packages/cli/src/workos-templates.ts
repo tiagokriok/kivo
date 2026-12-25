@@ -48,7 +48,12 @@ const createVerifier = (config: Config): Verifier | undefined => {
   const issuer = config.workosIssuer ? { issuer: config.workosIssuer } : {}
   return async (token) => {
     try {
-      const { payload } = await jwtVerify(token, jwks, { algorithms: ['RS256'], ...issuer })
+      const { payload } = await jwtVerify(token, jwks, {
+        algorithms: ['RS256'],
+        requiredClaims: ['exp', 'sub'],
+        ...issuer,
+      })
+      if (payload.client_id !== config.workosClientId) return null
       const id = claim(payload, 'sub')
       if (!id) return null
       const email = claim(payload, 'email')
@@ -83,6 +88,10 @@ export const workosConfigRefine = () => `
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' })
     }
   })`
+
+export const workosHints = () => [
+  'workos: set WORKOS_CLIENT_ID (tokens issued to another client are rejected), WORKOS_API_KEY (both required when APP_ENV=production) and WORKOS_ISSUER, the issuer in your WorkOS OpenID configuration. Without WORKOS_ISSUER the iss claim is not checked',
+]
 
 export const workosConfigMapping = () => `
     workosApiKey: env.WORKOS_API_KEY,

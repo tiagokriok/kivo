@@ -173,7 +173,7 @@ describe('cloudflare queue adapter', () => {
   it('dispatches by job name, acks successes and retries failures per message', async () => {
     const { createQueueConsumer } = await loadAdapter()
     const logger = { error: vi.fn() }
-    const ctx = { enqueue: vi.fn() }
+    const scope = { env: { DB: 'binding' }, enqueue: vi.fn() }
     const handler = vi.fn()
     const consume = createQueueConsumer(
       {
@@ -185,9 +185,9 @@ describe('cloudflare queue adapter', () => {
     const good = message({ job: 'ok', payload: { id: 'u1' } })
     const failing = message({ job: 'bad', payload: { id: 'u2' } }, 2)
 
-    await consume({ messages: [failing, good] }, ctx)
+    await consume({ messages: [failing, good] }, scope)
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, { ...scope, attempt: 1 })
     expect(good.ack).toHaveBeenCalledOnce()
     expect(good.retry).not.toHaveBeenCalled()
     expect(failing.ack).not.toHaveBeenCalled()
@@ -203,13 +203,28 @@ describe('cloudflare queue adapter', () => {
     const invalid = message({ job: 'ok', payload: { id: 1 } })
     const stray = message('hello')
 
-    await consume({ messages: [unknown, invalid, stray] }, { enqueue: vi.fn() })
+    await consume({ messages: [unknown, invalid, stray] }, { env: {}, enqueue: vi.fn() })
 
     expect(unknown.retry).toHaveBeenCalledOnce()
     expect(invalid.ack).toHaveBeenCalledOnce()
     expect(invalid.retry).not.toHaveBeenCalled()
     expect(stray.ack).toHaveBeenCalledOnce()
     expect(stray.retry).not.toHaveBeenCalled()
+  })
+
+  it('retries when the handler itself throws a ZodError', async () => {
+    const { createQueueConsumer } = await loadAdapter()
+    const handler = () => void z.object({ total: z.number() }).parse({ error: 'try later' })
+    const consume = createQueueConsumer(
+      { charge: { schema, handler } },
+      { logger: { error: vi.fn() } },
+    )
+    const job = message({ job: 'charge', payload: { id: 'u1' } })
+
+    await consume({ messages: [job] }, { env: {}, enqueue: vi.fn() })
+
+    expect(job.retry).toHaveBeenCalledOnce()
+    expect(job.ack).not.toHaveBeenCalled()
   })
 })
 

@@ -40,8 +40,10 @@ export async function handleUserCreated(payload: UserCreatedPayload): Promise<vo
 }
 `
 
-const jobFile = `import { z } from 'zod'
+const jobFile = `import { sql } from 'drizzle-orm'
+import { z } from 'zod'
 import { createMailer } from '../shared/adapters/resend-mail.adapter'
+import { createDb } from '../shared/db/client'
 import type { JobContext, JobDefinition } from '../shared/ports/queue.port'
 
 export const sendWelcomeSchema = z.object({
@@ -52,16 +54,17 @@ export type SendWelcomePayload = z.infer<typeof sendWelcomeSchema>
 
 export const sendWelcomeJob = {
   schema: sendWelcomeSchema,
-  async handler(payload: SendWelcomePayload, _ctx: JobContext): Promise<void> {
+  async handler(payload: SendWelcomePayload, ctx: JobContext): Promise<void> {
     const state = globalThis as { mailed?: string[] }
-    const mailer = createMailer((globalThis as { kivoEnv?: object }).kivoEnv ?? {}, {
+    const rows = await createDb(ctx.env).all<{ id: string }>(sql\`select \${payload.id} as id\`)
+    const mailer = createMailer(ctx.env, {
       fetch: async (_url, init) => {
         const { text } = JSON.parse(String(init?.body)) as { text: string }
         state.mailed = [...(state.mailed ?? []), text]
         return new Response(JSON.stringify({ id: 'm1' }))
       },
     })
-    await mailer.send({ to: 'user@example.com', subject: 'Welcome', text: \`welcome \${payload.id}\` })
+    await mailer.send({ to: 'user@example.com', subject: 'Welcome', text: \`welcome \${rows[0]?.id}\` })
   },
 } satisfies JobDefinition<typeof sendWelcomeSchema>
 `
@@ -80,7 +83,6 @@ const routes = `.post('/users', async (c) => {
     } catch {
       return c.json({ error: 'invalid' }, 422)
     }
-    ;(globalThis as { kivoEnv?: object }).kivoEnv = c.env
     await getQueue(c.env).enqueue('send-welcome', { id: body.id })
     await getCache(c.env).set(\`user:\${body.id}\`, true)
     await getStorage(c.env).put(

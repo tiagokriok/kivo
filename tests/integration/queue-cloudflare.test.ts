@@ -47,9 +47,10 @@ export type TickPayload = z.infer<typeof tickSchema>
 
 export const tickJob = {
   schema: tickSchema,
-  async handler(payload: TickPayload, _ctx: JobContext): Promise<void> {
+  async handler(payload: TickPayload, ctx: JobContext): Promise<void> {
+    if (ctx.attempt < 2) throw new Error('first attempt fails')
     const state = globalThis as { consumed?: string[] }
-    state.consumed = [...(state.consumed ?? []), payload.id]
+    state.consumed = [...(state.consumed ?? []), \`\${payload.id}:\${ctx.attempt}\`]
   },
 } satisfies JobDefinition<typeof tickSchema>
 `
@@ -179,7 +180,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
 
         const until = Date.now() + 30_000
         while ((await consumed()).length === 0 && Date.now() < until) await setTimeout(250)
-        expect(await consumed(), output).toEqual(['job_1'])
+        expect(await consumed(), output).toEqual(['job_1:2'])
       } finally {
         if (!isDead(child)) {
           const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))

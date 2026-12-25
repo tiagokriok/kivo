@@ -124,6 +124,36 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       await run('npx', ['drizzle-kit', 'migrate'], { cwd: app, env: withDb })
 
       await withServer({ DATABASE_URL: withDb.DATABASE_URL }, exerciseBetterAuth)
+
+      const production = {
+        DATABASE_URL: withDb.DATABASE_URL,
+        APP_ENV: 'production',
+        BETTER_AUTH_SECRET: 'x'.repeat(40),
+      }
+      const signInAs = async (base: string, address: string) => {
+        const response = await fetch(`${base}/api/auth/sign-in/email`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: base,
+            'x-forwarded-for': address,
+            'x-kivo-client-ip': address,
+          },
+          body: JSON.stringify({ email: 'ada@example.com', password: 'wrong-password-123' }),
+        })
+        return response.status
+      }
+      const attempts = async (base: string) => {
+        const statuses: number[] = []
+        for (let i = 1; i <= 6; i++) statuses.push(await signInAs(base, `203.0.113.${i}`))
+        return statuses
+      }
+      await withServer(production, async (base) => {
+        expect(await attempts(base), 'a spoofed address does not reset the limit').toContain(429)
+      })
+      await withServer({ ...production, TRUST_PROXY: 'true' }, async (base) => {
+        expect(await attempts(base), 'clients behind a proxy are counted apart').not.toContain(429)
+      })
     })
 
     it('swaps the db to prisma and keeps auth working', { timeout: 400_000 }, async () => {

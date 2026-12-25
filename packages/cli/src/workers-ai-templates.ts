@@ -58,13 +58,7 @@ import {
   type TextResult,
 } from '../ports/language-model.port'
 
-export const JSON_MODE_MODELS: readonly string[] = [
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  '@cf/meta/llama-3.1-8b-instruct',
-  '@cf/meta/llama-3-8b-instruct',
-  '@hf/nousresearch/hermes-2-pro-mistral-7b',
-  '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
-]
+export const JSON_MODE_MODELS: readonly string[] = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast']
 
 export type WorkersAiBinding = {
   run(

@@ -73,7 +73,7 @@ async function connect(url: string) {
 const notifyRoute = `
   .post('/notify', async (c) =>
     c.json({
-      delivered: await getBroadcaster(c.env).publish('lobby', {
+      delivered: await getBroadcaster(c.env, 'chat').publish('lobby', {
         type: 'message',
         room: 'lobby',
         data: 'from-http',
@@ -81,7 +81,7 @@ const notifyRoute = `
     }),
   )
   .get('/count/:room', async (c) =>
-    c.json({ count: await getBroadcaster(c.env).count(c.req.param('room')) }),
+    c.json({ count: await getBroadcaster(c.env, 'chat').count(c.req.param('room')) }),
   )
   .get('/health'`
 

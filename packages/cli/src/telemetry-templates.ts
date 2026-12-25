@@ -232,7 +232,8 @@ export function startTelemetry(env: NodeJS.ProcessEnv = process.env): () => Prom
     const onSignal = () => {
       void stop().then(() => {
         process.off(signal, onSignal)
-        if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+        // Not process.kill: the kernel ignores a re-raised signal for PID 1, the usual container case.
+        if (process.listenerCount(signal) === 0) process.exit(signal === 'SIGTERM' ? 143 : 130)
       })
     }
     process.on(signal, onSignal)

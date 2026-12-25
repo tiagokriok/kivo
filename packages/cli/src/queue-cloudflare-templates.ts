@@ -10,8 +10,8 @@ export const CLOUDFLARE_QUEUE_DEFAULT_BINDING = 'QUEUE'
 export const CLOUDFLARE_QUEUE_DEFAULT_NAME = 'jobs'
 
 export const cloudflareQueueAdapter = (traced = false) => `import { z } from 'zod'
-import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
-import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport {\n  parseTraceCarrier,\n  type TraceCarrier,\n  traceConsume,\n  traceEnqueue,\n} from '../telemetry/tracing'" : ''}
+import type { JobMap, JobScope, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
+import { assertJobPayload, dispatchJob, InvalidJobPayloadError } from '../queue/dispatch'${traced ? "\nimport {\n  parseTraceCarrier,\n  type TraceCarrier,\n  traceConsume,\n  traceEnqueue,\n} from '../telemetry/tracing'" : ''}
 
 export type QueueProducer = {
   send(message: unknown): Promise<void>
@@ -86,7 +86,7 @@ export type QueueConsumerOptions = {
 export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions = {}) {
   const { logger = consoleErrorLogger, retryDelaySeconds = exponentialRetryDelay } = options
 
-  return async (batch: QueueBatch, ctx: JobContext): Promise<void> => {
+  return async (batch: QueueBatch, scope: JobScope): Promise<void> => {
     for (const message of batch.messages) {
       const envelope = envelopeSchema.safeParse(message.body)
       if (!envelope.success) {
@@ -95,12 +95,13 @@ export function createQueueConsumer(jobs: JobMap, options: QueueConsumerOptions 
         continue
       }
       const { job, payload${traced ? ', trace' : ''} } = envelope.data
+      const ctx = { ...scope, attempt: message.attempts }
       try {
         ${traced ? 'await traceConsume(options.telemetry, job, trace, () =>\n          dispatchJob(jobs, job, payload, ctx),\n        )' : 'await dispatchJob(jobs, job, payload, ctx)'}
         message.ack()
       } catch (error) {
         logger.error('job failed', { job, attempts: message.attempts, error })
-        if (error instanceof z.ZodError) {
+        if (error instanceof InvalidJobPayloadError) {
           message.ack()
           continue
         }
@@ -152,18 +153,28 @@ describe('cloudflare queue producer', () => {
 })
 
 describe('cloudflare queue consumer', () => {
-  const ctx = { enqueue: vi.fn() }
+  const scope = { env: { QUEUE: 'binding' }, enqueue: vi.fn() }
 
   it('runs the handler by job name and acks the message', async () => {
     const handler = vi.fn()
     const consume = createQueueConsumer({ greet: { schema, handler } })
     const ok = message({ job: 'greet', payload: { id: 'u1' } })
 
-    await consume({ messages: [ok.value] }, ctx)
+    await consume({ messages: [ok.value] }, scope)
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, { ...scope, attempt: 1 })
     expect(ok.ack).toHaveBeenCalledOnce()
     expect(ok.retry).not.toHaveBeenCalled()
+  })
+
+  it('hands the handler the env and the delivery attempt', async () => {
+    const handler = vi.fn()
+    const consume = createQueueConsumer({ greet: { schema, handler } })
+    const second = message({ job: 'greet', payload: { id: 'u1' } }, 2)
+
+    await consume({ messages: [second.value] }, scope)
+
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, { ...scope, attempt: 2 })
   })
 
   it('retries a failing message with backoff and keeps processing the batch', async () => {
@@ -179,7 +190,7 @@ describe('cloudflare queue consumer', () => {
     const bad = message({ job: 'failing', payload: { id: 'u1' } }, 3)
     const good = message({ job: 'healthy', payload: { id: 'u2' } })
 
-    await consume({ messages: [bad.value, good.value] }, ctx)
+    await consume({ messages: [bad.value, good.value] }, scope)
 
     expect(bad.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 8 })
     expect(bad.ack).not.toHaveBeenCalled()
@@ -194,7 +205,7 @@ describe('cloudflare queue consumer', () => {
     const invalid = message({ job: 'greet', payload: { id: 1 } })
     const unknown = message({ job: 'nope', payload: {} })
 
-    await consume({ messages: [invalid.value, unknown.value] }, ctx)
+    await consume({ messages: [invalid.value, unknown.value] }, scope)
 
     expect(invalid.ack).toHaveBeenCalledOnce()
     expect(invalid.retry).not.toHaveBeenCalled()
@@ -207,7 +218,7 @@ describe('cloudflare queue consumer', () => {
     const consume = createQueueConsumer({}, { logger })
     const stray = message('hello')
 
-    await consume({ messages: [stray.value] }, ctx)
+    await consume({ messages: [stray.value] }, scope)
 
     expect(stray.ack).toHaveBeenCalledOnce()
     expect(stray.retry).not.toHaveBeenCalled()
@@ -258,13 +269,13 @@ ${
     ? `export const queueHandler: ExportedHandlerQueueHandler<CloudflareBindings> = async (batch, env) => {
   const queue = getQueue(env) as Queue<JobMap>
   const consume = createQueueConsumer(jobs, { telemetry: getTelemetry(env) })
-  await consume(batch, { enqueue: (job, payload) => queue.enqueue(job, payload) })
+  await consume(batch, { env, enqueue: (job, payload) => queue.enqueue(job, payload) })
 }`
     : `const consume = createQueueConsumer(jobs)
 
 export const queueHandler: ExportedHandlerQueueHandler<CloudflareBindings> = async (batch, env) => {
   const queue = getQueue(env) as Queue<JobMap>
-  await consume(batch, { enqueue: (job, payload) => queue.enqueue(job, payload) })
+  await consume(batch, { env, enqueue: (job, payload) => queue.enqueue(job, payload) })
 }`
 }
 `
@@ -282,7 +293,7 @@ import {
 } from './cloudflare-queue.adapter'
 
 const schema = z.object({ id: z.string() })
-const ctx = { enqueue: vi.fn() }
+const scope = { env: {}, enqueue: vi.fn() }
 
 const message = (body: unknown) => {
   const ack = vi.fn()
@@ -308,11 +319,11 @@ describe('cloudflare queue tracing', () => {
       queue.enqueue('greet', { id: 'u1' }),
     )
     const delivered = message(sent[0])
-    await consume({ messages: [delivered.value] }, ctx)
+    await consume({ messages: [delivered.value] }, scope)
     request.end()
     await telemetry.flush()
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, { ...scope, attempt: 1 })
     expect(delivered.ack).toHaveBeenCalledOnce()
     expect(parentSpanId(named('consume greet'))).toBe(named('enqueue greet')?.spanContext().spanId)
     expect(named('consume greet')?.spanContext().traceId).toBe(
@@ -339,7 +350,7 @@ describe('cloudflare queue tracing', () => {
     const plain = message({ job: 'greet', payload: { id: 'u1' } })
     const garbled = message({ job: 'greet', payload: { id: 'u2' }, trace: { traceparent: 7 } })
 
-    await consume({ messages: [plain.value, garbled.value] }, ctx)
+    await consume({ messages: [plain.value, garbled.value] }, scope)
     await telemetry.flush()
 
     expect(handler).toHaveBeenCalledTimes(2)

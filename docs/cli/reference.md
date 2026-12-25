@@ -80,6 +80,7 @@ Optional top-level keys, omitted when empty:
 - `httpClients`: named http clients from `g http-client` (`name`, `baseUrl`). Optional, absent until the first one.
 - `websockets`: sockets from `g websocket` (`name`, `protected` when generated with `--protected`). Optional, absent until the first one.
 - `mcpTools`: MCP tools from `g mcp-tool` (`name`). Optional, absent until the first one.
+- Unknown fields and another `version` are refused (exit `2`): a newer Kivo probably wrote them, and an older one would drop them on the next write. Update the CLI.
 - `files`: SHA-256 of every generated file, computed after formatting.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
@@ -109,7 +110,7 @@ Generated content is formatted before it is hashed and written:
 
 1. Biome, if `biome.json` or `biome.jsonc` exists and `node_modules/.bin/biome` is installed.
 2. Prettier, if a Prettier config (`.prettierrc*`, `prettier.config.*` or `package.json#prettier`) exists and `node_modules/.bin/prettier` is installed.
-3. Otherwise no formatting.
+3. Otherwise no formatting. `.prisma` files are never formatted.
 
 Run your package manager install first, or Kivo will skip the formatter.
 
@@ -265,7 +266,7 @@ demo/
 │       │   ├── sse.ts                     streamTextSse(c, deltas)
 │       │   └── fake-model.ts              createFakeLanguageModel()
 │       ├── websocket/
-│       │   └── client.ts, session.ts, socket.ts (+ session.test.ts), room.ts with durable-objects  getBroadcaster(env), kivo add websocket
+│       │   └── client.ts, scope.ts, session.ts, socket.ts (+ session.test.ts), room.ts with durable-objects  getBroadcaster(env, name), kivo add websocket
 │       ├── mcp/
 │       │   └── server.ts                  handleMcpRequest (+ server.test.ts), kivo add mcp
 │       ├── telemetry/
@@ -280,6 +281,7 @@ demo/
 │           ├── logger.middleware.ts
 │           ├── rate-limit.middleware.ts
 │           ├── mcp.middleware.ts          kivo add mcp
+│           ├── origin.middleware.ts       kivo add mcp, or websocket with auth
 │           └── telemetry.middleware.ts    kivo add telemetry
 ├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types
 ├── wrangler.jsonc                         Workers only

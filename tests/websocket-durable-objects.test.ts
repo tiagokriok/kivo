@@ -295,7 +295,11 @@ async function loadRoom() {
   }
 }
 
-const attachmentFor = (id: string, rooms: string[], name = 'chat') => ({ id, name, rooms })
+const attachmentFor = (id: string, rooms: string[], name = 'chat') => ({
+  id,
+  name,
+  rooms: rooms.map((room) => `${name}:${room}`),
+})
 
 const wake = async (sockets: FakeSocket[]) => {
   const Room = await loadRoom()
@@ -315,8 +319,8 @@ describe('WebSocketRooms after hibernation', () => {
     ]
     const room = await wake([alice, bob, carol])
 
-    expect(room.count('lobby')).toBe(2)
-    expect(room.publish('lobby', { type: 'message', room: 'lobby', data: 'hi' })).toBe(2)
+    expect(room.count('chat:lobby')).toBe(2)
+    expect(room.publish('chat:lobby', { type: 'message', room: 'lobby', data: 'hi' })).toBe(2)
 
     const message = { type: 'message', room: 'lobby', data: 'hi' }
     expect(alice.sent).toEqual([message])
@@ -353,8 +357,8 @@ describe('WebSocketRooms after hibernation', () => {
     await room.webSocketClose(alice, 1000, 'bye')
 
     expect(alice.closed).toEqual({ code: 1000, reason: 'bye' })
-    expect(room.count('lobby')).toBe(1)
-    expect(room.publish('lobby', { type: 'message', room: 'lobby', data: 'x' })).toBe(1)
+    expect(room.count('chat:lobby')).toBe(1)
+    expect(room.publish('chat:lobby', { type: 'message', room: 'lobby', data: 'x' })).toBe(1)
     expect(alice.sent).toEqual([])
   })
 

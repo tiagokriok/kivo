@@ -11,7 +11,7 @@ import { MANIFEST_PATH, type Manifest } from './manifest.js'
 import { hashContents, REGISTRY_PATH, renderRegistry } from './render.js'
 import { compatibilityDate, versions } from './versions.js'
 
-export type StarterOptions = { name: string; manifest: Manifest }
+export type StarterOptions = { name: string; manifest: Manifest; packageManager?: string }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 
@@ -22,7 +22,7 @@ const validationDependencies = ({ manifest }: StarterOptions) =>
 
 export const workersScripts = {
   dev: 'wrangler dev',
-  deploy: 'wrangler deploy',
+  deploy: 'wrangler deploy --var APP_ENV:production',
   typecheck: 'tsc --noEmit',
   test: 'vitest run',
   'cf-typegen': 'wrangler types --env-interface CloudflareBindings --include-runtime=false',
@@ -143,6 +143,11 @@ export default defineConfig({
 })
 `
 
+// pnpm 11 and later fail the install when a dependency has a build script nobody approved.
+const pnpmWorkspace = (runtime: Manifest['runtime']) => `allowBuilds:
+  esbuild: true
+${runtime === 'node' ? '' : '  workerd: true\n'}`
+
 const nodeGitignore = () => `node_modules
 .env
 dist
@@ -249,6 +254,9 @@ export function renderStarter(options: StarterOptions): Record<string, string> {
     [MIDDLEWARE_PATH]: middleware,
     ...entry,
     ...edgeFiles(options),
+    ...(options.packageManager === 'pnpm'
+      ? { 'pnpm-workspace.yaml': pnpmWorkspace(options.manifest.runtime) }
+      : {}),
   }
 }
 

@@ -122,10 +122,14 @@ type Queue = {
 
 type Definition = {
   schema: z.ZodType
-  handler: (payload: never, ctx: { enqueue: Queue['enqueue'] }) => void | Promise<void>
+  handler: (
+    payload: never,
+    ctx: { env: object; attempt: number; enqueue: Queue['enqueue'] },
+  ) => void | Promise<void>
 }
 
 type QueueOptions = {
+  env?: object
   waitUntil?: (promise: Promise<unknown>) => void
   logger?: { error: (message: string, fields?: Record<string, unknown>) => void }
   maxAttempts?: number
@@ -245,6 +249,21 @@ describe('memory queue adapter', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('hands handlers the env and the attempt number', async () => {
+    const env = { APP_ENV: 'test' }
+    const handler = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(undefined)
+    const queue = await loadQueue(
+      { greet: { schema, handler } },
+      { env, logger: { error: vi.fn() } },
+    )
+
+    await queue.enqueue('greet', { id: 'u1' })
+    await queue.idle()
+
+    expect(handler.mock.calls.map(([, ctx]) => ctx.attempt)).toEqual([1, 2])
+    expect(handler.mock.calls[1]?.[1].env).toBe(env)
   })
 
   it('hands handlers a ctx that enqueues other jobs', async () => {

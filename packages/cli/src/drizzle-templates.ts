@@ -82,7 +82,7 @@ export const dbProviderHints = (packageManager: string) => [
   'biome.json (older projects): add "!drizzle" to files.includes so generated migrations are not linted',
   ...(packageManager === 'pnpm'
     ? [
-        'better-sqlite3 is a native module: add "pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] } to package.json, then reinstall',
+        'better-sqlite3 is a native module and pnpm blocks its build until approved (pnpm 11 and later fail the install). After installing, run: pnpm approve-builds better-sqlite3',
       ]
     : []),
 ]
@@ -116,7 +116,7 @@ ${signature(`export function createDrizzle${e}Repository`, 'db: Db', `: ${e}Repo
   if (!crud) return `${head}\n  }\n}\n`
   return `${head}
     create: async (input) => {
-      const values = { id: crypto.randomUUID(), ...input }
+      const values = { ...input, id: crypto.randomUUID() }
       return db.insert(table).values(values).returning().get()
     },
     update: async (id, input) => {

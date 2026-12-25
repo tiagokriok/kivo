@@ -153,6 +153,22 @@ describe('kivo g module', () => {
   })
 
   it.each([
+    ['a new top-level field', { locales: ['pt-BR'] }],
+    ['a new manifest version', { version: 2 }],
+  ])('refuses a manifest from a newer kivo and leaves it alone: %s', async (_case, extra) => {
+    const root = await makeProject()
+    const file = join(root, '.kivo/manifest.json')
+    const newer = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), ...extra })
+    await writeFile(file, newer)
+
+    const result = await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('update @kivojs/cli')
+    expect(await readFile(file, 'utf8')).toBe(newer)
+  })
+
+  it.each([
     'Users',
     '1users',
     '../x',

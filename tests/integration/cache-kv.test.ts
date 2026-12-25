@@ -20,7 +20,7 @@ const env = {
   CI: '1',
 }
 
-const kvTest = `import { Miniflare } from 'miniflare'
+const kvTest = `import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createKvCache } from './shared/adapters/kv-cache.adapter'
 import { getCache } from './shared/cache/client'
@@ -29,11 +29,13 @@ let mf: Miniflare
 let kv: KVNamespace
 
 beforeAll(async () => {
-  mf = new Miniflare({
-    modules: true,
-    script: 'export default { fetch: () => new Response("ok") }',
-    kvNamespaces: ['CACHE', 'OTHER'],
-  })
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: 'export default { fetch: () => new Response("ok") }',
+      kvNamespaces: ['CACHE', 'OTHER'],
+    }),
+  )
   kv = (await mf.getKVNamespace('CACHE')) as unknown as KVNamespace
 })
 
