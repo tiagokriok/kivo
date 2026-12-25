@@ -25,11 +25,20 @@ export const jobNames = (job: string) => {
   return { schema: `${camel}Schema`, job: `${camel}Job`, payload: `${pascal}Payload` }
 }
 
-export const queuePort = () => `import type { z } from 'zod'
+const envType = (node: boolean) => (node ? 'NodeJS.ProcessEnv' : 'object')
+
+export const queuePort = (node = false) => `import type { z } from 'zod'
 
 export type JobContext = {
+  // Pass it to the generated clients, such as getLanguageModel(ctx.env).
+  env: ${envType(node)}
+  // 1 on the first run, 2 on the first retry.
+  attempt: number
   enqueue(job: string, payload: unknown): Promise<void>
 }
+
+// What a provider knows before it takes a job.
+export type JobScope = Omit<JobContext, 'attempt'>
 
 export type JobDefinition<S extends z.ZodType = z.ZodType> = {
   schema: S
@@ -79,7 +88,8 @@ export async function dispatchJob(
 
 export const memoryQueueAdapter = (
   traced = false,
-) => `import type { JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
+  node = false,
+) => `import type { JobContext, JobMap, Queue } from '../ports/queue.port'${traced ? "\nimport type { Telemetry } from '../ports/telemetry.port'" : ''}
 import { assertJobPayload, dispatchJob } from '../queue/dispatch'${traced ? "\nimport { type TraceCarrier, traceConsume, traceEnqueue } from '../telemetry/tracing'" : ''}
 
 export type QueueLogger = {
@@ -93,10 +103,11 @@ const consoleErrorLogger: QueueLogger = {
 export const DEFAULT_MAX_ATTEMPTS = 3
 
 export type MemoryQueueOptions = {
+  env?: JobContext['env']
   logger?: QueueLogger
   maxAttempts?: number
   retryDelayMs?: number
-  waitUntil?: (promise: Promise<unknown>) => void${traced ? '\n  telemetry?: Telemetry | (() => Telemetry | undefined)' : ''}
+  waitUntil?: (promise: Promise<unknown>) => void${traced ? '\n  telemetry?: Telemetry' : ''}
 }
 
 export type MemoryQueue<J extends JobMap> = Queue<J> & { idle(): Promise<void> }
@@ -106,12 +117,13 @@ export function createMemoryQueue<J extends JobMap>(
   options: MemoryQueueOptions = {},
 ): MemoryQueue<J> {
   const {
+    env = ${node ? 'process.env' : '{}'},
     logger = consoleErrorLogger,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
     retryDelayMs = 0,
     waitUntil,${traced ? '\n    telemetry,' : ''}
   } = options
-${traced ? "  const resolveTelemetry = () => (typeof telemetry === 'function' ? telemetry() : telemetry)\n" : ''}  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError('maxAttempts must be a positive integer')
   }
   if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) {
@@ -122,7 +134,7 @@ ${traced ? "  const resolveTelemetry = () => (typeof telemetry === 'function' ? 
   const consume = async (job: string, payload: unknown${traced ? ', trace?: TraceCarrier' : ''}) => {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        ${traced ? 'await traceConsume(resolveTelemetry(), job, trace, () =>\n          dispatchJob(jobs, job, payload, ctx),\n        )' : 'await dispatchJob(jobs, job, payload, ctx)'}
+        ${traced ? 'await traceConsume(telemetry, job, trace, () =>\n          dispatchJob(jobs, job, payload, { env, attempt, enqueue }),\n        )' : 'await dispatchJob(jobs, job, payload, { env, attempt, enqueue })'}
         return
       } catch (error) {
         const exhausted = attempt === maxAttempts
@@ -144,7 +156,7 @@ ${traced ? "  const resolveTelemetry = () => (typeof telemetry === 'function' ? 
     const message = structuredClone(payload)
 ${
   traced
-    ? `    await traceEnqueue(resolveTelemetry(), job, async (trace) => {
+    ? `    await traceEnqueue(telemetry, job, async (trace) => {
       const task = Promise.resolve().then(() => consume(job, message, trace))
       pending.add(task)
       void task.then(() => pending.delete(task))
@@ -156,7 +168,6 @@ ${
     waitUntil?.(task)`
 }
   }
-  const ctx = { enqueue }
 
   return {
     enqueue,
@@ -222,6 +233,24 @@ describe('memory queue', () => {
     expect(child).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, expect.anything())
   })
 
+  it('hands the handler the env and the attempt number', async () => {
+    const env = { APP_ENV: 'test' }
+    const handler = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('failure'))
+      .mockResolvedValueOnce(undefined)
+    const queue = createMemoryQueue(
+      { greet: { schema, handler } },
+      { env, logger: { error: vi.fn() } },
+    )
+
+    await queue.enqueue('greet', { id: 'u1' })
+    await queue.idle()
+
+    expect(handler.mock.calls.map(([, ctx]) => ctx.attempt)).toEqual([1, 2])
+    expect(handler.mock.calls[0]?.[1].env).toBe(env)
+  })
+
   it('gives up after maxAttempts and keeps the queue working', async () => {
     const logger = { error: vi.fn() }
     const failing = vi.fn().mockRejectedValue(new Error('failure'))
@@ -242,46 +271,20 @@ describe('memory queue', () => {
 })
 `
 
-export const queueClientFile = (manifest?: Manifest) => {
-  const traced = manifest ? isTraced(manifest) : false
-  if (!traced) {
-    return `import { jobs } from '../../jobs.generated'
+export const queueClientFile = (manifest: Manifest) => {
+  const traced = isTraced(manifest)
+  const node = manifest.runtime === 'node'
+  return `import { jobs } from '../../jobs.generated'
 import { createMemoryQueue } from '../adapters/memory-queue.adapter'
 import type { Queue } from '../ports/queue.port'
+${traced ? "import { getTelemetry } from '../telemetry/client'\n" : ''}
+const queues = new WeakMap<object, Queue<typeof jobs>>()
 
-let queue: Queue<typeof jobs> | undefined
-
-export function getQueue(_env: object = {}): Queue<typeof jobs> {
-  queue ??= createMemoryQueue(jobs)
-  return queue
-}
-`
-  }
-  const node = manifest?.runtime === 'node'
-  return node
-    ? `import { jobs } from '../../jobs.generated'
-import { createMemoryQueue } from '../adapters/memory-queue.adapter'
-import type { Queue } from '../ports/queue.port'
-import { getTelemetry } from '../telemetry/client'
-
-let queue: Queue<typeof jobs> | undefined
-
-export function getQueue(_env: object = {}): Queue<typeof jobs> {
-  queue ??= createMemoryQueue(jobs, { telemetry: () => getTelemetry() })
-  return queue
-}
-`
-    : `import { jobs } from '../../jobs.generated'
-import { createMemoryQueue } from '../adapters/memory-queue.adapter'
-import type { Queue } from '../ports/queue.port'
-import { getTelemetry } from '../telemetry/client'
-
-let queue: Queue<typeof jobs> | undefined
-let latestEnv: object = {}
-
-export function getQueue(env?: object): Queue<typeof jobs> {
-  if (env) latestEnv = env
-  queue ??= createMemoryQueue(jobs, { telemetry: () => getTelemetry(latestEnv) })
+export function getQueue(env: ${envType(node)} = ${node ? 'process.env' : '{}'}): Queue<typeof jobs> {
+  const cached = queues.get(env)
+  if (cached) return cached
+  const queue = createMemoryQueue(jobs, { env${traced ? ', telemetry: getTelemetry(env)' : ''} })
+  queues.set(env, queue)
   return queue
 }
 `
@@ -360,25 +363,6 @@ describe('memory queue tracing', () => {
     for (const span of attempts) expect(span.status.code).toBe(2)
   })
 
-  it('resolves telemetry lazily so a later telemetry still traces', async () => {
-    const { telemetry, named } = createRecordingTelemetry()
-    let current: typeof telemetry | undefined
-    const queue = createMemoryQueue(
-      { greet: { schema, handler: () => {} } },
-      { telemetry: () => current },
-    )
-
-    await queue.enqueue('greet', { id: 'u1' })
-    await queue.idle()
-    current = telemetry
-    await queue.enqueue('greet', { id: 'u2' })
-    await queue.idle()
-    await telemetry.flush()
-
-    expect(named('enqueue greet')).toBeDefined()
-    expect(named('consume greet')).toBeDefined()
-  })
-
   it('does not enqueue a span for a payload that fails validation', async () => {
     const { telemetry, spans } = createRecordingTelemetry()
     const queue = createMemoryQueue({ greet: { schema, handler: () => {} } }, { telemetry })
@@ -453,7 +437,8 @@ ${rejectsInvalid}
   it('rejects an invalid payload at consume', async () => {
     const handler = vi.spyOn(${definition}, 'handler')
 
-    const consumed = dispatchJob(jobs, '${job}', {}, { enqueue: vi.fn() })
+    const ctx = { env: {}, attempt: 1, enqueue: vi.fn() }
+    const consumed = dispatchJob(jobs, '${job}', {}, ctx)
 
     await expect(consumed).rejects.toThrow()
 
@@ -515,8 +500,8 @@ ${entries.join('')}}
 }
 
 export const queueFiles = (manifest: Manifest): Record<string, string> => ({
-  [QUEUE_PORT_PATH]: queuePort(),
-  [MEMORY_QUEUE_ADAPTER_PATH]: memoryQueueAdapter(isTraced(manifest)),
+  [QUEUE_PORT_PATH]: queuePort(manifest.runtime === 'node'),
+  [MEMORY_QUEUE_ADAPTER_PATH]: memoryQueueAdapter(isTraced(manifest), manifest.runtime === 'node'),
   [MEMORY_QUEUE_TEST_PATH]: memoryQueueTestFile(),
   [QUEUE_DISPATCH_PATH]: queueDispatchFile(),
   [QUEUE_CLIENT_PATH]: queueClientFile(manifest),

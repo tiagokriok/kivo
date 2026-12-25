@@ -95,8 +95,8 @@ async function loadAdapter() {
     ) => { enqueue(job: string, payload: unknown): Promise<void> }
     createJobProcessor: (
       jobs: Record<string, { schema: z.ZodType; handler: (...args: never[]) => unknown }>,
-      ctx: { enqueue(job: string, payload: unknown): Promise<void> },
-    ) => (job: { name: string; data: unknown }) => Promise<void>
+      scope: { env: object; enqueue(job: string, payload: unknown): Promise<void> },
+    ) => (job: { name: string; data: unknown; attemptsMade: number }) => Promise<void>
     logJobFailure: (
       logger: { error: (message: string, fields?: Record<string, unknown>) => void },
       job: { name: string; attemptsMade: number; opts: { attempts?: number } } | undefined,
@@ -214,24 +214,31 @@ describe('bullmq queue adapter', () => {
     expect(producer.add).not.toHaveBeenCalled()
   })
 
-  it('processes a job by name with the parsed payload and a ctx', async () => {
+  it('processes a job by name with the parsed payload, the env and the attempt', async () => {
     const { createJobProcessor } = await loadAdapter()
     const handler = vi.fn()
-    const ctx = { enqueue: vi.fn() }
-    const process = createJobProcessor({ greet: { schema, handler } }, ctx)
+    const scope = { env: { APP_ENV: 'test' }, enqueue: vi.fn() }
+    const process = createJobProcessor({ greet: { schema, handler } }, scope)
 
-    await process({ name: 'greet', data: { id: 'u1' } })
+    await process({ name: 'greet', data: { id: 'u1' }, attemptsMade: 0 })
+    await process({ name: 'greet', data: { id: 'u1' }, attemptsMade: 1 })
 
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ id: 'u1' }, ctx)
+    expect(handler).toHaveBeenNthCalledWith(1, { id: 'u1' }, { ...scope, attempt: 1 })
+    expect(handler).toHaveBeenNthCalledWith(2, { id: 'u1' }, { ...scope, attempt: 2 })
   })
 
   it('fails the job for an invalid payload or unknown name so the queue retries', async () => {
     const { createJobProcessor } = await loadAdapter()
     const handler = vi.fn()
-    const process = createJobProcessor({ greet: { schema, handler } }, { enqueue: vi.fn() })
+    const process = createJobProcessor(
+      { greet: { schema, handler } },
+      { env: {}, enqueue: vi.fn() },
+    )
 
-    await expect(process({ name: 'greet', data: {} })).rejects.toThrow()
-    await expect(process({ name: 'nope', data: {} })).rejects.toThrow(/unknown job/)
+    await expect(process({ name: 'greet', data: {}, attemptsMade: 0 })).rejects.toThrow()
+    await expect(process({ name: 'nope', data: {}, attemptsMade: 0 })).rejects.toThrow(
+      /unknown job/,
+    )
     expect(handler).not.toHaveBeenCalled()
   })
 
