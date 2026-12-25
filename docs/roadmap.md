@@ -66,9 +66,29 @@
 - `set runtime` warns about `durable-objects` and `workers-ai` on `node` and suggests `hono` and `anthropic`
 - End-to-end integration on Workers (`durable-objects`, via `wrangler dev`) and Node (`hono`) with websocket, ai and mcp on top of auth, resilience, a named http client, logger and telemetry, against a local OTLP receiver, a fake Anthropic endpoint and real ws and MCP clients (#138)
 
-## v0.7+
+## v0.7: example app
 
-i18n, monorepo and microservices, MongoDB, TypeORM.
+An API built with Kivo, deployed and linked from the README: auth, database, queue and AI on Workers.
+
+## v0.8: guide for coding agents
+
+`kivo create` writes an `AGENTS.md` that teaches a coding agent to use the CLI: which command generates what, `--dry-run` and `--json`, which files are managed and how to handle a conflict.
+
+## v0.9: deploy
+
+`kivo add deploy --provider docker` for the `node` runtime. Other targets are separate providers, each with its own issue.
+
+## v0.10: update
+
+A command that brings a project created by an older Kivo to the current templates and pinned versions, through the same plan and conflict rules as every other command.
+
+## Postponed
+
+MongoDB (the first to come back), i18n, monorepo and microservices. They wait until someone asks for them.
+
+## Dropped
+
+- **TypeORM:** Drizzle and Prisma already cover relational databases.
 
 ## Open
 
