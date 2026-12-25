@@ -124,6 +124,7 @@ export async function createMain(
 
     const manifest = {
       version: 1,
+      kivo: await cliVersion(),
       runtime,
       validation,
       modules: {},

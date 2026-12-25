@@ -52,6 +52,7 @@ Optional top-level keys, omitted when empty:
 ```json
 {
   "version": 1,
+  "kivo": "0.6.0",
   "runtime": "cloudflare-workers | node",
   "validation": "zod",
   "modules": {
@@ -70,7 +71,8 @@ Optional top-level keys, omitted when empty:
     "logger": { "provider": "console" },
     "rate-limit": { "provider": "memory" }
   },
-  "files": { "src/modules/products/products.module.ts": "sha256:..." }
+  "files": { "src/modules/products/products.module.ts": "sha256:..." },
+  "starter": { "src/app.ts": "sha256:..." }
 }
 ```
 
@@ -81,7 +83,9 @@ Optional top-level keys, omitted when empty:
 - `websockets`: sockets from `g websocket` (`name`, `protected` when generated with `--protected`). Optional, absent until the first one.
 - `mcpTools`: MCP tools from `g mcp-tool` (`name`). Optional, absent until the first one.
 - Unknown fields and another `version` are refused (exit `2`): a newer Kivo probably wrote them, and an older one would drop them on the next write. Update the CLI.
+- `kivo`: the newest CLI version that wrote to the project. An older CLI refuses to run (exit `2`), because it would put its older templates back.
 - `files`: SHA-256 of every generated file, computed after formatting.
+- `starter`: SHA-256 of the files `kivo create` writes once and leaves to you, such as `src/app.ts` and `tsconfig.json`. No command checks them: edit or delete them freely.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
 ## Conflicts, drift and safety

@@ -6,6 +6,7 @@ import { type CliIo, type Fs, UsageError } from './io.js'
 import { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
 import type { PlannedChange } from './plan.js'
 import { hashContents } from './render.js'
+import { cliVersion, isNewer } from './version.js'
 
 export { readIfExists }
 
@@ -13,7 +14,11 @@ export async function findProject(cwd: string): Promise<{ root: string; manifest
   let dir = cwd
   while (true) {
     const raw = await readIfExists(join(dir, MANIFEST_PATH))
-    if (raw !== null) return { root: dir, manifest: parseManifest(raw) }
+    if (raw !== null) {
+      const manifest = parseManifest(raw)
+      await assertNotNewer(manifest)
+      return { root: dir, manifest }
+    }
     const parent = dirname(dir)
     if (parent === dir) {
       throw new UsageError(
@@ -22,6 +27,16 @@ export async function findProject(cwd: string): Promise<{ root: string; manifest
     }
     dir = parent
   }
+}
+
+// Every command renders all installed files again, so an older CLI would silently put back
+// the templates a newer one replaced.
+async function assertNotNewer({ kivo }: Manifest): Promise<void> {
+  const own = await cliVersion()
+  if (kivo === undefined || !isNewer(kivo, own)) return
+  throw new UsageError(
+    `this project was last written by kivo ${kivo} and this is kivo ${own}. Update @kivojs/cli to ${kivo} or later`,
+  )
 }
 
 function parseManifest(raw: string): Manifest {
@@ -178,7 +193,8 @@ async function applyChanges(
     const files = { ...next.files }
     for (const change of deletes) delete files[change.path]
     for (const change of writable) files[change.path] = hashContents(change.contents)
-    await writeAtomic(manifestFile, `${JSON.stringify({ ...next, files }, null, 2)}\n`)
+    const stamped = { ...next, kivo: await cliVersion(), files }
+    await writeAtomic(manifestFile, `${JSON.stringify(stamped, null, 2)}\n`)
   } catch (error) {
     const unrestored = await rollback()
     const reason = (error as Error).message
