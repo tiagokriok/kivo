@@ -232,35 +232,41 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
         'src/index.ts': workersEntryFile(),
       }
 
+// Wrangler rewrites this one on every install.
+const NOT_RECORDED = ['worker-configuration.d.ts']
+
 export function renderStarter(options: StarterOptions): Record<string, string> {
   const registry = renderRegistry(options.manifest)
   const middleware = renderMiddlewareRegistry(options.manifest)
   const entry: Record<string, string> = hasEntryHandlers(options.manifest)
     ? { [HANDLERS_PATH]: handlersFile([]), [WORKERS_ENTRY_PATH]: workersEntryFile() }
     : {}
-  const manifest = {
-    ...options.manifest,
-    files: {
-      ...options.manifest.files,
-      [REGISTRY_PATH]: hashContents(registry),
-      [MIDDLEWARE_PATH]: hashContents(middleware),
-      ...Object.fromEntries(Object.entries(entry).map(([path, c]) => [path, hashContents(c)])),
-    },
+  const managed: Record<string, string> = {
+    [REGISTRY_PATH]: registry,
+    [MIDDLEWARE_PATH]: middleware,
+    ...entry,
   }
-  return {
-    [MANIFEST_PATH]: json(manifest),
+  const starter: Record<string, string> = {
     'biome.json': biomeJson(options.manifest.runtime),
     'vitest.config.ts': vitestConfig(),
     'src/app.test.ts': appTestTs(),
     'src/app.ts': appTs(),
-    [REGISTRY_PATH]: registry,
-    [MIDDLEWARE_PATH]: middleware,
-    ...entry,
     ...edgeFiles(options),
     ...(options.packageManager === 'pnpm'
       ? { 'pnpm-workspace.yaml': pnpmWorkspace(options.manifest.runtime) }
       : {}),
   }
+  const hashes = (files: Record<string, string>) =>
+    Object.fromEntries(Object.entries(files).map(([path, c]) => [path, hashContents(c)]))
+  const once = Object.entries(starter).filter(
+    ([path]) => !(path in managed) && !NOT_RECORDED.includes(path),
+  )
+  const manifest = {
+    ...options.manifest,
+    files: { ...options.manifest.files, ...hashes(managed) },
+    starter: hashes(Object.fromEntries(once)),
+  }
+  return { [MANIFEST_PATH]: json(manifest), ...starter, ...managed }
 }
 
 const RUNTIME_FILES = [ENV_PATH, 'src/index.ts', 'wrangler.jsonc']

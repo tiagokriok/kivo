@@ -8,6 +8,8 @@ const httpUrl = z.url().refine((value) => {
   return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
 }, 'must be http(s) without credentials')
 
+const cliVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
+
 export const runtimes = z.enum(['cloudflare-workers', 'node'])
 
 export const resourceAdapters = z.enum(['memory', 'db'])
@@ -16,6 +18,8 @@ export const resourceAdapters = z.enum(['memory', 'db'])
 // would erase what a newer CLI recorded on the next write.
 export const manifestSchema = z.strictObject({
   version: z.literal(1),
+  // The newest CLI that wrote to this project. Absent in projects from before it was recorded.
+  kivo: z.string().regex(cliVersionPattern).optional(),
   runtime: runtimes,
   validation: z.enum(['zod', 'none']),
   modules: z.record(
@@ -45,6 +49,9 @@ export const manifestSchema = z.strictObject({
     )
     .default({}),
   files: z.record(z.string(), z.string()),
+  // Hashes of the files `kivo create` writes once and leaves to the app. They are not in `files`,
+  // so editing or deleting them never blocks a command. A path that is in both is managed.
+  starter: z.record(z.string(), z.string()).optional(),
   jobs: z.array(z.object({ name: z.string() })).default([]),
   schedules: z.array(z.object({ name: z.string(), cron: z.string() })).default([]),
   listeners: z.array(z.object({ name: z.string(), event: z.string() })).default([]),

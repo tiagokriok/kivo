@@ -56,6 +56,8 @@ describe('create-kivo with defaults', () => {
 
     expect(manifest).toEqual({
       version: 1,
+      kivo: expect.any(String),
+      starter: expect.any(Object),
       runtime: 'cloudflare-workers',
       validation: 'zod',
       modules: {},

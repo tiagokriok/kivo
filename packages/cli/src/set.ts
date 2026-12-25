@@ -13,6 +13,7 @@ import type { PlannedChange } from './plan.js'
 import { applyPlan } from './project.js'
 import { hashContents } from './render.js'
 import { detectPackageManager } from './verify.js'
+import { cliVersion } from './version.js'
 
 const validationSchema = manifestSchema.shape.validation
 const ZOD_PACKAGES = ['zod', '@hono/zod-validator']
@@ -108,7 +109,7 @@ export async function setValidation(
       message: withHint(`validation is already ${validation}`),
     }
   }
-  const next = { ...manifest, validation }
+  const next = { ...manifest, kivo: await cliVersion(), validation }
   const change: PlannedChange = {
     type: 'update',
     path: MANIFEST_PATH,
