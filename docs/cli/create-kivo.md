@@ -2,20 +2,15 @@
 
 Bootstraps a new Hono project for Cloudflare Workers (default) or Node.
 
-`kivo create <name>` does the same thing with the same flags and result. `create-kivo` is a thin bin over the same code, so `npm create kivo` keeps working.
+`kivo create <name>` does the same thing with the same flags and result. `create-kivo` is a thin bin over the same code.
+
+Kivo is not on npm yet. Build it from source and set the `kivo` alias as in the [Quick start](../../README.md#quick-start), then:
 
 ```bash
 kivo create my-api
 ```
 
-```bash
-npm create kivo@latest my-api
-pnpm create kivo my-api
-yarn create kivo my-api
-bun create kivo my-api
-```
-
-Extra flags go after the name, e.g. `pnpm create kivo my-api --validation none --skip-git`.
+Extra flags go after the name, e.g. `kivo create my-api --validation none --skip-git`.
 
 ## Usage
 

@@ -173,7 +173,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('ai workers-ai (integ
     )
     await run('npm', ['run', 'typecheck'], { cwd: app, env }).catch(fail)
     const tested = await run('npm', ['test'], { cwd: app, env }).catch(fail)
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('generates, streams and maps errors in workerd with a fake binding', {

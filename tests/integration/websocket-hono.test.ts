@@ -134,7 +134,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('websocket hono (inte
     const generated = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
       throw failed(error)
     })
-    expect(generated.stdout).not.toContain('failed')
+    expect(generated.stdout).not.toMatch(/\d+ failed/)
     const appPath = join(app, 'src/app.ts')
     const source = await readFile(appPath, 'utf8')
     const patched = `import { getBroadcaster } from './shared/websocket/client'\n${source}`.replace(

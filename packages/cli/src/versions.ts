@@ -8,7 +8,7 @@ export const versions = {
   wrangler: '4.158.0',
   workersTypes: '5.20261108.1',
   typescript: '7.0.2',
-  vitest: '5.1.0',
+  vitest: '5.1.2',
   esbuild: '0.28.2',
   tsx: '4.23.15',
   nodeTypes: '26.6.6',

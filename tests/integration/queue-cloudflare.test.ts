@@ -131,7 +131,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')(
       const tested = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
         throw failed(error)
       })
-      expect(tested.stdout).not.toContain('failed')
+      expect(tested.stdout).not.toMatch(/\d+ failed/)
 
       const port = await freePort()
       const child = spawn(

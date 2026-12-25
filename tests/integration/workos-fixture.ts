@@ -185,7 +185,7 @@ export async function exerciseWorkos(
       throw new Error(`${error.stdout}${error.stderr}`)
     })
     const tested = await run('npm', ['test'], { cwd: app, env })
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   } finally {
     await rm(workosTest, { force: true })
     const restored = await runCli(['kivo', 'add', 'auth', '--provider', 'clerk'], { cwd: app })

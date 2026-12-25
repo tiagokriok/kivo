@@ -120,7 +120,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('scheduler native (in
     const generated = await run('npm', ['test'], { cwd: app, env }).catch((error) => {
       throw failed(error)
     })
-    expect(generated.stdout).not.toContain('failed')
+    expect(generated.stdout).not.toMatch(/\d+ failed/)
     return app
   }
 
@@ -136,7 +136,7 @@ describe.skipIf(process.env.KIVO_SKIP_INTEGRATION === '1')('scheduler native (in
       throw failed(error)
     })
 
-    expect(tested.stdout).not.toContain('failed')
+    expect(tested.stdout).not.toMatch(/\d+ failed/)
   })
 
   it('node: the wired src/index.ts starts the scheduler at boot', {

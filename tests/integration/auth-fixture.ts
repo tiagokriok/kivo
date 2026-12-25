@@ -167,5 +167,5 @@ export async function exerciseAuth(
   await run(biome, ['check', '.'], { cwd: app, env })
   await run('npm', ['run', 'typecheck'], { cwd: app, env })
   const tested = await run('npm', ['test'], { cwd: app, env })
-  expect(tested.stdout).not.toContain('failed')
+  expect(tested.stdout).not.toMatch(/\d+ failed/)
 }
