@@ -1,6 +1,25 @@
 {
   "name": "@tiagokriok/kivo",
-  "version": "0.0.0",
+  "version": "0.6.0",
+  "description": "CLI that scaffolds Hono + TypeScript apps with hexagonal architecture for Cloudflare Workers and Node. Generated code has no Kivo runtime dependency.",
+  "keywords": [
+    "hono",
+    "cloudflare-workers",
+    "nodejs",
+    "typescript",
+    "hexagonal-architecture",
+    "scaffolding",
+    "code-generator",
+    "cli"
+  ],
+  "homepage": "https://github.com/tiagokriok/kivo#readme",
+  "bugs": "https://github.com/tiagokriok/kivo/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tiagokriok/kivo.git",
+    "directory": "packages/cli"
+  },
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -17,12 +36,15 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && pnpm run build"
   },
   "dependencies": {
     "croner": "11.0.0",
     "zod": "4.6.7"
-  },
-  "license": "MIT"
+  }
 }

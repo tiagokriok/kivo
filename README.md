@@ -134,6 +134,8 @@ pnpm ci:local    # same plus the full integration suite against a Redis containe
 
 GitHub Actions is disabled, so run `pnpm ci:local` before merging. Both run at low CPU and IO priority with one Vitest worker; set `KIVO_CI_WORKERS` for more.
 
+To publish a version to npm, see [Releasing](docs/releasing.md).
+
 Layout: `packages/cli` (`@tiagokriok/kivo`, binary `kivo`), `packages/create-kivo` (bootstrap and starter templates), `tests/` (unit, snapshot and integration tests).
 
 ## License
