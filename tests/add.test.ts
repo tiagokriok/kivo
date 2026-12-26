@@ -603,14 +603,18 @@ describe('kivo add logger --provider console', () => {
     expect(existsSync(join(root, LOGGER_FILES[0] as string))).toBe(false)
   })
 
-  it('an edited adapter conflicts with exit 3', async () => {
+  it('a rerun keeps an edited adapter', async () => {
     const root = await makeProject()
+    const adapter = LOGGER_FILES[1] as string
     await kivo(root, 'add', 'logger', '--provider', 'console')
-    await append(join(root, LOGGER_FILES[1] as string), '// mine\n')
+    await append(join(root, adapter), '// mine\n')
 
     const result = await kivo(root, 'add', 'logger', '--provider', 'console')
 
-    expect(result.code).toBe(3)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('logger is already installed with console')
+    expect(result.stdout).toContain(`keep ${adapter}`)
+    expect(await readFile(join(root, adapter), 'utf8')).toMatch(/\/\/ mine\n$/)
   })
 
   it('--verify runs the typecheck', async () => {

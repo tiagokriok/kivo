@@ -35,6 +35,7 @@ With `--json` stdout is always one JSON object, also on failure:
 - `update`: `path`, `expectedSha256`, `contents`
 - `delete`: `path`, `expectedSha256`
 - `skip`: `path`, `reason` (`up to date`, `adopted existing file`, `edited, wire manually`, ...)
+- `keep`: `path`, `reason` (you edited the file and its template did not change)
 - `conflict`: `path`, `reason`, `edited` (true if you edited a generated file), optional `diff`
 
 Optional top-level keys, omitted when empty:
@@ -97,7 +98,8 @@ Per file, comparing disk with the manifest hash:
 | Not on disk | `create` |
 | In manifest, hash matches, render identical | `skip` (up to date) |
 | In manifest, hash matches, render changed | `update` |
-| In manifest, hash differs (you edited it) | conflict, exit `3`, diff shown. `--force` overwrites after confirmation |
+| In manifest, hash differs (you edited it), render same as when Kivo wrote it | `keep`, your file stays. `--force` restores the original after confirmation |
+| In manifest, hash differs (you edited it), render changed | conflict, exit `3`, diff shown. `--force` overwrites after confirmation |
 | Not in manifest, content differs | conflict, never overwritten, even with `--force` |
 | Not in manifest, content identical to render | `skip` (adopted) |
 | In manifest but missing on disk | drift, exit `4`. Restore it (`git checkout`), `kivo remove module <name>`, or drop its manifest entry |

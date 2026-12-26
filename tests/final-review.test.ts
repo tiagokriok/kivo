@@ -22,14 +22,27 @@ const moduleFile = 'src/modules/users/users.module.ts'
 const original = (root: string) => readFile(join(root, moduleFile), 'utf8')
 
 describe('own targets are always compared', () => {
-  it('exits 3 with a diff when the module file was edited', async () => {
+  it('keeps an edited module file whose template did not change', async () => {
     const root = await makeProject()
     await writeFile(join(root, moduleFile), 'export const mine = 1\n')
 
     const result = await g(root, 'module', 'users')
 
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain(`keep ${moduleFile}`)
+    expect(await original(root)).toBe('export const mine = 1\n')
+  })
+
+  it('exits 3 with a diff when the edited file has a new template', async () => {
+    const root = await makeProject()
+    await g(root, 'resource', 'products')
+    const file = 'src/modules/products/products.module.ts'
+    await writeFile(join(root, file), 'export const mine = 1\n')
+
+    const result = await g(root, 'resource', 'products', '--crud')
+
     expect(result.code).toBe(3)
-    expect(result.stdout).toContain(`conflict ${moduleFile}`)
+    expect(result.stdout).toContain(`conflict ${file}`)
     expect(result.stdout).toContain('-export const mine = 1')
   })
 
@@ -44,14 +57,15 @@ describe('own targets are always compared', () => {
     expect(await original(root)).toBe(generated)
   })
 
-  it('exits 3 when an edited port is regenerated and restores it with --force', async () => {
+  it('keeps an edited port on a rerun and restores it with --force', async () => {
     const root = await makeProject()
     const portFile = join(root, 'src/modules/users/domain/ports/clock.port.ts')
     await g(root, 'port', 'users/clock')
     const generated = await readFile(portFile, 'utf8')
     await writeFile(portFile, 'export type Clock = { now(): Date }\n')
 
-    expect((await g(root, 'port', 'users/clock')).code).toBe(3)
+    expect((await g(root, 'port', 'users/clock')).code).toBe(0)
+    expect(await readFile(portFile, 'utf8')).toBe('export type Clock = { now(): Date }\n')
     expect((await g(root, 'port', 'users/clock', '--force', '--yes')).code).toBe(0)
     expect(await readFile(portFile, 'utf8')).toBe(generated)
   })

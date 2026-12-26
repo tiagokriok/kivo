@@ -301,3 +301,74 @@ describe('review fixes', () => {
     expect((await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })).code).toBe(2)
   })
 })
+
+describe('edited files whose template did not change', () => {
+  const adapter = 'src/shared/adapters/console-logger.adapter.ts'
+  const middleware = 'src/shared/middleware/logger.middleware.ts'
+  const mine = '// mine\n'
+
+  async function projectWithEditedAdapter() {
+    const root = await makeProject()
+    await runCli(['kivo', 'add', 'logger', '--provider', 'console'], { cwd: root })
+    await writeFile(join(root, adapter), mine)
+    return root
+  }
+
+  it('do not stop another capability from being added', async () => {
+    const root = await projectWithEditedAdapter()
+
+    const result = await runCli(['kivo', 'add', 'cors', '--provider', 'hono'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('added cors')
+    expect(await readFile(join(root, adapter), 'utf8')).toBe(mine)
+  })
+
+  it('stay edited in the manifest, so the next command keeps them too', async () => {
+    const root = await projectWithEditedAdapter()
+    const manifest = async () =>
+      JSON.parse(await readFile(join(root, '.kivo/manifest.json'), 'utf8')).files[adapter]
+    const recorded = await manifest()
+
+    await runCli(['kivo', 'add', 'cors', '--provider', 'hono'], { cwd: root })
+    const result = await runCli(['kivo', 'add', 'events', '--provider', 'memory', '--json'], {
+      cwd: root,
+    })
+
+    expect(await manifest()).toBe(recorded)
+    expect(result.json).toMatchObject({
+      changes: expect.arrayContaining([
+        { type: 'keep', path: adapter, reason: 'edited, template unchanged' },
+      ]),
+    })
+  })
+
+  it('still conflict when the command changes their template', async () => {
+    const root = await projectWithEditedAdapter()
+    await writeFile(join(root, middleware), mine)
+    const before = await snapshotDir(root)
+
+    const result = await runCli(['kivo', 'add', 'config', '--provider', 'zod'], { cwd: root })
+    const traced = await runCli(['kivo', 'add', 'telemetry', '--provider', 'otel'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(traced.code).toBe(3)
+    expect(await readFile(join(root, adapter), 'utf8')).toBe(before[adapter])
+  })
+
+  it('are up to date when the edit is the new template itself', async () => {
+    const root = await makeProject()
+    await runCli(['kivo', 'g', 'module', 'users'], { cwd: root })
+    const twin = await makeProject()
+    for (const name of ['users', 'posts']) {
+      await runCli(['kivo', 'g', 'module', name], { cwd: twin })
+    }
+    await writeFile(join(root, registry), await readFile(join(twin, registry), 'utf8'))
+
+    const result = await runCli(['kivo', 'g', 'module', 'posts'], { cwd: root })
+    const next = await runCli(['kivo', 'g', 'module', 'comments'], { cwd: root })
+
+    expect(result.code).toBe(0)
+    expect(next.stdout).toContain(`update ${registry}`)
+  })
+})

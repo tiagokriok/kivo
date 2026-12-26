@@ -285,7 +285,7 @@ export async function addCapability(
   if (changes.some((change) => change.type === 'conflict')) {
     return { changes, message: '', hints, warnings }
   }
-  const written = changes.some((change) => change.type !== 'skip')
+  const written = changes.some((change) => change.type !== 'skip' && change.type !== 'keep')
   if (current === providerName && !written) {
     return {
       changes,
