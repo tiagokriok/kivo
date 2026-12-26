@@ -26,6 +26,8 @@ Publish with pnpm, never `npm publish`: pnpm replaces `workspace:*` with the rea
 3. Check it from an empty directory: `npm create kivo@latest my-api`.
 4. Tag it: `git tag v<version> && git push origin v<version>`.
 
+`kivo update` renders the templates of older versions from npm through `renderProject`. Keep that export and its result compatible, and don't unpublish a version.
+
 A published version can't be reused, even after unpublishing. Fix problems with a new version.
 
 ## After the first publish

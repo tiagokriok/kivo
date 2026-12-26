@@ -7,6 +7,7 @@ kivo remove module <name>
 kivo set validation <zod|none>
 kivo set runtime <cloudflare-workers|node>
 kivo add <capability> [--provider <name>]
+kivo update [--allow-dirty]
 ```
 
 `kivo create` runs anywhere, see [create-kivo](create-kivo.md). The other commands run inside a Kivo project. Without a manifest in the current directory or any parent: exit `2`.
@@ -16,8 +17,8 @@ kivo add <capability> [--provider <name>]
 | Flag | Effect |
 | --- | --- |
 | `--dry-run` | Print the plan, write nothing. Output uses the same `create`/`update`/`delete`/`skip` lines. |
-| `--verify` | After applying, run `<pm> run typecheck`. Failure exits `5`, nothing is rolled back. Ignored with `--dry-run`. Not valid for `set`. |
-| `--force` | Overwrite generated files that you edited, after showing the diff and asking to confirm. Not valid for `set validation`. |
+| `--verify` | After applying, run `<pm> run typecheck`. Failure exits `5`, nothing is rolled back. Ignored with `--dry-run`. Not valid for `set` and `update`. |
+| `--force` | Overwrite generated files that you edited, after showing the diff and asking to confirm. Not valid for `set validation` and `update`. |
 | `--yes` | Skip the `--force` confirmation. Required for overwrites with `--json` or without a TTY. |
 | `--json` | Machine output, see [reference](reference.md#json-envelope). |
 | `--help`, `-h` | Print usage. |
@@ -266,6 +267,45 @@ Files Kivo writes once are never touched: `package.json`, `tsconfig.json`, `biom
 - to `node`: delete `worker-configuration.d.ts`. To `cloudflare-workers`: run `<pm> run cf-typegen` after updating scripts and installing.
 
 Installed providers that do not support the new runtime (for example logger `pino` on `cloudflare-workers`, db `drizzle-d1` on `node`, db `drizzle-sqlite`, `drizzle-postgres` and `prisma` on `cloudflare-workers`, cache `kv` or `redis`, queue `cloudflare-queues` or `bullmq`, storage `r2-binding` or `fs`, mail `smtp`) produce a `warning:` on stderr and a `warnings` array in `--json`. The warning suggests the provider's declared alternative for the target runtime (`kv` to `redis` and back, `cloudflare-queues` to `bullmq` and back, `r2-binding` to `fs`), or else the first provider that supports it (`fs` to `s3`, `smtp` to `resend`). Exit stays `0` and the provider is not removed. Swap it with `kivo add <capability> --provider <name>`. Switching to `node` also warns when `wrangler.jsonc` has bindings or vars (`kv_namespaces`, `d1_databases`, `vars`, ...), since `--force` deletes the file.
+
+## update
+
+```bash
+npx @kivojs/cli@latest update --dry-run   # the plan, writes nothing
+npx @kivojs/cli@latest update
+```
+
+Brings the project to the templates and package versions of the CLI you run, so run the latest one. It needs a clean git tree (exit `2` otherwise, `--allow-dirty` skips the check), so `git stash -u` undoes the whole update.
+
+| File | Result |
+| --- | --- |
+| You did not edit it, the template changed | `update` |
+| You edited it, the template did not change | `keep` |
+| You edited it, the template changed in other lines | `merge`: both changes, in your file |
+| You edited it, the template changed in the same lines | conflict, exit `3`: git markers in your file, everything else is applied |
+| A starter file you deleted (`src/app.test.ts`, `biome.json`) | stays deleted |
+| A managed file you deleted or renamed | drift, exit `4`, like in the other commands |
+| New in this version | `create` |
+| No longer generated | `delete`, or `keep` if you edited it (it is yours from then on) |
+
+A conflict looks like one from `git merge`. Resolve it and run the typecheck:
+
+```ts
+<<<<<<< yours
+    plugins: [bearer(), anonymous()],
+=======
+    rateLimit: { enabled: config.appEnv === 'production' },
+    plugins: [bearer()],
+>>>>>>> kivo 0.8.0
+```
+
+To merge, Kivo needs the file as it first wrote it. It downloads the older `@kivojs/cli` from npm to a temporary folder, renders the file again and checks it against the hash in the manifest. If npm is unreachable or no release matches, your file stays as it is, the diff is printed and the exit code is `3`. The next `kivo update` tries again.
+
+In `package.json`, only what still has the value Kivo gave it changes: packages it pinned (a `^` or `~` stays) and starter scripts. A package you set to a newer version stays. One you set to an older version stays too, with a warning. Packages new in this version are added. Nothing is installed: run the printed install command.
+
+A new version can carry a newer `compatibility_date` in `wrangler.jsonc`. Read the diff before you deploy. The name of your Worker never changes.
+
+`--json` lists every file, the text output only the ones that changed.
 
 ## add
 

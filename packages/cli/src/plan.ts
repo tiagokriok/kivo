@@ -5,6 +5,7 @@ import { hashContents } from './render.js'
 export type PlannedChange =
   | { type: 'create'; path: string; contents: string }
   | { type: 'update'; path: string; expectedSha256: string; contents: string }
+  | { type: 'merge'; path: string; expectedSha256: string; contents: string }
   | { type: 'delete'; path: string; expectedSha256: string }
   | { type: 'skip'; path: string; reason: string }
   | { type: 'keep'; path: string; reason: string }

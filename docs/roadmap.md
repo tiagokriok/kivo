@@ -74,9 +74,9 @@ Job handlers get `ctx.env` and `ctx.attempt` with every queue provider, so a job
 
 An API built with Kivo, deployed and linked from the README: auth, database, queue and AI on Workers.
 
-## v0.8: update
+## v0.8: update (shipped)
 
-A command that brings a project created by an older Kivo to the current templates and pinned versions, through the same plan and conflict rules as every other command. Without it, a fix in a template only reaches new projects.
+`kivo update` brings a project created by an older Kivo to the current templates and pinned versions, so a fix in a template reaches more than new projects. Edited files are merged with the new template, with git-style markers where both changed the same lines.
 
 ## v0.9: guide for coding agents
 

@@ -30,6 +30,7 @@ import { APPLY_RACE_REASON, findProject } from './project.js'
 import type { BuildingBlock } from './render.js'
 import { setRuntime } from './runtime.js'
 import { parseAdapter, parseRuntime, parseValidation, setValidation } from './set.js'
+import { updateProject } from './update.js'
 import { runTypecheck } from './verify.js'
 import { cliVersion } from './version.js'
 
@@ -54,6 +55,8 @@ Commands:
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
   add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory, cloudflare-queues: workers only, bullmq: node only, requires config], scheduler [native], resilience [native], http [fetch: requires config], telemetry [otel, requires config], ai [anthropic, workers-ai: workers only, requires config], websocket [hono, durable-objects: workers only], mcp [hono: requires config])
 
+  update [--allow-dirty]   Bring the project to the templates and package versions of this kivo. Run the latest with npx @kivojs/cli@latest update
+
 Options:
   --dry-run  Print the plan, write nothing
   --verify   Run the project typecheck after applying (exit 5 on failure)
@@ -70,6 +73,7 @@ type Result = {
   errors: string[]
   help?: boolean
   diffsShown?: boolean
+  changedOnly?: boolean
   snippet?: string
   message?: string
   hints?: string[]
@@ -101,6 +105,7 @@ const options = {
   crud: { type: 'boolean' },
   adapter: { type: 'string' },
   protected: { type: 'boolean' },
+  'allow-dirty': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 } as const
@@ -127,6 +132,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   for (const hint of result.hints ?? []) io.stdout.write(`${hint}\n`)
   for (const warning of result.warnings ?? []) io.stderr.write(`warning: ${warning}\n`)
   for (const change of result.changes) {
+    if (result.changedOnly && (change.type === 'skip' || change.type === 'keep')) continue
     io.stdout.write(
       change.type === 'conflict'
         ? `conflict ${change.path}: ${change.reason}\n${change.diff && !result.diffsShown ? `${change.diff}\n` : ''}`
@@ -159,6 +165,7 @@ const handlers: Record<string, Handler> = {
   remove: (parsed, io) => runGenerator(parsed, io, 'remove'),
   set: runSet,
   add: runAdd,
+  update: runUpdate,
 }
 
 async function run(parsed: Parsed, io: CliIo): Promise<Result> {
@@ -170,6 +177,9 @@ async function run(parsed: Parsed, io: CliIo): Promise<Result> {
     const command = parsed.positionals[0]
     const handler = command === undefined ? undefined : handlers[command]
     if (!handler) throw new UsageError('unknown or missing command')
+    if (parsed.values['allow-dirty'] !== undefined && command !== 'update') {
+      throw new UsageError('--allow-dirty is only valid for update')
+    }
     return await handler(parsed, io)
   } catch (error) {
     return failure(error)
@@ -378,6 +388,27 @@ async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {
     io,
   )
   return conclude(parsed, io, root, session, changes, { message, hints, warnings })
+}
+
+async function runUpdate(parsed: Parsed, io: CliIo): Promise<Result> {
+  const { 'dry-run': dryRun, 'allow-dirty': allowDirty, json, ...others } = parsed.values
+  const [, ...extra] = parsed.positionals
+  if (extra.length > 0) throw new UsageError(`unexpected arguments: ${extra.join(' ')}`)
+  for (const [flag, value] of Object.entries(others)) {
+    if (value !== undefined) throw new UsageError(`--${flag} is not valid for update`)
+  }
+  const { root, manifest } = await findProject(io.cwd)
+  const result = await updateProject(
+    root,
+    manifest,
+    { dryRun: Boolean(dryRun), allowDirty: Boolean(allowDirty) },
+    io,
+  )
+  const errors = result.changes
+    .filter((change) => change.type === 'conflict')
+    .map((change) => `conflict ${change.path}: ${change.reason}`)
+  const code = errors.length > 0 ? ExitCode.conflict : ExitCode.ok
+  return { ...result, code, errors, changedOnly: true }
 }
 
 async function plan(

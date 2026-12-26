@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 
 import type { CapabilityRegistry } from './capabilities.js'
+import type { Releases } from './releases.js'
 
 export type CliWriter = { write(chunk: string): unknown }
 
@@ -29,6 +30,7 @@ export type CliIo = {
   exec?: Exec
   fs?: Partial<Fs>
   capabilities?: CapabilityRegistry
+  releases?: Releases
 }
 
 export const ExitCode = {
