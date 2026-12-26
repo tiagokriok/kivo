@@ -7,12 +7,16 @@ export type PlannedChange =
   | { type: 'update'; path: string; expectedSha256: string; contents: string }
   | { type: 'delete'; path: string; expectedSha256: string }
   | { type: 'skip'; path: string; reason: string }
+  | { type: 'keep'; path: string; reason: string }
   | { type: 'conflict'; path: string; reason: string; edited: boolean; diff?: string }
 
+// `restore` is --force: an edited file whose template did not change is a conflict to overwrite
+// instead of a file to keep.
 export function planChanges(
   rendered: Record<string, string>,
   recorded: Manifest['files'],
   disk: Record<string, string | null>,
+  restore = false,
 ): PlannedChange[] {
   return Object.entries(rendered).map(([path, contents]): PlannedChange => {
     const current = disk[path]
@@ -27,7 +31,11 @@ export function planChanges(
         edited: false,
       }
     }
+    if (current === contents) return { type: 'skip', path, reason: 'up to date' }
     if (hashContents(current) !== expectedSha256) {
+      if (!restore && hashContents(contents) === expectedSha256) {
+        return { type: 'keep', path, reason: 'edited, template unchanged' }
+      }
       return {
         type: 'conflict',
         path,
@@ -36,7 +44,6 @@ export function planChanges(
         diff: unifiedDiff(path, current, contents),
       }
     }
-    if (current === contents) return { type: 'skip', path, reason: 'up to date' }
     return { type: 'update', path, expectedSha256, contents }
   })
 }

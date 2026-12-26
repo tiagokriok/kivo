@@ -244,14 +244,14 @@ describe('kivo g resource', () => {
     expect(result.code).toBe(2)
   })
 
-  it('conflicts on an edited generated file and leaves it untouched', async () => {
+  it('a rerun keeps an edited file', async () => {
     const root = await makeProject()
     await g(root, 'resource', 'products')
     const path = 'src/modules/products/domain/entities/products.entity.ts'
     await writeFile(join(root, path), 'export type Products = { id: string }\n')
     const result = await g(root, 'resource', 'products')
 
-    expect(result.code).toBe(3)
+    expect(result.code).toBe(0)
     expect(await read(root, path)).toBe('export type Products = { id: string }\n')
   })
 

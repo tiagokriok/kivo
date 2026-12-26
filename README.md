@@ -71,7 +71,7 @@ The [docs](#docs) use the same `kivo` alias.
 - **Resource:** a ready module (entity, port, use cases, controller, in-memory adapter, tests). `--crud` adds create/update/delete.
 - **Manifest:** `.kivo/manifest.json` marks the project root, records what Kivo generated and a hash of every generated file. Kivo only touches files it recorded.
 - **Capability:** an infrastructure or cross-cutting feature added with `kivo add <capability> --provider <name>`. Generates a port, a provider adapter and middleware under `src/shared/`, registered in the managed `src/middleware.generated.ts`. The runtime filters which providers are available.
-- **Plan then apply:** every command renders in memory, plans `create | update | delete | skip | conflict`, then applies atomically.
+- **Plan then apply:** every command renders in memory, plans `create | update | delete | skip | keep | conflict`, then applies atomically.
 
 ## Project structure
 

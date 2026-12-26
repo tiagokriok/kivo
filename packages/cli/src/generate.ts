@@ -155,7 +155,7 @@ export async function applyGenerated(
   const soft = options.force ? [] : softPaths
   const softSkipped: string[] = []
   let changes = [
-    ...planChanges(rendered, prev.files, disk).map((change): PlannedChange => {
+    ...planChanges(rendered, prev.files, disk, options.force).map((change): PlannedChange => {
       if (change.type === 'conflict' && change.edited && soft.includes(change.path)) {
         softSkipped.push(change.path)
         return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
@@ -165,7 +165,7 @@ export async function applyGenerated(
     ...planDeletes(removed, prev.files, disk, goneRendered),
   ]
   for (const change of changes) {
-    if (change.type === 'skip' && !next.files[change.path]) {
+    if (change.type === 'skip' && !softSkipped.includes(change.path)) {
       next.files[change.path] = hashContents(rendered[change.path] ?? '')
     }
   }

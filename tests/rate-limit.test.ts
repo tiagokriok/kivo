@@ -351,7 +351,7 @@ describe.each(['cloudflare-workers', 'node'] as const)('kivo add rate-limit (%s)
     expect((await manifestOf(root)).capabilities).toEqual({})
   })
 
-  it('rerun changes nothing and an edited middleware conflicts', async () => {
+  it('rerun changes nothing and keeps an edited middleware', async () => {
     const root = await create()
     await kivo(root, 'add', 'rate-limit', '--provider', 'memory')
 
@@ -362,6 +362,7 @@ describe.each(['cloudflare-workers', 'node'] as const)('kivo add rate-limit (%s)
     const path = join(root, MIDDLEWARE)
     await writeFile(path, (await readFile(path, 'utf8')).replace('LIMIT = 100', 'LIMIT = 5'))
     const edited = await kivo(root, 'add', 'rate-limit', '--provider', 'memory')
-    expect(edited.code).toBe(3)
+    expect(edited.code).toBe(0)
+    expect(await readFile(path, 'utf8')).toContain('LIMIT = 5')
   })
 })
