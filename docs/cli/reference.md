@@ -7,7 +7,7 @@
 | `0` | Success, or nothing to do |
 | `1` | Unexpected error |
 | `2` | Invalid usage: bad args or names, unknown module or port, not inside a Kivo project, unsafe path |
-| `3` | Conflict: edited or unmanaged file, or a use-case/adapter that exists with different dependencies |
+| `3` | Conflict: edited or unmanaged file (`kivo update`: files left with conflict markers), or a use-case/adapter that exists with different dependencies |
 | `4` | Manifest drift: the manifest lists a file missing on disk |
 | `5` | `--verify` failed (typecheck) |
 
@@ -34,6 +34,7 @@ With `--json` stdout is always one JSON object, also on failure:
 - `create`: `path`, `contents`
 - `update`: `path`, `expectedSha256`, `contents`
 - `delete`: `path`, `expectedSha256`
+- `merge` (`kivo update` only): `path`, `expectedSha256`, `contents` (your edits and the new template together)
 - `skip`: `path`, `reason` (`up to date`, `adopted existing file`, `edited, wire manually`, ...)
 - `keep`: `path`, `reason` (you edited the file and its template did not change)
 - `conflict`: `path`, `reason`, `edited` (true if you edited a generated file), optional `diff`
@@ -86,7 +87,7 @@ Optional top-level keys, omitted when empty:
 - Unknown fields and another `version` are refused (exit `2`): a newer Kivo probably wrote them, and an older one would drop them on the next write. Update the CLI.
 - `kivo`: the newest CLI version that wrote to the project. An older CLI refuses to run (exit `2`), because it would put its older templates back.
 - `files`: SHA-256 of every generated file, computed after formatting.
-- `starter`: SHA-256 of the files `kivo create` writes once and leaves to you, such as `src/app.ts` and `tsconfig.json`. No command checks them: edit or delete them freely.
+- `starter`: SHA-256 of the files `kivo create` writes once and leaves to you, such as `src/app.ts` and `tsconfig.json`. Only `kivo update` looks at them: edit or delete them freely.
 - Output is a pure function of these inputs, so reruns are idempotent. Do not edit by hand except to resolve drift.
 
 ## Conflicts, drift and safety
@@ -104,7 +105,7 @@ Per file, comparing disk with the manifest hash:
 | Not in manifest, content identical to render | `skip` (adopted) |
 | In manifest but missing on disk | drift, exit `4`. Restore it (`git checkout`), `kivo remove module <name>`, or drop its manifest entry |
 
-- Any conflict aborts the run: nothing is written.
+- Any conflict aborts the run: nothing is written. `kivo update` is the exception, see [update](commands.md#update).
 - Apply is atomic: temp file plus rename per file, hashes re-checked right before writing (a concurrent change becomes a `changed during apply, retry` conflict), and any failure rolls back all files and the manifest.
 - Paths are checked against traversal, absolute paths and symlinks that resolve outside the project.
 - Kivo never edits files it did not generate. `src/app.ts` and `src/env.ts` are yours. On `cloudflare-workers`, `src/index.ts` and `src/handlers.generated.ts` are managed: the entry re-exports `handlers`, which holds `fetch` plus the `queue` and `scheduled` handlers contributed by installed capabilities (only `fetch` until async capabilities exist). v0.3 projects get both through the next plan; an edited `src/index.ts` is a conflict. On `node`, `src/index.ts` is yours.

@@ -98,9 +98,11 @@ export async function applyPlan(
   next: Manifest,
   changes: PlannedChange[],
   io: CliIo,
+  // `recorded`: the hashes in `next` are already the ones to keep.
+  options: { recorded: boolean } = { recorded: false },
 ): Promise<PlannedChange[]> {
   try {
-    await applyChanges(root, next, changes, io)
+    await applyChanges(root, next, changes, io, options)
     return changes
   } catch (error) {
     if (!(error instanceof ApplyConflictError)) throw error
@@ -121,6 +123,7 @@ async function applyChanges(
   next: Manifest,
   changes: PlannedChange[],
   io: CliIo,
+  { recorded }: { recorded: boolean },
 ): Promise<void> {
   const fs: Fs = {
     readFile: (path) => readFile(path, 'utf8'),
@@ -191,8 +194,10 @@ async function applyChanges(
     }
     for (const change of deletes) await fs.unlink(join(root, change.path))
     const files = { ...next.files }
-    for (const change of deletes) delete files[change.path]
-    for (const change of writable) files[change.path] = hashContents(change.contents)
+    if (!recorded) {
+      for (const change of deletes) delete files[change.path]
+      for (const change of writable) files[change.path] = hashContents(change.contents)
+    }
     const stamped = { ...next, kivo: await cliVersion(), files }
     await writeAtomic(manifestFile, `${JSON.stringify(stamped, null, 2)}\n`)
   } catch (error) {

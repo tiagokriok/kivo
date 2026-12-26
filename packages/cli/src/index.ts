@@ -11,6 +11,7 @@ export {
 } from './io.js'
 export { MANIFEST_PATH, type Manifest, manifestSchema } from './manifest.js'
 export { type PlannedChange, planChanges } from './plan.js'
+export { type Pin, type ProjectRender, renderProject } from './project-files.js'
 export {
   hashContents,
   moduleNamePattern,

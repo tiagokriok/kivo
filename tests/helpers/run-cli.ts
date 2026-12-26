@@ -3,6 +3,7 @@ import type { CapabilityRegistry } from '../../packages/cli/src/capabilities.js'
 import { createMain } from '../../packages/cli/src/create.js'
 import type { Exec, ExecResult, Fs } from '../../packages/cli/src/io.js'
 import { main as kivoMain } from '../../packages/cli/src/main.js'
+import type { Releases } from '../../packages/cli/src/releases.js'
 
 export type RunCliOptions = {
   cwd: string
@@ -11,6 +12,7 @@ export type RunCliOptions = {
   env?: Record<string, string | undefined>
   fs?: Partial<Fs>
   capabilities?: CapabilityRegistry
+  releases?: Releases
   exec?: (cmd: string, args: string[], cwd: string, input?: string) => ExecResult | undefined
 }
 
@@ -50,6 +52,7 @@ export async function runCli(argv: string[], options: RunCliOptions): Promise<Ru
     exec,
     fs: options.fs,
     capabilities: options.capabilities,
+    releases: options.releases,
     stdout: { write: (chunk) => append('stdout', chunk) },
     stderr: { write: (chunk) => append('stderr', chunk) },
   })
