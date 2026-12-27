@@ -40,6 +40,11 @@ export const versions = {
   ws: '8.23.4',
   typesWs: '8.18.2',
   modelContextProtocolSdk: '1.32.2',
+  pnpm: '12.11.2',
+  bun: '1.5.0',
+  nodeImage: '24',
+  postgresImage: '18',
+  redisImage: '7',
 } as const
 
 export const compatibilityDate = '2026-11-01'

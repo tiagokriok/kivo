@@ -7,6 +7,7 @@ import {
   MIDDLEWARE_PATH,
   type Provider,
 } from './capabilities.js'
+import { DEPLOY_PATHS } from './deploy-docker-templates.js'
 import { ENV_PATH, renderEnv } from './env-templates.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { readIfExists } from './fs-utils.js'
@@ -230,16 +231,21 @@ export async function addCapability(
     ),
     await wiringHint(root),
   ].filter((hint): hint is string => hint !== null)
+  const packageManager = await detectPackageManager(root)
+  const providerOptions = await provider.options?.(root, packageManager)
+  const installed = { provider: providerName, ...(providerOptions && { options: providerOptions }) }
   const swapped: Manifest = {
     ...manifest,
-    capabilities: { ...manifest.capabilities, [name]: { provider: providerName } },
+    capabilities: { ...manifest.capabilities, [name]: installed },
   }
-  hints.push(...(provider.hints?.(await detectPackageManager(root), swapped) ?? []))
+  hints.push(...(provider.hints?.(packageManager, swapped) ?? []))
   if (current && current !== providerName) {
     hints.push(...(capability.providers[current]?.removalHints ?? []))
   }
   const next = name === 'db' && current !== providerName ? renameDbResources(swapped) : swapped
-  const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))]
+  const targets = [MIDDLEWARE_PATH, ...Object.keys(installedFiles(next, io.capabilities))].filter(
+    (path) => name === 'deploy' || !DEPLOY_PATHS.includes(path),
+  )
   let adopted = await adoptStarterEnv(root, manifest, next, io)
   const warnings: string[] = []
   let wireEntry = false

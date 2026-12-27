@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AGENTS_IMPORT, AGENTS_PATH, CLAUDE_PATH } from './agents-templates.js'
+import { DEPLOY_INPUTS, DEPLOY_PATHS } from './deploy-docker-templates.js'
 import { unifiedDiff } from './diff.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { exists, readIfExists, readPackageJson } from './fs-utils.js'
@@ -72,6 +73,10 @@ function possibleWriters(path: string, manifest: Manifest): Manifest[] {
   if (path === NODE_ENTRY_PATH && manifest.runtime === 'node') {
     const wired = ['scheduler', 'telemetry', 'websocket'].filter((n) => manifest.capabilities[n])
     return subsets(wired).map((names) => without(manifest, names))
+  }
+  if (DEPLOY_PATHS.includes(path)) {
+    const installed = DEPLOY_INPUTS.filter((name) => manifest.capabilities[name])
+    return subsets(installed).map((names) => without(manifest, names))
   }
   const module = Object.entries(manifest.modules).find(([name]) => moduleFilePath(name) === path)
   if (module && !module[1].resource && module[1].controllers.length > 0) {

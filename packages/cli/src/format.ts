@@ -28,8 +28,9 @@ export async function detectFormatter(root: string): Promise<Formatter | null> {
   return null
 }
 
-// Neither formatter handles .prisma without a plugin: both exit non-zero on it.
-const isFormattable = (path: string) => !path.endsWith('.prisma')
+// Neither formatter handles these without a plugin: both exit non-zero on them.
+const isFormattable = (path: string) =>
+  !path.endsWith('.prisma') && !path.endsWith('Dockerfile') && !path.endsWith('.dockerignore')
 
 export async function formatRendered(
   formatter: Formatter | null,

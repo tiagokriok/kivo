@@ -73,6 +73,16 @@ Each provider generates a port, an adapter and tests, and Kivo prints the hints 
 
 To target Node, run `kivo create my-api --runtime node`, or switch later with `kivo set runtime node` and apply the printed hints. Providers tied to one runtime (`logger` `pino`, `cache` `kv` or `redis`, `queue` `cloudflare-queues` or `bullmq`, `storage` `r2-binding` or `fs`, `mail` `smtp`) get a warning with the provider to switch to.
 
+### Deploy
+
+A Workers project deploys with its `deploy` script. For a Node project, `kivo add deploy --provider docker` writes a `Dockerfile` and a `compose.yaml` with the database, Redis, queue worker and migrations your capabilities need. On the server:
+
+```bash
+docker compose up --build --detach
+```
+
+See [`deploy`](commands.md#deploy) for settings, data and HTTPS.
+
 ## 5. Build by hand
 
 ```bash
