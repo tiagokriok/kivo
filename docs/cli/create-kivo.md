@@ -42,6 +42,8 @@ kivo create <name> [options]
 my-api/
   .kivo/manifest.json
   .gitignore
+  AGENTS.md                   guide for coding agents
+  CLAUDE.md                   imports AGENTS.md
   biome.json
   package.json
   tsconfig.json
@@ -76,6 +78,15 @@ my-api/
 ```
 
 No `wrangler.jsonc` or `worker-configuration.d.ts`. Scripts: `dev` (`tsx watch src/index.ts`), `build` (esbuild bundles `src/index.ts` into a single ESM `dist/index.js`, dependencies stay external), `start` (`node dist/index.js`), `typecheck`, `test`. Dependencies add `@hono/node-server`; dev adds `esbuild`, `tsx` and `@types/node` instead of Wrangler and `@cloudflare/workers-types`. The package is ESM (`"type": "module"`). Secrets come from `process.env` in the code you write; `g` output never references `process` or Cloudflare types.
+
+## Guide for coding agents
+
+`AGENTS.md` teaches a coding agent to use the CLI: which command creates what, the capabilities and their providers, `--dry-run` and `--json`, which files Kivo manages and what to do on a conflict.
+
+- The text is the same for every project and points to `.kivo/manifest.json` for what is installed, so it stays true after `kivo add` and `kivo set runtime`. The capability list comes from the CLI's own registry.
+- It is a starter file: yours to edit or delete. `kivo update` brings a newer guide and merges it with your edits. Write your own notes under "About this project".
+- It tells the agent to run the CLI version recorded in the manifest, with `npx`. Until Kivo is on npm, the agent needs an installed `kivo` command, see the [Quick start](../../README.md#quick-start).
+- `CLAUDE.md` has one line, `@AGENTS.md`. Claude Code reads an `AGENTS.md` by itself only when there is no `CLAUDE.md` in the project or in a folder above it, such as the root of a monorepo ([docs](https://code.claude.com/docs/en/memory#agents-md)). Delete it if you don't need it.
 
 ## Manifest after init
 

@@ -290,6 +290,8 @@ demo/
 │           ├── mcp.middleware.ts          kivo add mcp
 │           ├── origin.middleware.ts       kivo add mcp, or websocket with auth
 │           └── telemetry.middleware.ts    kivo add telemetry
+├── AGENTS.md                              guide for coding agents
+├── CLAUDE.md                              imports AGENTS.md
 ├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types
 ├── wrangler.jsonc                         Workers only
 ├── biome.json

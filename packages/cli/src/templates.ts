@@ -1,3 +1,4 @@
+import { AGENTS_PATH, agentsMd, CLAUDE_PATH, claudeMd } from './agents-templates.js'
 import { MIDDLEWARE_PATH, renderMiddlewareRegistry } from './capabilities.js'
 import {
   HANDLERS_PATH,
@@ -233,6 +234,8 @@ const edgeFiles = (options: StarterOptions): Record<string, string> =>
       }
 
 const starterFiles = (options: StarterOptions): Record<string, string> => ({
+  [AGENTS_PATH]: agentsMd(),
+  [CLAUDE_PATH]: claudeMd(),
   'biome.json': biomeJson(options.manifest.runtime),
   'vitest.config.ts': vitestConfig(),
   'src/app.test.ts': appTestTs(),

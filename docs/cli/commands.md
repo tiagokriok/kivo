@@ -303,6 +303,8 @@ To merge, Kivo needs the file as it first wrote it. It downloads the older `@kiv
 
 In `package.json`, only what still has the value Kivo gave it changes: packages it pinned (a `^` or `~` stays) and starter scripts. A package you set to a newer version stays. One you set to an older version stays too, with a warning. Packages new in this version are added. Nothing is installed: run the printed install command.
 
+A project from before the [guide for coding agents](create-kivo.md#guide-for-coding-agents) gets `AGENTS.md` and `CLAUDE.md`. If you already have one of them, yours stays as it is. When that is `CLAUDE.md`, a hint gives the line to add. To take Kivo's `AGENTS.md`, rename yours, run the update and copy your notes into the new file.
+
 A new version can carry a newer `compatibility_date` in `wrangler.jsonc`. Read the diff before you deploy. The name of your Worker never changes.
 
 `--json` lists every file, the text output only the ones that changed.

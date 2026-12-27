@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { AGENTS_IMPORT, AGENTS_PATH, CLAUDE_PATH } from './agents-templates.js'
 import { unifiedDiff } from './diff.js'
 import { detectFormatter, formatRendered } from './format.js'
 import { exists, readIfExists, readPackageJson } from './fs-utils.js'
@@ -350,6 +351,14 @@ export async function updateProject(
   }
 
   const hints: string[] = []
+  if (changes.some(({ type, path }) => type === 'create' && path === AGENTS_PATH)) {
+    const claude = await readIfExists(join(root, CLAUDE_PATH))
+    if (claude !== null && !claude.includes(AGENTS_IMPORT)) {
+      hints.push(
+        `${CLAUDE_PATH} is yours and was kept. Add the line ${AGENTS_IMPORT} to it, so Claude Code reads the new ${AGENTS_PATH}`,
+      )
+    }
+  }
   if (packageJson !== null) {
     const pinned = (name: string, at: string) => pins.some((pin) => pin[name]?.version === at)
     const next = updatePackageJson(packageJson, packages, pinned, origin)

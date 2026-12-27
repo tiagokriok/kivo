@@ -127,6 +127,8 @@ exports[`create-kivo with defaults > scaffolds the expected file tree 1`] = `
 [
   ".gitignore",
   ".kivo/manifest.json",
+  "AGENTS.md",
+  "CLAUDE.md",
   "biome.json",
   "package.json",
   "src/app.test.ts",
