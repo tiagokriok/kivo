@@ -1,5 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { DEPLOY_PATHS } from './deploy-docker-templates.js'
 import { DriftError, UsageError } from './io.js'
 
 export async function assertWithinRoot(root: string, paths: string[]): Promise<void> {
@@ -46,7 +47,7 @@ export async function assertNoDrift(
 ): Promise<void> {
   const missing: string[] = []
   for (const path of Object.keys(files)) {
-    if (ownTargets.includes(path)) continue
+    if (ownTargets.includes(path) || DEPLOY_PATHS.includes(path)) continue
     try {
       await lstat(join(root, path))
     } catch (error) {

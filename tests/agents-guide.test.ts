@@ -53,11 +53,10 @@ describe('the guide for coding agents', () => {
     const root = await makeProject('--runtime', on)
     const guide = await read(root, 'AGENTS.md')
     for (const [name, { providers }] of Object.entries(capabilities)) {
-      const [provider] = Object.entries(providers).find(([, { runtimes }]) =>
-        runtimes.includes(on),
-      ) as [string, unknown]
       expect(guide).toContain(`- \`${name}\`: `)
-      expect(guide).toContain(`\`${provider}\``)
+      for (const [provider, { runtimes }] of Object.entries(providers)) {
+        if (runtimes.includes(on)) expect(guide).toContain(`\`${provider}\``)
+      }
     }
     for (const name of ['queue', 'scheduler', 'events', 'config', 'http', 'websocket', 'mcp']) {
       const added = await kivo(root, 'add', name, '--yes')

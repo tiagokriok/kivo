@@ -74,6 +74,7 @@ import {
   memoryCacheAdapter,
   memoryCacheTestFile,
 } from './cache-templates.js'
+import { dockerFiles, dockerHints, dockerOptions } from './deploy-docker-templates.js'
 import {
   d1ClientFile,
   d1ConfigMapping,
@@ -299,6 +300,11 @@ export type Provider = {
   }
   middleware?: MiddlewareSnippet
   runtimeAlternative?: Partial<Record<Runtime, string>>
+  // For a provider that no code of the app depends on, so switching away from its runtime breaks
+  // nothing: what `kivo set runtime` says about what it leaves behind.
+  unusedOn?: Partial<Record<Runtime, string>>
+  // Facts about the project that `files` needs, recorded in the manifest.
+  options?: (root: string, packageManager: string) => Promise<Record<string, unknown>>
   files?: (manifest: Manifest) => Record<string, string>
   entryHandlers?: (manifest: Manifest) => EntryHandlerSnippet[]
   entryWrappers?: (manifest: Manifest) => EntryWrapperSnippet[]
@@ -1131,6 +1137,21 @@ export const capabilities: CapabilityRegistry = {
           call: 'mcpMiddleware',
         },
         files: mcpFiles,
+      },
+    },
+  },
+  deploy: {
+    providers: {
+      docker: {
+        runtimes: ['node'],
+        unusedOn: {
+          'cloudflare-workers':
+            'Nothing uses its files on Workers, delete them if you are not going back',
+        },
+        dependencies: [],
+        hints: dockerHints,
+        options: dockerOptions,
+        files: dockerFiles,
       },
     },
   },

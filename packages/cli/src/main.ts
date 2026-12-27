@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 import { addCapability, promptProvider, requireCapability } from './add.js'
 import { createMain } from './create.js'
 import {
+  DEPLOY_EDITED_REASON,
   type EditedConflict,
   type GenerateOptions,
   generateBuildingBlock,
@@ -53,7 +54,7 @@ Commands:
   remove module <name>     Delete a generated module (edited files need --force)
   set validation <zod|none>
   set runtime <cloudflare-workers|node>   (edited generated files need --force)
-  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory, cloudflare-queues: workers only, bullmq: node only, requires config], scheduler [native], resilience [native], http [fetch: requires config], telemetry [otel, requires config], ai [anthropic, workers-ai: workers only, requires config], websocket [hono, durable-objects: workers only], mcp [hono: requires config])
+  add <capability> [--provider <name>]   (capabilities: cors, config, logger [console, pino: node only], auth [clerk, workos, better-auth: requires db], rate-limit, db [drizzle-sqlite, drizzle-postgres, prisma: node only, drizzle-d1: workers only, requires config], cache [memory, kv: workers only, redis: node only, requires config], mail [resend, smtp: node only, requires config], storage [s3, r2-binding: workers only, fs: node only, requires config], events [memory], queue [memory, cloudflare-queues: workers only, bullmq: node only, requires config], scheduler [native], resilience [native], http [fetch: requires config], telemetry [otel, requires config], ai [anthropic, workers-ai: workers only, requires config], websocket [hono, durable-objects: workers only], mcp [hono: requires config], deploy [docker: node only])
 
   update [--allow-dirty]   Bring the project to the templates and package versions of this kivo. Run the latest with npx @kivojs/cli@latest update
 
@@ -346,7 +347,17 @@ async function conclude(
     const failed = await runTypecheck(root, io)
     if (failed) return { code: ExitCode.verify, changes, errors: [failed] }
   }
-  return { code: ExitCode.ok, changes, errors, ...extra }
+  const outdated = changes.filter(
+    (change) => change.type === 'skip' && change.reason === DEPLOY_EDITED_REASON,
+  )
+  const warnings = [
+    ...(extra.warnings ?? []),
+    ...outdated.map(
+      ({ path }) =>
+        `${path} has your edits, so it was not updated for this change. See what kivo would write: kivo add deploy --provider docker --dry-run`,
+    ),
+  ]
+  return { code: ExitCode.ok, changes, errors, ...extra, warnings }
 }
 
 async function runAdd(parsed: Parsed, io: CliIo): Promise<Result> {

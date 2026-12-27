@@ -140,13 +140,18 @@ function providerWarnings(
     const alternatives = Object.entries(providers)
       .filter(([, candidate]) => candidate.runtimes.includes(to))
       .map(([candidate]) => candidate)
+    const unused = provider.unusedOn?.[to]
     const suggested = provider.runtimeAlternative?.[to] ?? alternatives[0]
     const advice =
-      alternatives.length > 0 ? `. Switch with: kivo add ${name} --provider ${suggested}` : ''
+      alternatives.length > 0
+        ? `. Switch with: kivo add ${name} --provider ${suggested}`
+        : unused
+          ? `. ${unused}`
+          : ''
     return [
       {
         text: `${name} provider "${installed.provider}" does not support ${to}${advice}`,
-        stranded: alternatives.length === 0,
+        stranded: alternatives.length === 0 && !unused,
       },
     ]
   })

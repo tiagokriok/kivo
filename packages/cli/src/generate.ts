@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { capabilities } from './capabilities.js'
+import { DEPLOY_PATHS } from './deploy-docker-templates.js'
 import { d1MigrationHint } from './drizzle-d1-templates.js'
 import { dbMigrationHint, dbRemoveHint, dbRequiredHint } from './drizzle-templates.js'
 import {
@@ -42,6 +43,7 @@ import { assertNoDrift, assertWithinRoot } from './safety.js'
 import { hint } from './set.js'
 
 const WIRE_MANUALLY_REASON = 'edited, wire manually'
+export const DEPLOY_EDITED_REASON = 'edited, its template changed'
 
 export type EditedConflict = Extract<PlannedChange, { type: 'conflict' }>
 
@@ -154,8 +156,21 @@ export async function applyGenerated(
   const disk = Object.fromEntries(readPaths.map((path, index) => [path, reads[index] ?? null]))
   const soft = options.force ? [] : softPaths
   const softSkipped: string[] = []
+  const left = new Set<string>()
+  const leave = (path: string, reason: string): PlannedChange => {
+    left.add(path)
+    return { type: 'skip', path, reason }
+  }
   let changes = [
     ...planChanges(rendered, prev.files, disk, options.force).map((change): PlannedChange => {
+      if (DEPLOY_PATHS.includes(change.path) && !targets.includes(change.path)) {
+        if (change.type === 'create' && change.path in prev.files) {
+          return leave(change.path, 'you deleted it')
+        }
+        if (change.type === 'conflict' && change.edited && !options.force) {
+          return leave(change.path, DEPLOY_EDITED_REASON)
+        }
+      }
       if (change.type === 'conflict' && change.edited && soft.includes(change.path)) {
         softSkipped.push(change.path)
         return { type: 'skip', path: change.path, reason: WIRE_MANUALLY_REASON }
@@ -165,7 +180,7 @@ export async function applyGenerated(
     ...planDeletes(removed, prev.files, disk, goneRendered),
   ]
   for (const change of changes) {
-    if (change.type === 'skip' && !softSkipped.includes(change.path)) {
+    if (change.type === 'skip' && !softSkipped.includes(change.path) && !left.has(change.path)) {
       next.files[change.path] = hashContents(rendered[change.path] ?? '')
     }
   }

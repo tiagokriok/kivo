@@ -82,9 +82,9 @@ An API built with Kivo, deployed and linked from the README: auth, database, que
 
 `kivo create` writes an `AGENTS.md` that teaches a coding agent to use the CLI: which command generates what, `--dry-run` and `--json`, which files are managed and how to handle a conflict. A one-line `CLAUDE.md` imports it, and `kivo update` adds both to older projects.
 
-## v0.10: deploy
+## v0.10: deploy (shipped)
 
-`kivo add deploy --provider docker` for the `node` runtime. Other targets are separate providers, each with its own issue.
+`kivo add deploy --provider docker` for the `node` runtime: an image, and a `compose.yaml` that runs the app on one machine with the database, Redis, queue worker and migrations its capabilities need. Other targets are separate providers, each with its own issue.
 
 ## Postponed
 

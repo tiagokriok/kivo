@@ -4,7 +4,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 
 - Generated apps run on plain Hono. **No Kivo runtime dependency**, no DI container, no decorators, no classes. Just factory functions and Hono routers.
 - Presets: Cloudflare Workers (default) and Node (`--runtime node`), switchable later with `kivo set runtime <x>`. Bun and Deno are planned.
-- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi | cache | queue | storage | mail | events | scheduler | resilience | http | telemetry | websocket | ai | mcp` writes ports, adapters and Hono middleware you own.
+- Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi | cache | queue | storage | mail | events | scheduler | resilience | http | telemetry | websocket | ai | mcp` writes ports, adapters and Hono middleware you own. `kivo add deploy` writes the Docker files of a Node project.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
 - Coding agents use the CLI too: every project has an `AGENTS.md` with the commands to run instead of writing those files by hand.
 - Fixes reach existing projects: `kivo update` brings a project to the current templates and merges them with your edits, with git-style markers where both changed the same lines.
@@ -60,6 +60,7 @@ kivo add websocket --provider hono          # workers: hono | durable-objects (s
 kivo g websocket chat --protected           # typed frames, rooms, 401 without a bearer
 kivo add ai --provider anthropic            # workers: workers-ai. Streaming, SSE helper, fake model
 kivo add mcp --provider hono                # MCP server over Streamable HTTP
+kivo add deploy --provider docker           # node only: Dockerfile, compose.yaml with migrations
 kivo g mcp-tool lookup-order                # tool over a use case, AuthUser with auth
 kivo g job send-welcome
 kivo g schedule cleanup --cron "0 * * * *"

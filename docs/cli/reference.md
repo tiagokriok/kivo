@@ -104,6 +104,7 @@ Per file, comparing disk with the manifest hash:
 | Not in manifest, content differs | conflict, never overwritten, even with `--force` |
 | Not in manifest, content identical to render | `skip` (adopted) |
 | In manifest but missing on disk | drift, exit `4`. Restore it (`git checkout`), `kivo remove module <name>`, or drop its manifest entry |
+| A [Docker file](commands.md#deploy) you edited or deleted, in a command other than `add deploy` | `skip`, your version stays. A warning if you edited it and its template changed |
 
 - Any conflict aborts the run: nothing is written. `kivo update` is the exception, see [update](commands.md#update).
 - Apply is atomic: temp file plus rename per file, hashes re-checked right before writing (a concurrent change becomes a `changed during apply, retry` conflict), and any failure rolls back all files and the manifest.
@@ -117,7 +118,7 @@ Generated content is formatted before it is hashed and written:
 
 1. Biome, if `biome.json` or `biome.jsonc` exists and `node_modules/.bin/biome` is installed.
 2. Prettier, if a Prettier config (`.prettierrc*`, `prettier.config.*` or `package.json#prettier`) exists and `node_modules/.bin/prettier` is installed.
-3. Otherwise no formatting. `.prisma` files are never formatted.
+3. Otherwise no formatting. `.prisma` files, `Dockerfile` and `.dockerignore` are never formatted.
 
 Run your package manager install first, or Kivo will skip the formatter.
 
@@ -171,6 +172,7 @@ kivo add ai --provider workers-ai        # workers only, needs config, AI bindin
 kivo add websocket --provider hono
 kivo add websocket --provider durable-objects   # workers only, REQUIRED wrangler binding + migration
 kivo add mcp --provider hono            # needs config, bearer + AuthUser when auth is installed
+kivo add deploy --provider docker       # node only
 ```
 
 ```text
@@ -290,6 +292,7 @@ demo/
 │           ├── mcp.middleware.ts          kivo add mcp
 │           ├── origin.middleware.ts       kivo add mcp, or websocket with auth
 │           └── telemetry.middleware.ts    kivo add telemetry
+├── Dockerfile, .dockerignore, compose.yaml   kivo add deploy --provider docker (node)
 ├── AGENTS.md                              guide for coding agents
 ├── CLAUDE.md                              imports AGENTS.md
 ├── worker-configuration.d.ts              Workers only, stub, regenerate with wrangler types

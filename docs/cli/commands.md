@@ -351,6 +351,66 @@ Providers can declare requirements: other capabilities and/or a validation setti
 | `storage` | `fs` | node | Requires `config`. Same `Storage` port over a local directory (`STORAGE_DIR`), safe against path traversal. `signedUrl` is unsupported. See below. |
 | `http` | `fetch` | workers, node | Requires `config`. Typed `HttpClient` port over `fetch`: JSON in and out, optional Zod response schema, default timeout, typed `HttpError`. Works without `resilience`, and gains retries and a circuit breaker per client when it is installed (either order). See below. |
 | `mcp` | `hono` | workers, node | Requires `config`. MCP server over stateless Streamable HTTP at `MCP_PATH`, `kivo g mcp-tool <name>` registers tools with a Zod input schema. See below. |
+| `deploy` | `docker` | node only | `Dockerfile`, `.dockerignore` and a `compose.yaml` that runs the app with the database, Redis, queue worker and migrations it needs. See below. |
+
+### deploy
+
+`kivo add deploy --provider docker` (node only) writes what it takes to run the project in containers, on a VPS or any machine with Docker. It builds nothing and deploys nothing by itself. Three files at the project root:
+
+- `Dockerfile`: installs from your lockfile with your package manager, builds, and starts `node dist/index.js` as the unprivileged `node` user, on `node:24-slim` with production dependencies only.
+- `compose.yaml`: the app and every service it needs, on one machine.
+- `.dockerignore`: keeps `.env`, databases and `node_modules` out of the image.
+
+On the server, in a clone of the project:
+
+```bash
+docker compose up --build --detach    # also how you deploy a new version
+docker compose logs --follow app
+```
+
+The files follow the installed capabilities. Adding one later updates them.
+
+| Installed | In the `Dockerfile` | In `compose.yaml` |
+| --- | --- | --- |
+| nothing | `app` | `app` on `127.0.0.1:3000`, with a health check on `/health` |
+| `db` `drizzle-sqlite`, `prisma` | a `migrate` target, `DATABASE_URL=file:/data/app.db`. `prisma generate` before the build | `migrate` runs before `app`, the `data` volume holds the database |
+| `db` `drizzle-postgres` | a `migrate` target | `postgres` with a volume, `migrate` runs before `app` |
+| `storage` `fs` | `STORAGE_DIR=/data/storage` | the `data` volume holds the files |
+| `cache` `redis` | | `redis` |
+| `queue` `bullmq` | `build:worker` | `worker` (the same image, `node dist/worker.js`), `redis` with a volume and `noeviction` |
+
+**Settings.** `compose.yaml` reads `.env` from its folder on the server. Put there what production requires, such as `BETTER_AUTH_SECRET` or `POSTGRES_PASSWORD`. The app stops at boot and names the missing variables. `compose.yaml` itself sets the addresses of its own services (`DATABASE_URL`, `REDIS_URL`, `STORAGE_DIR`), so `.env` does not change those. `PORT` in `.env` is the port on the server.
+
+**Migrations.** The `migrate` service runs `drizzle-kit migrate` or `prisma migrate deploy` with the migrations in the image, then exits. The app starts only if it succeeded, so commit the migrations (`db:generate` for Drizzle, `prisma migrate dev` for Prisma) before you build. Without Compose, build and run that target first:
+
+```bash
+docker build --target migrate --tag my-api-migrate . && docker build --tag my-api .
+docker run --rm --volume my-api-data:/data my-api-migrate
+docker run --init --detach --publish 127.0.0.1:3000:3000 --volume my-api-data:/data --env-file .env my-api
+```
+
+**Data.** Replacing a container deletes everything in it that is not on a volume. With `docker run`, pass `--volume` as above, or SQLite and `fs` storage are lost with the next version. `docker compose down --volumes` deletes the volumes too. Kivo sets up no backups.
+
+**HTTPS.** The app listens only on the server's own `127.0.0.1`. Put a reverse proxy with HTTPS (Caddy, nginx) in front and set `TRUST_PROXY=true` in `.env` when `rate-limit` or `better-auth` is installed. To open the port to the network without a proxy, remove `127.0.0.1:` from `ports`.
+
+**A managed database or Redis.** Remove the service, its volume and its `depends_on` entries from `compose.yaml`, remove the variable from `environment` and set it in `.env`.
+
+**A new version.** Compose stops the old container and then starts the new one, so the app is away for a moment and requests in progress are cut. The worker finishes its running jobs first, for up to 10 seconds.
+
+**More than one container.** Run one `app`. The scheduler would run every task once per container, and `memory` providers and WebSocket rooms live inside one process.
+
+Your edits are safe. These files get tuned for one server and no code imports them, so other commands treat them more loosely than the rest of what Kivo manages:
+
+- When a command would change one you edited, it leaves it, does the rest and prints a warning. `kivo add deploy --provider docker --dry-run` shows the difference.
+- When you deleted one, such as `compose.yaml` on a platform that only needs the `Dockerfile`, it stays deleted. `kivo add deploy --provider docker` writes it again.
+- `kivo update` merges new templates into them, as with any other file.
+
+Notes:
+
+- The package manager is recorded in the manifest (`capabilities.deploy.options.packageManager`). After moving to another one, run `kivo add deploy --provider docker` again. Yarn 2 and later needs the `packageManager` field in `package.json`, which tells the image which Yarn to use.
+- The project needs its own lockfile, so a package inside a workspace needs changes to the `Dockerfile`.
+- An existing `Dockerfile` or `compose.yaml` that Kivo did not write is a conflict (exit `3`). Rename it first. If you keep a `docker-compose.yml` for development, Docker prefers `compose.yaml`: pass `--file docker-compose.yml` to use yours.
+- `kivo set runtime cloudflare-workers` keeps the files and warns that nothing uses them. Workers projects deploy with their `deploy` script (`wrangler deploy`).
 
 ### mcp
 
