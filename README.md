@@ -6,6 +6,7 @@ Development-time CLI that scaffolds [Hono](https://hono.dev) + TypeScript projec
 - Presets: Cloudflare Workers (default) and Node (`--runtime node`), switchable later with `kivo set runtime <x>`. Bun and Deno are planned.
 - Capabilities as generated code: `kivo add config | cors | logger | auth | rate-limit | db | openapi | cache | queue | storage | mail | events | scheduler | resilience | http | telemetry | websocket | ai | mcp` writes ports, adapters and Hono middleware you own.
 - Generation is safe: preview with `--dry-run`, edited files are never silently overwritten, writes are atomic with rollback, reruns change nothing.
+- Coding agents use the CLI too: every project has an `AGENTS.md` with the commands to run instead of writing those files by hand.
 - Fixes reach existing projects: `kivo update` brings a project to the current templates and merges them with your edits, with git-style markers where both changed the same lines.
 
 ## Quick start
@@ -19,6 +20,8 @@ pnpm install
 pnpm build
 alias kivo="node '$PWD/packages/cli/dist/bin.js'"   # lasts for this shell session
 ```
+
+A coding agent does not see that alias. To let it run `kivo`, install the command from the clone: `npm install --global ./packages/cli`.
 
 Then create a project outside the clone:
 
@@ -104,6 +107,7 @@ my-api/
 │       ├── ports/                 cache.port.ts, logger.port.ts, rate-limit.port.ts
 │       ├── adapters/              console-logger, memory-cache, memory-rate-limit
 │       └── middleware/            cors, logger, rate-limit
+├── AGENTS.md, CLAUDE.md           guide for coding agents
 └── wrangler.jsonc, worker-configuration.d.ts, tsconfig.json, biome.json, vitest.config.ts, package.json
 ```
 
@@ -114,7 +118,7 @@ Full tree with building blocks: [Generated layout](docs/cli/reference.md#generat
 ## Docs
 
 - [Getting started](docs/cli/getting-started.md)
-- [`create-kivo`](docs/cli/create-kivo.md)
+- [`create-kivo`](docs/cli/create-kivo.md), with the [guide for coding agents](docs/cli/create-kivo.md#guide-for-coding-agents)
 - [Commands](docs/cli/commands.md)
 - [Safety, manifest, exit codes and JSON](docs/cli/reference.md)
 - [Roadmap](docs/roadmap.md)

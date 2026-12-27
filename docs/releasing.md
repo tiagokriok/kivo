@@ -32,4 +32,4 @@ A published version can't be reused, even after unpublishing. Fix problems with 
 
 ## After the first publish
 
-The README and docs still say to build from source. Change them to the npm commands only once both packages are on npm.
+The README and docs still say to build from source, `docs/cli/create-kivo.md` included (the agent guide section). Change them to the npm commands only once both packages are on npm.

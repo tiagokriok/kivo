@@ -78,9 +78,9 @@ An API built with Kivo, deployed and linked from the README: auth, database, que
 
 `kivo update` brings a project created by an older Kivo to the current templates and pinned versions, so a fix in a template reaches more than new projects. Edited files are merged with the new template, with git-style markers where both changed the same lines.
 
-## v0.9: guide for coding agents
+## v0.9: guide for coding agents (shipped)
 
-`kivo create` writes an `AGENTS.md` that teaches a coding agent to use the CLI: which command generates what, `--dry-run` and `--json`, which files are managed and how to handle a conflict.
+`kivo create` writes an `AGENTS.md` that teaches a coding agent to use the CLI: which command generates what, `--dry-run` and `--json`, which files are managed and how to handle a conflict. A one-line `CLAUDE.md` imports it, and `kivo update` adds both to older projects.
 
 ## v0.10: deploy
 
